@@ -1,6 +1,7 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 [ext_resource type="Script" path="res://alise_motor.gd" id="1"]
 [ext_resource type="Script" path="res://rig.gd" id="2"]
+[ext_resource type="Script" path="res://touch_hud.gd" id="3"]
 [sub_resource type="CapsuleShape2D" id="Capsule"]
 radius = 22.0
 height = 100.0
@@ -24,3 +25,7 @@ script = ExtResource("2")
 [node name="Camera2D" type="Camera2D" parent="Alise"]
 position = Vector2(0, -120)
 position_smoothing_enabled = true
+
+[node name="HUD" type="CanvasLayer" parent="."]
+[node name="Touch" type="Node2D" parent="HUD"]
+script = ExtResource("3")

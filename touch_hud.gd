@@ -1,0 +1,53 @@
+extends Node2D
+@onready var motor = get_node("../../Alise")
+var finger := -1
+var origin := Vector2(150,570)
+var knob := Vector2(150,570)
+const R := 76.0
+const JUMP := Vector2(1160,535)
+const DASH := Vector2(990,610)
+func _ready() -> void:
+	queue_redraw()
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			if event.position.distance_to(JUMP) <= 76.0:
+				motor.touch_jump = true
+			elif event.position.distance_to(DASH) <= 72.0:
+				motor.touch_dash = true
+			elif event.position.x < 480.0 and event.position.y > 300.0 and finger == -1:
+				finger = event.index
+				origin = event.position
+				knob = origin
+				motor.touch_axis = 0.0
+		elif event.index == finger:
+			finger = -1
+			motor.touch_axis = 0.0
+			origin = Vector2(150,570)
+			knob = origin
+		queue_redraw()
+	elif event is InputEventScreenDrag and event.index == finger:
+		var offset: Vector2 = (event.position-origin).limit_length(R)
+		knob = origin + offset
+		motor.touch_axis = clampf(offset.x/R,-1.0,1.0) if absf(offset.x)>10.0 else 0.0
+		queue_redraw()
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(motor):
+		finger = -1
+		motor.touch_axis = 0.0
+		origin = Vector2(150,570)
+		knob = origin
+		queue_redraw()
+func _draw() -> void:
+	draw_circle(origin,R,Color(0.12,0.16,0.24,0.65))
+	draw_arc(origin,R,0,TAU,64,Color(0.7,0.8,1.0,0.8),3,true)
+	draw_circle(knob,30,Color(0.65,0.75,0.95,0.85))
+	var font := ThemeDB.fallback_font
+	for item in [[JUMP,72.0,"SALTO"],[DASH,68.0,"DASH"]]:
+		var pos: Vector2 = item[0]
+		var radius: float = item[1]
+		var label: String = item[2]
+		draw_circle(pos,radius,Color(0.15,0.23,0.4,0.85))
+		draw_arc(pos,radius,0,TAU,64,Color(0.7,0.85,1.0),3,true)
+		var size := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,24)
+		draw_string(font,pos+Vector2(-size.x/2,8),label,HORIZONTAL_ALIGNMENT_LEFT,-1,24,Color.WHITE)

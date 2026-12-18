@@ -4,6 +4,9 @@ signal motion_changed(state: StringName)
 const SPEED := 390.0
 const GRAVITY := 1900.0
 const DASH_TIME := 0.18
+var touch_axis := 0.0
+var touch_jump := false
+var touch_dash := false
 var facing := 1.0
 var air_jump := true
 var air_dash := true
@@ -15,9 +18,15 @@ var state: StringName = &"idle"
 
 func _physics_process(delta: float) -> void:
 	var axis := Input.get_axis("ui_left", "ui_right")
+	if absf(touch_axis) > 0.01:
+		axis = touch_axis
+	var jump_pressed := touch_jump or Input.is_action_just_pressed("ui_accept")
+	var dash_pressed := touch_dash or Input.is_action_just_pressed("ui_select")
+	touch_jump = false
+	touch_dash = false
 	if axis != 0.0 and dash_left <= 0.0:
 		facing = signf(axis)
-	if Input.is_action_just_pressed("ui_accept"):
+	if jump_pressed:
 		jump_buffer = 0.14
 	else:
 		jump_buffer = maxf(0.0, jump_buffer - delta)
@@ -28,7 +37,7 @@ func _physics_process(delta: float) -> void:
 		air_dash = true
 	else:
 		coyote = maxf(0.0, coyote - delta)
-	if Input.is_action_just_pressed("ui_select") and dash_cooldown <= 0.0 and (is_on_floor() or air_dash):
+	if dash_pressed and dash_cooldown <= 0.0 and (is_on_floor() or air_dash):
 		if not is_on_floor():
 			air_dash = false
 		dash_left = DASH_TIME
