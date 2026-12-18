@@ -6,6 +6,7 @@ var knob := Vector2(150,570)
 const R := 76.0
 const JUMP := Vector2(1160,535)
 const SWITCH := Vector2(990,360)
+const WEAPON_RECTS := [Rect2(30,65,175,58),Rect2(215,65,175,58),Rect2(400,65,175,58)]
 var attack_finger := -1
 func _process(_dt: float) -> void:
 	if attack_finger >= 0:
@@ -18,6 +19,11 @@ func _ready() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
+			for i in range(3):
+				if WEAPON_RECTS[i].has_point(event.position):
+					motor.weapon = i
+					motor.attack_left = 0.0
+					return
 			if event.position.distance_to(SWITCH) <= 65.0:
 				motor.switch_weapon()
 			elif event.position.distance_to(ATTACK) <= 70.0:
@@ -58,6 +64,12 @@ func _draw() -> void:
 	draw_arc(origin,R,0,TAU,64,Color(0.7,0.8,1.0,0.8),3,true)
 	draw_circle(knob,30,Color(0.65,0.75,0.95,0.85))
 	var font := ThemeDB.fallback_font
+	for i in range(3):
+		var rect: Rect2 = WEAPON_RECTS[i]
+		draw_rect(rect,Color(0.23,0.45,0.7,0.95) if motor.weapon == i else Color(0.12,0.16,0.24,0.9))
+		draw_rect(rect,Color(0.8,0.9,1.0),false,2.0)
+		var name_text: String = ["PISTOLAS","RIFLE","MAGNUM"][i]
+		draw_string(font,rect.position+Vector2(12,36),name_text,HORIZONTAL_ALIGNMENT_LEFT,-1,23,Color.WHITE)
 	draw_string(font,Vector2(30,45),motor.WEAPON_NAMES[motor.weapon],HORIZONTAL_ALIGNMENT_LEFT,-1,26,Color.WHITE)
 	for item in [[JUMP,72.0,"SALTO"],[DASH,68.0,"DASH"],[ATTACK,65.0,"ATAQUE"],[SWITCH,60.0,"ARMA"]]:
 		var pos: Vector2 = item[0]
