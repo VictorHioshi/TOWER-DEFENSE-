@@ -191,7 +191,7 @@ func leg(hip: Vector2, upper: float, lower: float, cycle: float, color: Color) -
 			shoe_angle = 0.28 * smoothstep(0.70,1.0,u)
 			pivot = 9.0
 	else:
-		var u := (t-gait.stance_ratio)/(1.0-gait.stance_ratio)
+		var u: float = (t-float(gait.stance_ratio))/(1.0-float(gait.stance_ratio))
 		shoe_angle = lerpf(0.28,-0.22,smoothstep(0.0,1.0,u))
 		pivot = 9.0 if shoe_angle > 0.0 else 0.0
 	var heel := foot + Vector2(-pivot,0).rotated(shoe_angle)
