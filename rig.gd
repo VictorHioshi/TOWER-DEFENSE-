@@ -11,7 +11,8 @@ var last_air_jump := true
 var pose := PackedFloat32Array([0,0,0,0,0,0,0,0])
 @onready var motor = get_parent()
 func _process(dt: float) -> void:
-	phase += dt * 11.0
+	phase += dt * absf(motor.velocity.x) / 65.0 * TAU
+	phase = fmod(phase,TAU)
 	blend = move_toward(blend, clampf(absf(motor.velocity.x)/390.0,0.0,1.0),dt*8.0)
 	if last_air_jump and not motor.air_jump:
 		spin = 0.30
@@ -28,11 +29,11 @@ func _process(dt: float) -> void:
 		var d: float = 1.0 - motor.dash_left / motor.DASH_TIME
 		var push := smoothstep(0.0,0.35,d)
 		var recover := smoothstep(0.65,1.0,d)
-		target = PackedFloat32Array([lerpf(-0.85,-0.35,push),lerpf(1.25,0.85,push),lerpf(0.35,0.85,push),lerpf(0.65,0.12,push),-0.85,-0.65,0.35,-1.25])
+		target = PackedFloat32Array([lerpf(-1.05,-0.75,push),lerpf(1.65,1.45,push),lerpf(0.15,1.05,push),lerpf(0.55,0.05,push),-0.85,-0.65,0.35,-1.25])
 		if motor.weapon != 0:
 			target[6] = -0.65
 			target[7] = -0.8
-		dash_lean = lerpf(0.20,0.48,push)*(1.0-recover*0.55)
+		dash_lean = lerpf(0.38,0.75,push)*(1.0-recover*0.75)
 	else:
 		dash_lean = move_toward(dash_lean,0.0,dt*3.5)
 	if motor.attack_left > 0.0 and motor.dash_left <= 0.0:
@@ -47,10 +48,9 @@ func _process(dt: float) -> void:
 			target[7] = -0.45
 	for i in range(8):
 		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*(32.0 if motor.dash_left > 0.0 else 18.0)))
-	scale.x = motor.facing
-	rotation = 0.0
+	transform = Transform2D(Vector2(motor.facing,0),Vector2(0,1),position)
 	torso_lean = lerpf(torso_lean,dash_lean,1.0-exp(-dt*28.0))
-	crouch = lerpf(crouch,6.0*dash_blend,1.0-exp(-dt*24.0))
+	crouch = lerpf(crouch,10.0*dash_blend,1.0-exp(-dt*24.0))
 	queue_redraw()
 func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: float, color: Color) -> void:
 	var joint := origin + Vector2.DOWN.rotated(a)*l1
@@ -68,8 +68,8 @@ func _draw() -> void:
 	var skin := Color("#eac2ae")
 	var armor := Color("#b4a6df")
 	draw_set_transform(Vector2(0,crouch))
-	limb(Vector2(-6,8),pose[2],pose[3],20,22,10,cloth.darkened(0.3))
-	limb(Vector2(6,8),pose[0],pose[1],20,22,10,cloth)
+	leg(Vector2(-6,8),pose[2],pose[3],phase+PI,cloth.darkened(0.3))
+	leg(Vector2(6,8),pose[0],pose[1],phase,cloth)
 	# Upper body pivots at the pelvis, not the whole character.
 	draw_set_transform(Vector2(0,8+crouch)-Vector2(0,8).rotated(torso_lean),torso_lean)
 	limb(Vector2(-8,-25),pose[6],pose[7],15,16,8,armor.darkened(0.3))
@@ -103,3 +103,22 @@ func pistol(shoulder: Vector2, upper: float, lower: float, rear: bool) -> void:
 		draw_circle(hand+aim*17.0,6.0,Color("#ffcf78"))
 		draw_line(hand+aim*12.0,hand+aim*29.0,Color("#fff4d0"),4,true)
 		draw_line(hand+aim*18.0,hand+aim*28.0,Color("#ffe5ac"),2,true)
+
+func leg(hip: Vector2, upper: float, lower: float, cycle: float, color: Color) -> void:
+	if not motor.is_on_floor() or dash_blend > 0.05 or blend < 0.05:
+		limb(hip,upper,lower,20,22,10,color)
+		return
+	var t := fposmod(cycle,TAU)/TAU
+	var stride := 24.0*blend
+	var foot := hip + Vector2(lerpf(stride,-stride,t/0.6) if t<0.6 else lerpf(-stride,stride,(t-0.6)/0.4), 34.0)
+	if t>=0.6:
+		foot.y -= sin((t-0.6)/0.4*PI)*15.0*blend
+	var offset := (foot-hip).limit_length(41.5)
+	foot = hip+offset
+	var distance := maxf(offset.length(),2.0)
+	var along := (400.0-484.0+distance*distance)/(2.0*distance)
+	var knee := hip+offset.normalized()*along+Vector2(offset.y,-offset.x).normalized()*sqrt(maxf(0.0,400.0-along*along))
+	draw_line(hip,knee,color,10,true)
+	draw_circle(knee,5,color)
+	draw_line(knee,foot,color,8,true)
+	draw_line(foot,foot+Vector2(9,0),color,6,true)
