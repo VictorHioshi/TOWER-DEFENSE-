@@ -1,0 +1,22 @@
+name: Godot web test
+on:
+  push:
+    branches: [ia-de-mierda]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: barichello/godot-ci:4.4.1
+    steps:
+      - uses: actions/checkout@v4
+      - run: godot --headless --editor --import --path . --quit
+      - run: |
+          mkdir -p build
+          godot --headless --path . --export-release Web build/index.html
+          test -s build/index.wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godot-web-test
+          path: build/
