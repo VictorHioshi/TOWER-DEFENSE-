@@ -11,7 +11,7 @@ var last_air_jump := true
 var pose := PackedFloat32Array([0,0,0,0,0,0,0,0])
 @onready var motor = get_parent()
 func _process(dt: float) -> void:
-	phase += dt * absf(motor.velocity.x) / 65.0 * TAU
+	phase += dt * absf(motor.velocity.x) / 100.0 * TAU
 	phase = fmod(phase,TAU)
 	blend = move_toward(blend, clampf(absf(motor.velocity.x)/390.0,0.0,1.0),dt*8.0)
 	if last_air_jump and not motor.air_jump:
@@ -109,8 +109,8 @@ func leg(hip: Vector2, upper: float, lower: float, cycle: float, color: Color) -
 		limb(hip,upper,lower,20,22,10,color)
 		return
 	var t := fposmod(cycle,TAU)/TAU
-	var stride := 24.0*blend
-	var foot := hip + Vector2(lerpf(stride,-stride,t/0.6) if t<0.6 else lerpf(-stride,stride,(t-0.6)/0.4), 34.0)
+	var stride := 30.0
+	var foot := hip + Vector2(lerpf(stride,-stride,t/0.6) if t<0.6 else lerpf(-stride,stride,(t-0.6)/0.4), 28.0)
 	if t>=0.6:
 		foot.y -= sin((t-0.6)/0.4*PI)*15.0*blend
 	var offset := (foot-hip).limit_length(41.5)
