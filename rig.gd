@@ -3,6 +3,8 @@ extends Node2D
 var phase := 0.0
 var dash_blend := 0.0
 var dash_lean := 0.0
+var torso_lean := 0.0
+var crouch := 0.0
 var blend := 0.0
 var spin := 0.0
 var last_air_jump := true
@@ -26,7 +28,10 @@ func _process(dt: float) -> void:
 		var d: float = 1.0 - motor.dash_left / motor.DASH_TIME
 		var push := smoothstep(0.0,0.35,d)
 		var recover := smoothstep(0.65,1.0,d)
-		target = PackedFloat32Array([lerpf(-0.75,0.75,push),lerpf(0.85,0.15,push),lerpf(0.4,1.0,push),0.22,-1.35,-0.15,-1.15,-0.25])
+		target = PackedFloat32Array([lerpf(-0.85,-0.35,push),lerpf(1.25,0.85,push),lerpf(0.35,0.85,push),lerpf(0.65,0.12,push),-0.85,-0.65,0.35,-1.25])
+		if motor.weapon != 0:
+			target[6] = -0.65
+			target[7] = -0.8
 		dash_lean = lerpf(0.20,0.48,push)*(1.0-recover*0.55)
 	else:
 		dash_lean = move_toward(dash_lean,0.0,dt*3.5)
@@ -43,7 +48,9 @@ func _process(dt: float) -> void:
 	for i in range(8):
 		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*(32.0 if motor.dash_left > 0.0 else 18.0)))
 	scale.x = motor.facing
-	rotation = lerpf(rotation,dash_lean * motor.facing,1.0-exp(-dt*22.0))
+	rotation = 0.0
+	torso_lean = lerpf(torso_lean,dash_lean,1.0-exp(-dt*28.0))
+	crouch = lerpf(crouch,6.0*dash_blend,1.0-exp(-dt*24.0))
 	queue_redraw()
 func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: float, color: Color) -> void:
 	var joint := origin + Vector2.DOWN.rotated(a)*l1
@@ -60,18 +67,26 @@ func _draw() -> void:
 	var cloth := Color("#423b69")
 	var skin := Color("#eac2ae")
 	var armor := Color("#b4a6df")
+	draw_set_transform(Vector2(0,crouch))
 	limb(Vector2(-6,8),pose[2],pose[3],20,22,10,cloth.darkened(0.3))
+	limb(Vector2(6,8),pose[0],pose[1],20,22,10,cloth)
+	# Upper body pivots at the pelvis, not the whole character.
+	draw_set_transform(Vector2(0,8+crouch)-Vector2(0,8).rotated(torso_lean),torso_lean)
 	limb(Vector2(-8,-25),pose[6],pose[7],15,16,8,armor.darkened(0.3))
 	pistol(Vector2(-8,-25),pose[6],pose[7],true)
 	draw_colored_polygon(PackedVector2Array([Vector2(-13,-30),Vector2(13,-30),Vector2(10,10),Vector2(-10,10)]),cloth)
+	var neck := Vector2(0,-31)
+	var head_angle := -torso_lean*0.65
+	draw_set_transform(Vector2(0,8+crouch)-Vector2(0,8).rotated(torso_lean)+neck.rotated(torso_lean)-neck.rotated(torso_lean+head_angle),torso_lean+head_angle)
 	draw_circle(Vector2(0,-42),13,skin)
 	draw_arc(Vector2(0,-44),13,PI,TAU,24,Color("#e6e0f4"),8,true)
 	draw_circle(Vector2(7,-42),2,Color("#6b448d"))
-	limb(Vector2(6,8),pose[0],pose[1],20,22,10,cloth)
+	draw_set_transform(Vector2(0,8+crouch)-Vector2(0,8).rotated(torso_lean),torso_lean)
 	limb(Vector2(8,-25),pose[4],pose[5],15,16,8,armor)
 
 
 	pistol(Vector2(8,-25),pose[4],pose[5],false)
+	draw_set_transform(Vector2.ZERO)
 
 func pistol(shoulder: Vector2, upper: float, lower: float, rear: bool) -> void:
 	if rear and motor.weapon != 0:
