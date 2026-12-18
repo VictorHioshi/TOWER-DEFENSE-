@@ -27,6 +27,7 @@ jobs:
       - run: godot --headless --editor --import --path . --quit
       - run: godot --headless --path . --quit-after 120
       - run: godot --headless --path . --script res://weapon_test.gd
+      - run: godot --headless --path . --script res://gait_test.gd
       - run: |
           mkdir -p build
           version=$(git rev-parse --short HEAD)

@@ -1,6 +1,8 @@
 extends Node2D
 # Original geometric articulation prototype, not final anime artwork.
 var phase := 0.0
+var gait = preload("res://gait.gd").new()
+var ground_mix := 0.0
 var previous_x := 0.0
 var visual_facing := 1.0
 func _ready() -> void:
@@ -18,12 +20,15 @@ func _process(dt: float) -> void:
 	var travel: float = motor.global_position.x - previous_x
 	previous_x = motor.global_position.x
 	if motor.is_on_floor() and motor.dash_left <= 0.0:
-		phase += absf(travel) / 80.0 * TAU
+		gait.advance(travel)
+		phase = gait.phase * TAU
 	if absf(motor.velocity.x) > 10.0:
 		visual_facing = signf(motor.velocity.x)
 	else:
 		visual_facing = motor.facing
 	phase = fmod(phase,TAU)
+	var grounded: bool = motor.is_on_floor() and motor.dash_left <= 0.0 and absf(motor.velocity.x) > 10.0
+	ground_mix = move_toward(ground_mix, 1.0 if grounded else 0.0, dt * 12.0)
 	blend = move_toward(blend, clampf(absf(motor.velocity.x)/390.0,0.0,1.0),dt*8.0)
 	if last_air_jump and not motor.air_jump:
 		spin = 0.30
@@ -116,14 +121,9 @@ func pistol(shoulder: Vector2, upper: float, lower: float, rear: bool) -> void:
 		draw_line(hand+aim*18.0,hand+aim*28.0,Color("#ffe5ac"),2,true)
 
 func leg(hip: Vector2, upper: float, lower: float, cycle: float, color: Color) -> void:
-	if not motor.is_on_floor() or dash_blend > 0.05 or blend < 0.05:
-		limb(hip,upper,lower,23,24,10,color)
-		return
-	var t := fposmod(cycle,TAU)/TAU
-	var stride := 24.0
-	var foot := hip + Vector2(lerpf(stride,-stride,t/0.6) if t<0.6 else lerpf(-stride,stride,(t-0.6)/0.4), 36.0)
-	if t>=0.6:
-		foot.y -= sin((t-0.6)/0.4*PI)*15.0*blend
+	var animated_offset := Vector2.DOWN.rotated(upper)*23.0 + Vector2.DOWN.rotated(upper+lower)*24.0
+	var walking_offset: Vector2 = gait.foot((cycle-phase)/TAU)
+	var foot := hip + animated_offset.lerp(walking_offset,ground_mix)
 	var offset := (foot-hip).limit_length(46.5)
 	foot = hip+offset
 	var distance := maxf(offset.length(),2.0)
