@@ -8,6 +8,28 @@ var touch_axis := 0.0
 var touch_jump := false
 var touch_dash := false
 var touch_attack := false
+var weapon := 0
+var attack_duration := 0.32
+var shot_count := 0
+const WEAPON_NAMES := ["DOBLE PISTOLA","RIFLE","MAGNUM"]
+const WEAPON_INTERVALS := [0.24,0.12,0.48]
+func switch_weapon() -> void:
+	weapon = (weapon + 1) % 3
+	attack_left = 0.0
+func fire() -> void:
+	attack_combo = (attack_combo + 1) % 2
+	attack_duration = WEAPON_INTERVALS[weapon]
+	attack_left = attack_duration
+	shot_count += 1
+	var bullet := preload("res://training_shot.gd").new()
+	bullet.direction = facing
+	bullet.kind = weapon
+	get_parent().add_child(bullet)
+	bullet.global_position = global_position + Vector2(facing * (48.0 if weapon == 1 else 40.0),-25.0)
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_Q:
+		switch_weapon()
+
 var attack_left := 0.0
 var attack_combo := 0
 var facing := 1.0
@@ -30,8 +52,7 @@ func _physics_process(delta: float) -> void:
 	touch_dash = false
 	attack_left = maxf(0.0, attack_left - delta)
 	if (touch_attack or Input.is_physical_key_pressed(KEY_J)) and attack_left <= 0.0 and dash_left <= 0.0:
-		attack_combo = (attack_combo + 1) % 2
-		attack_left = 0.32
+		fire()
 	touch_attack = false
 	if axis != 0.0 and dash_left <= 0.0:
 		facing = signf(axis)
@@ -60,7 +81,7 @@ func _physics_process(delta: float) -> void:
 	if dash_left > 0.0:
 		dash_left = maxf(0.0, dash_left - delta)
 		var progress := 1.0 - dash_left / DASH_TIME
-		velocity = Vector2(facing * lerpf(1120.0, 490.0, smoothstep(0.35,1.0,progress)), 0.0)
+		velocity = Vector2(facing * lerpf(1120.0, 450.0, smoothstep(0.30,1.0,progress)), 0.0)
 		_set_motion(&"dash")
 	else:
 		velocity.x = move_toward(velocity.x, axis * SPEED, delta * (2600.0 if is_on_floor() else 1500.0))

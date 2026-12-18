@@ -25,11 +25,15 @@ func _process(dt: float) -> void:
 		var d: float = 1.0 - motor.dash_left / motor.DASH_TIME
 		target = PackedFloat32Array([lerpf(-0.45,0.65,smoothstep(0.0,0.7,d)),0.35,0.95,0.25,-1.35,-0.15,-1.15,-0.25])
 	if motor.attack_left > 0.0 and motor.dash_left <= 0.0:
-		var progress: float = 1.0 - motor.attack_left / 0.32
+		var progress: float = 1.0 - motor.attack_left / motor.attack_duration
 		target[4] = -1.57 - (0.32 if motor.attack_combo != 1 else 0.04) * exp(-progress*12.0)
 		target[5] = -0.12
 		target[6] = -1.57 - (0.32 if motor.attack_combo == 1 else 0.04) * exp(-progress*12.0)
 		target[7] = -0.10
+		if motor.weapon != 0:
+			target[4] = -1.57 - (0.45 if motor.weapon == 2 else 0.12)*exp(-progress*12.0)
+			target[6] = -1.25
+			target[7] = -0.45
 	for i in range(8):
 		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*18.0))
 	scale.x = motor.facing
@@ -64,13 +68,17 @@ func _draw() -> void:
 	pistol(Vector2(8,-25),pose[4],pose[5],false)
 
 func pistol(shoulder: Vector2, upper: float, lower: float, rear: bool) -> void:
+	if rear and motor.weapon != 0:
+		return
 	var elbow := shoulder + Vector2.DOWN.rotated(upper)*15.0
 	var hand := elbow + Vector2.DOWN.rotated(upper+lower)*16.0
 	var aim := Vector2.DOWN.rotated(upper+lower)
 	var side := aim.orthogonal()
-	draw_line(hand,hand+aim*13.0,Color("#171c2b") if rear else Color("#353d54"),7,true)
+	var barrel := 32.0 if motor.weapon == 1 else (19.0 if motor.weapon == 2 else 13.0)
+	draw_line(hand,hand+aim*barrel,Color("#171c2b") if rear else Color("#353d54"),7,true)
 	draw_line(hand,hand+side*7.0,Color("#272d40"),5,true)
-	if motor.attack_left > 0.22 and (rear == (motor.attack_combo == 1)):
+	if motor.attack_left > motor.attack_duration - 0.055 and (motor.weapon != 0 or rear == (motor.attack_combo == 1)):
+		hand += aim * (barrel-13.0)
 		draw_circle(hand+aim*17.0,6.0,Color("#ffcf78"))
 		draw_line(hand+aim*12.0,hand+aim*29.0,Color("#fff4d0"),4,true)
 		draw_line(hand+aim*18.0,hand+aim*28.0,Color("#ffe5ac"),2,true)

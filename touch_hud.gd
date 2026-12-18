@@ -5,6 +5,12 @@ var origin := Vector2(150,570)
 var knob := Vector2(150,570)
 const R := 76.0
 const JUMP := Vector2(1160,535)
+const SWITCH := Vector2(990,360)
+var attack_finger := -1
+func _process(_dt: float) -> void:
+	if attack_finger >= 0:
+		motor.touch_attack = true
+	queue_redraw()
 const ATTACK := Vector2(1160,360)
 const DASH := Vector2(990,610)
 func _ready() -> void:
@@ -12,7 +18,10 @@ func _ready() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			if event.position.distance_to(ATTACK) <= 70.0:
+			if event.position.distance_to(SWITCH) <= 65.0:
+				motor.switch_weapon()
+			elif event.position.distance_to(ATTACK) <= 70.0:
+				attack_finger = event.index
 				motor.touch_attack = true
 			elif event.position.distance_to(JUMP) <= 76.0:
 				motor.touch_jump = true
@@ -23,6 +32,8 @@ func _input(event: InputEvent) -> void:
 				origin = event.position
 				knob = origin
 				motor.touch_axis = 0.0
+		elif event.index == attack_finger:
+			attack_finger = -1
 		elif event.index == finger:
 			finger = -1
 			motor.touch_axis = 0.0
@@ -37,6 +48,7 @@ func _input(event: InputEvent) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(motor):
 		finger = -1
+		attack_finger = -1
 		motor.touch_axis = 0.0
 		origin = Vector2(150,570)
 		knob = origin
@@ -46,7 +58,8 @@ func _draw() -> void:
 	draw_arc(origin,R,0,TAU,64,Color(0.7,0.8,1.0,0.8),3,true)
 	draw_circle(knob,30,Color(0.65,0.75,0.95,0.85))
 	var font := ThemeDB.fallback_font
-	for item in [[JUMP,72.0,"SALTO"],[DASH,68.0,"DASH"],[ATTACK,65.0,"ATAQUE"]]:
+	draw_string(font,Vector2(30,45),motor.WEAPON_NAMES[motor.weapon],HORIZONTAL_ALIGNMENT_LEFT,-1,26,Color.WHITE)
+	for item in [[JUMP,72.0,"SALTO"],[DASH,68.0,"DASH"],[ATTACK,65.0,"ATAQUE"],[SWITCH,60.0,"ARMA"]]:
 		var pos: Vector2 = item[0]
 		var radius: float = item[1]
 		var label: String = item[2]

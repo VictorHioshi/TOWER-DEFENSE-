@@ -26,6 +26,7 @@ jobs:
           fi
       - run: godot --headless --editor --import --path . --quit
       - run: godot --headless --path . --quit-after 120
+      - run: godot --headless --path . --script res://weapon_test.gd
       - run: |
           mkdir -p build
           godot --headless --path . --export-release Web build/index.html
