@@ -10,22 +10,25 @@ func _process(dt: float) -> void:
 	phase += dt * 11.0
 	blend = move_toward(blend, clampf(absf(motor.velocity.x)/390.0,0.0,1.0),dt*8.0)
 	if last_air_jump and not motor.air_jump:
-		spin = TAU
+		spin = 0.30
 	last_air_jump = motor.air_jump
-	spin = move_toward(spin,0.0,dt*TAU/0.42)
+	spin = move_toward(spin,0.0,dt)
 	var target := PackedFloat32Array([sin(phase)*0.7*blend, maxf(0.0,cos(phase))*0.9*blend,-sin(phase)*0.7*blend,maxf(0.0,-cos(phase))*0.9*blend,-sin(phase)*0.65*blend,-0.35,sin(phase)*0.65*blend,-0.35])
 	if not motor.is_on_floor():
 		target = PackedFloat32Array([-0.30,0.55,-0.12,0.42,-0.42,-0.65,0.28,-0.55])
+	if spin > 0.0 and not motor.is_on_floor():
+		var tuck := sin(PI * clampf(spin / 0.30,0.0,1.0))
+		target = PackedFloat32Array([-0.18-tuck*0.25,0.25+tuck*0.5,-0.12,0.35+tuck*0.25,-0.5-tuck*0.4,-0.6,0.2,-0.5])
 	if motor.dash_left > 0.0:
 		target = PackedFloat32Array([0.45,0.35,0.70,0.25,0.65,-0.25,0.80,-0.35])
 	if motor.attack_left > 0.0 and motor.dash_left <= 0.0:
 		var progress: float = 1.0 - motor.attack_left / 0.32
-		target[4] = lerpf(1.0,-2.1,smoothstep(0.12,0.62,progress)) if motor.attack_combo != 2 else lerpf(-2.4,-0.8,progress)
-		target[5] = -0.2
+		target[4] = -1.57 + sin(progress * TAU) * 0.12
+		target[5] = -0.12
 	for i in range(8):
 		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*18.0))
 	scale.x = motor.facing
-	rotation = -spin * motor.facing if motor.dash_left <= 0.0 else -0.16 * motor.facing
+	rotation = 0.0 if motor.dash_left <= 0.0 else -0.16 * motor.facing
 	queue_redraw()
 func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: float, color: Color) -> void:
 	var joint := origin + Vector2.DOWN.rotated(a)*l1
@@ -47,8 +50,14 @@ func _draw() -> void:
 	limb(Vector2(6,8),pose[0],pose[1],20,22,10,cloth)
 	limb(Vector2(8,-25),pose[4],pose[5],15,16,8,armor)
 
-	if motor.attack_left > 0.0:
-		var progress: float = 1.0 - motor.attack_left / 0.32
-		if progress > 0.18 and progress < 0.8:
-			var angle: float = lerpf(-1.4,1.0,progress)
-			draw_arc(Vector2(12,-15),48,angle-0.7,angle+0.7,24,Color(0.75,0.85,1.0,0.8),5,true)
+
+	var shoulder := Vector2(8,-25)
+	var elbow := shoulder + Vector2.DOWN.rotated(pose[4])*15.0
+	var hand := elbow + Vector2.DOWN.rotated(pose[4]+pose[5])*16.0
+	var aim := Vector2.DOWN.rotated(pose[4]+pose[5])
+	var side := aim.orthogonal()
+	draw_line(hand,hand+aim*13.0,Color("#272d40"),7,true)
+	draw_line(hand,hand+side*7.0,Color("#272d40"),5,true)
+	if motor.attack_left > 0.22:
+		draw_circle(hand+aim*17.0,5.0,Color("#ffcf78"))
+		draw_line(hand+aim*18.0,hand+aim*90.0,Color("#ffe5ac"),2,true)
