@@ -29,8 +29,10 @@ jobs:
       - run: godot --headless --path . --script res://weapon_test.gd
       - run: |
           mkdir -p build
-          godot --headless --path . --export-release Web build/index.html
-          test -s build/index.wasm
+          version=$(git rev-parse --short HEAD)
+          godot --headless --path . --export-release Web "build/game-$version.html"
+          test -s "build/game-$version.wasm"
+          cp "build/game-$version.html" build/index.html
       - uses: actions/upload-artifact@v4
         with:
           name: godot-web-test

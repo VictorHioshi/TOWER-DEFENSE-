@@ -50,12 +50,15 @@ func _physics_process(delta: float) -> void:
 	var dash_pressed := touch_dash or Input.is_action_just_pressed("ui_select")
 	touch_jump = false
 	touch_dash = false
+	if dash_left <= 0.0:
+		if absf(velocity.x) > 10.0:
+			facing = signf(velocity.x)
+		elif axis != 0.0:
+			facing = signf(axis)
 	attack_left = maxf(0.0, attack_left - delta)
 	if (touch_attack or Input.is_physical_key_pressed(KEY_J)) and attack_left <= 0.0 and dash_left <= 0.0:
 		fire()
 	touch_attack = false
-	if axis != 0.0 and dash_left <= 0.0:
-		facing = signf(axis)
 	if jump_pressed:
 		jump_buffer = 0.14
 	else:
@@ -73,6 +76,8 @@ func _physics_process(delta: float) -> void:
 		dash_buffer = maxf(0.0,dash_buffer-delta)
 	if dash_buffer > 0.0 and dash_left <= 0.0 and dash_cooldown <= 0.0 and (is_on_floor() or air_dashes > 0):
 		dash_buffer = 0.0
+		if axis != 0.0:
+			facing = signf(axis)
 		if not is_on_floor():
 			air_dashes -= 1
 		attack_left = 0.0

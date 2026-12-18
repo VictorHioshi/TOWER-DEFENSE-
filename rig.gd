@@ -1,6 +1,10 @@
 extends Node2D
 # Original geometric articulation prototype, not final anime artwork.
 var phase := 0.0
+var previous_x := 0.0
+var visual_facing := 1.0
+func _ready() -> void:
+	previous_x = motor.global_position.x
 var dash_blend := 0.0
 var dash_lean := 0.0
 var torso_lean := 0.0
@@ -11,7 +15,14 @@ var last_air_jump := true
 var pose := PackedFloat32Array([0,0,0,0,0,0,0,0])
 @onready var motor = get_parent()
 func _process(dt: float) -> void:
-	phase += dt * absf(motor.velocity.x) / 100.0 * TAU
+	var travel: float = motor.global_position.x - previous_x
+	previous_x = motor.global_position.x
+	if motor.is_on_floor() and motor.dash_left <= 0.0:
+		phase += absf(travel) / 80.0 * TAU
+	if absf(motor.velocity.x) > 10.0:
+		visual_facing = signf(motor.velocity.x)
+	else:
+		visual_facing = motor.facing
 	phase = fmod(phase,TAU)
 	blend = move_toward(blend, clampf(absf(motor.velocity.x)/390.0,0.0,1.0),dt*8.0)
 	if last_air_jump and not motor.air_jump:
@@ -48,7 +59,7 @@ func _process(dt: float) -> void:
 			target[7] = -0.45
 	for i in range(8):
 		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*(32.0 if motor.dash_left > 0.0 else 18.0)))
-	transform = Transform2D(Vector2(motor.facing,0),Vector2(0,1),position)
+	transform = Transform2D(Vector2(visual_facing,0),Vector2(0,1),position)
 	torso_lean = lerpf(torso_lean,dash_lean,1.0-exp(-dt*28.0))
 	crouch = lerpf(crouch,10.0*dash_blend,1.0-exp(-dt*24.0))
 	queue_redraw()
@@ -106,18 +117,18 @@ func pistol(shoulder: Vector2, upper: float, lower: float, rear: bool) -> void:
 
 func leg(hip: Vector2, upper: float, lower: float, cycle: float, color: Color) -> void:
 	if not motor.is_on_floor() or dash_blend > 0.05 or blend < 0.05:
-		limb(hip,upper,lower,20,22,10,color)
+		limb(hip,upper,lower,23,24,10,color)
 		return
 	var t := fposmod(cycle,TAU)/TAU
-	var stride := 30.0
-	var foot := hip + Vector2(lerpf(stride,-stride,t/0.6) if t<0.6 else lerpf(-stride,stride,(t-0.6)/0.4), 28.0)
+	var stride := 24.0
+	var foot := hip + Vector2(lerpf(stride,-stride,t/0.6) if t<0.6 else lerpf(-stride,stride,(t-0.6)/0.4), 36.0)
 	if t>=0.6:
 		foot.y -= sin((t-0.6)/0.4*PI)*15.0*blend
-	var offset := (foot-hip).limit_length(41.5)
+	var offset := (foot-hip).limit_length(46.5)
 	foot = hip+offset
 	var distance := maxf(offset.length(),2.0)
-	var along := (400.0-484.0+distance*distance)/(2.0*distance)
-	var knee := hip+offset.normalized()*along+Vector2(offset.y,-offset.x).normalized()*sqrt(maxf(0.0,400.0-along*along))
+	var along := (529.0-576.0+distance*distance)/(2.0*distance)
+	var knee := hip+offset.normalized()*along+Vector2(offset.y,-offset.x).normalized()*sqrt(maxf(0.0,529.0-along*along))
 	draw_line(hip,knee,color,10,true)
 	draw_circle(knee,5,color)
 	draw_line(knee,foot,color,8,true)
