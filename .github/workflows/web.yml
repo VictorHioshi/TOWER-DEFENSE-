@@ -28,6 +28,7 @@ jobs:
       - run: godot --headless --path . --quit-after 120
       - run: godot --headless --path . --script res://weapon_test.gd
       - run: godot --headless --path . --script res://gait_test.gd
+      - run: godot --headless --path . --script res://gait_render_check.gd
       - run: |
           mkdir -p build
           version=$(printf '%.7s' "$GITHUB_SHA")

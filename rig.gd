@@ -11,6 +11,8 @@ var base_transform: Transform2D
 var was_grounded_moving := false
 var was_dashing := false
 var walk_active := false
+var run_pitch := 0.0
+var run_bob := 0.0
 var debug_label: Label
 func _ready() -> void:
 	base_transform = transform
@@ -37,7 +39,7 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 	walk_active = grounded
 	var entered_dash := dashing and not was_dashing
 	var stopped: bool = was_grounded_moving and motor.is_on_floor() and abs_vx <= 1.0
-	gait.stride_px = maxf(stride_px, 1.0)
+	gait.configure_for_speed(anim_speed_scale, maxf(stride_px, 1.0))
 	if dashing:
 		visual_facing = motor.facing
 	elif visual_facing > 0.0 and real_vx < -facing_deadzone_vx:
@@ -90,6 +92,9 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 	for i in range(8):
 		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*(32.0 if dashing else 18.0)))
 	transform = Transform2D(base_transform.x * visual_facing, base_transform.y, position)
+	var gait_pitch := -0.19 * clampf(anim_speed_scale, 0.0, 1.0) if grounded else 0.0
+	run_pitch = lerpf(run_pitch, gait_pitch, 1.0 - exp(-dt * 16.0))
+	run_bob = lerpf(run_bob, (0.5 + 0.5 * cos(phase * 2.0)) * 3.0 * blend if grounded else 0.0, 1.0 - exp(-dt * 30.0))
 	torso_lean = lerpf(torso_lean,dash_lean,1.0-exp(-dt*28.0))
 	crouch = lerpf(crouch,10.0*dash_blend,1.0-exp(-dt*24.0))
 	debug_label.text = "vx %.1f | real_vx %.1f | speed_scale %.2f | phase %.3f | frame %d/8 | %s | %s" % [motor.velocity.x, real_vx, anim_speed_scale if grounded else 0.0, gait.phase, int(gait.phase * 8.0), motor.state, motor.WEAPON_NAMES[motor.weapon]]
@@ -109,25 +114,28 @@ func _draw() -> void:
 	var cloth := Color("#423b69")
 	var skin := Color("#eac2ae")
 	var armor := Color("#b4a6df")
-	draw_set_transform(Vector2(0,crouch))
+	var body_y := crouch + run_bob
+	var body_pitch := torso_lean + run_pitch
+	draw_set_transform(Vector2(0,body_y))
 	leg(Vector2(-6,8),pose[2],pose[3],phase+PI,cloth.darkened(0.3))
 	leg(Vector2(6,8),pose[0],pose[1],phase,cloth)
 	# Upper body pivots at the pelvis, not the whole character.
-	draw_set_transform(Vector2(0,8+crouch)-Vector2(0,8).rotated(torso_lean),torso_lean)
-	limb(Vector2(-8,-25),pose[6],pose[7],15,16,8,armor.darkened(0.3))
-	pistol(Vector2(-8,-25),pose[6],pose[7],true)
+	draw_set_transform(Vector2(0,8+body_y)-Vector2(0,8).rotated(body_pitch),body_pitch)
+	var aim_compensation := run_pitch if motor.attack_left > 0.0 else 0.0
+	limb(Vector2(-8,-25),pose[6]-aim_compensation,pose[7],15,16,8,armor.darkened(0.3))
+	pistol(Vector2(-8,-25),pose[6]-aim_compensation,pose[7],true)
 	draw_colored_polygon(PackedVector2Array([Vector2(-13,-30),Vector2(13,-30),Vector2(10,10),Vector2(-10,10)]),cloth)
 	var neck := Vector2(0,-31)
-	var head_angle := -torso_lean*0.65
-	draw_set_transform(Vector2(0,8+crouch)-Vector2(0,8).rotated(torso_lean)+neck.rotated(torso_lean)-neck.rotated(torso_lean+head_angle),torso_lean+head_angle)
+	var head_angle := -body_pitch*0.65
+	draw_set_transform(Vector2(0,8+body_y)-Vector2(0,8).rotated(body_pitch)+neck.rotated(body_pitch)-neck.rotated(body_pitch+head_angle),body_pitch+head_angle)
 	draw_circle(Vector2(0,-42),13,skin)
 	draw_arc(Vector2(0,-44),13,PI,TAU,24,Color("#e6e0f4"),8,true)
 	draw_circle(Vector2(7,-42),2,Color("#6b448d"))
-	draw_set_transform(Vector2(0,8+crouch)-Vector2(0,8).rotated(torso_lean),torso_lean)
-	limb(Vector2(8,-25),pose[4],pose[5],15,16,8,armor)
+	draw_set_transform(Vector2(0,8+body_y)-Vector2(0,8).rotated(body_pitch),body_pitch)
+	limb(Vector2(8,-25),pose[4]-aim_compensation,pose[5],15,16,8,armor)
 
 
-	pistol(Vector2(8,-25),pose[4],pose[5],false)
+	pistol(Vector2(8,-25),pose[4]-aim_compensation,pose[5],false)
 	draw_set_transform(Vector2.ZERO)
 
 func pistol(shoulder: Vector2, upper: float, lower: float, rear: bool) -> void:
@@ -146,18 +154,22 @@ func pistol(shoulder: Vector2, upper: float, lower: float, rear: bool) -> void:
 		draw_line(hand+aim*12.0,hand+aim*29.0,Color("#fff4d0"),4,true)
 		draw_line(hand+aim*18.0,hand+aim*28.0,Color("#ffe5ac"),2,true)
 
-func leg(hip: Vector2, upper: float, lower: float, cycle: float, color: Color) -> void:
+func foot_at(hip: Vector2, upper: float, lower: float, cycle: float) -> Vector2:
 	var animated_offset := Vector2.DOWN.rotated(upper)*23.0 + Vector2.DOWN.rotated(upper+lower)*24.0
 	var walking_offset: Vector2 = gait.foot((cycle-phase)/TAU)
 	# The foot trajectory is authoritative during locomotion.
-	walking_offset.y -= crouch
+	walking_offset.y -= crouch + run_bob
 	if walk_active:
 		walking_offset.y += 3.0
 	var foot := hip + animated_offset.lerp(walking_offset,ground_mix)
 	var offset := foot-hip
 	if not walk_active:
 		offset = offset.limit_length(46.5)
-	foot = hip+offset
+	return hip + offset
+
+func leg(hip: Vector2, upper: float, lower: float, cycle: float, color: Color) -> void:
+	var foot := foot_at(hip, upper, lower, cycle)
+	var offset := foot - hip
 	var distance := maxf(offset.length(),2.0)
 	var along := (529.0-576.0+distance*distance)/(2.0*distance)
 	var knee := hip+offset.normalized()*along+Vector2(offset.y,-offset.x).normalized()*sqrt(maxf(0.0,529.0-along*along))
