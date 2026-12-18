@@ -20,7 +20,7 @@ func _process(dt: float) -> void:
 	if spin > 0.0 and not motor.is_on_floor():
 		var tuck := sin(PI * clampf(spin / 0.30,0.0,1.0))
 		target = PackedFloat32Array([-0.18-tuck*0.25,0.25+tuck*0.5,-0.12,0.35+tuck*0.25,-0.5-tuck*0.4,-0.6,0.2,-0.5])
-	dash_blend = move_toward(dash_blend,1.0 if motor.dash_left > 0.0 else 0.0,dt*12.0)
+	dash_blend = move_toward(dash_blend,1.0 if motor.dash_left > 0.0 else 0.0,dt*18.0)
 	if motor.dash_left > 0.0:
 		var d: float = 1.0 - motor.dash_left / motor.DASH_TIME
 		target = PackedFloat32Array([lerpf(-0.45,0.65,d),0.35,0.95,0.25,-1.1,-0.35,0.55,-0.65])
@@ -28,10 +28,12 @@ func _process(dt: float) -> void:
 		var progress: float = 1.0 - motor.attack_left / 0.32
 		target[4] = -1.57 - 0.28 * exp(-progress*9.0)
 		target[5] = -0.12
+		target[6] = -1.57 - 0.24 * exp(-progress*9.0)
+		target[7] = -0.10
 	for i in range(8):
 		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*18.0))
 	scale.x = motor.facing
-	rotation = lerpf(rotation,0.30 * motor.facing * dash_blend,1.0-exp(-dt*22.0))
+	rotation = lerpf(rotation,0.38 * motor.facing * dash_blend,1.0-exp(-dt*22.0))
 	queue_redraw()
 func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: float, color: Color) -> void:
 	var joint := origin + Vector2.DOWN.rotated(a)*l1
@@ -50,6 +52,7 @@ func _draw() -> void:
 	var armor := Color("#b4a6df")
 	limb(Vector2(-6,8),pose[2],pose[3],20,22,10,cloth.darkened(0.3))
 	limb(Vector2(-8,-25),pose[6],pose[7],15,16,8,armor.darkened(0.3))
+	pistol(Vector2(-8,-25),pose[6],pose[7],true)
 	draw_colored_polygon(PackedVector2Array([Vector2(-13,-30),Vector2(13,-30),Vector2(10,10),Vector2(-10,10)]),cloth)
 	draw_circle(Vector2(0,-42),13,skin)
 	draw_arc(Vector2(0,-44),13,PI,TAU,24,Color("#e6e0f4"),8,true)
@@ -58,13 +61,15 @@ func _draw() -> void:
 	limb(Vector2(8,-25),pose[4],pose[5],15,16,8,armor)
 
 
-	var shoulder := Vector2(8,-25)
-	var elbow := shoulder + Vector2.DOWN.rotated(pose[4])*15.0
-	var hand := elbow + Vector2.DOWN.rotated(pose[4]+pose[5])*16.0
-	var aim := Vector2.DOWN.rotated(pose[4]+pose[5])
+	pistol(Vector2(8,-25),pose[4],pose[5],false)
+
+func pistol(shoulder: Vector2, upper: float, lower: float, rear: bool) -> void:
+	var elbow := shoulder + Vector2.DOWN.rotated(upper)*15.0
+	var hand := elbow + Vector2.DOWN.rotated(upper+lower)*16.0
+	var aim := Vector2.DOWN.rotated(upper+lower)
 	var side := aim.orthogonal()
-	draw_line(hand,hand+aim*13.0,Color("#272d40"),7,true)
+	draw_line(hand,hand+aim*13.0,Color("#171c2b") if rear else Color("#353d54"),7,true)
 	draw_line(hand,hand+side*7.0,Color("#272d40"),5,true)
-	if motor.attack_left > 0.22:
+	if motor.attack_left > 0.22 and (rear == (motor.attack_combo == 1)):
 		draw_circle(hand+aim*17.0,5.0,Color("#ffcf78"))
 		draw_line(hand+aim*18.0,hand+aim*28.0,Color("#ffe5ac"),2,true)

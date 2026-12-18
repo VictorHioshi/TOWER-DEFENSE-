@@ -12,7 +12,8 @@ var attack_left := 0.0
 var attack_combo := 0
 var facing := 1.0
 var air_jump := true
-var air_dash := true
+var air_dashes := 2
+var dash_buffer := 0.0
 var dash_left := 0.0
 var dash_cooldown := 0.0
 var coyote := 0.0
@@ -42,15 +43,20 @@ func _physics_process(delta: float) -> void:
 	if is_on_floor():
 		coyote = 0.10
 		air_jump = true
-		air_dash = true
+		air_dashes = 2
 	else:
 		coyote = maxf(0.0, coyote - delta)
-	if dash_pressed and dash_cooldown <= 0.0 and (is_on_floor() or air_dash):
+	if dash_pressed:
+		dash_buffer = 0.24
+	else:
+		dash_buffer = maxf(0.0,dash_buffer-delta)
+	if dash_buffer > 0.0 and dash_left <= 0.0 and dash_cooldown <= 0.0 and (is_on_floor() or air_dashes > 0):
+		dash_buffer = 0.0
 		if not is_on_floor():
-			air_dash = false
+			air_dashes -= 1
 		attack_left = 0.0
 		dash_left = DASH_TIME
-		dash_cooldown = 0.45
+		dash_cooldown = 0.23
 	if dash_left > 0.0:
 		dash_left = maxf(0.0, dash_left - delta)
 		var progress := 1.0 - dash_left / DASH_TIME
