@@ -10,9 +10,9 @@ var foot_lift := 15.0
 
 func configure_for_speed(speed_ratio: float, base_stride: float) -> void:
 	var pace := smoothstep(0.28, 0.94, clampf(speed_ratio, 0.0, 1.0))
-	stride_px = lerpf(base_stride, base_stride * 1.75, pace)
-	stance_ratio = lerpf(STANCE, STANCE / 1.75, pace)
-	foot_lift = lerpf(6.0, 9.0, pace)
+	stride_px = lerpf(base_stride, base_stride * 2.15, pace)
+	stance_ratio = lerpf(STANCE, STANCE / 2.15, pace)
+	foot_lift = lerpf(6.0, 11.0, pace)
 func advance(distance: float) -> void:
 	phase = fposmod(phase + absf(distance) / maxf(stride_px, 1.0), 1.0)
 func reset() -> void:

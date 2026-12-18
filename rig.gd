@@ -92,9 +92,9 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 	for i in range(8):
 		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*(32.0 if dashing else 18.0)))
 	transform = Transform2D(base_transform.x * visual_facing, base_transform.y, position)
-	var gait_pitch := 0.10 * clampf(anim_speed_scale, 0.0, 1.0) if grounded else 0.0
+	var gait_pitch := lerpf(0.025, 0.17, smoothstep(0.28, 0.94, anim_speed_scale)) if grounded else 0.0
 	run_pitch = lerpf(run_pitch, gait_pitch, 1.0 - exp(-dt * 16.0))
-	run_bob = lerpf(run_bob, (0.5 + 0.5 * cos(phase * 2.0)) * 3.0 * blend if grounded else 0.0, 1.0 - exp(-dt * 30.0))
+	run_bob = lerpf(run_bob, (0.5 + 0.5 * cos(phase * 2.0)) * 2.0 * blend if grounded else 0.0, 1.0 - exp(-dt * 30.0))
 	torso_lean = lerpf(torso_lean,dash_lean,1.0-exp(-dt*28.0))
 	crouch = lerpf(crouch,10.0*dash_blend,1.0-exp(-dt*24.0))
 	debug_label.text = "vx %.1f | real_vx %.1f | speed_scale %.2f | phase %.3f | frame %d/8 | %s | %s" % [motor.velocity.x, real_vx, anim_speed_scale if grounded else 0.0, gait.phase, int(gait.phase * 8.0), motor.state, motor.WEAPON_NAMES[motor.weapon]]
