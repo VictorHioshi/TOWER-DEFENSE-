@@ -1,0 +1,58 @@
+extends CharacterBody2D
+
+signal motion_changed(state: StringName)
+const SPEED := 390.0
+const GRAVITY := 1900.0
+const DASH_TIME := 0.18
+var facing := 1.0
+var air_jump := true
+var air_dash := true
+var dash_left := 0.0
+var dash_cooldown := 0.0
+var coyote := 0.0
+var jump_buffer := 0.0
+var state: StringName = &"idle"
+
+func _physics_process(delta: float) -> void:
+	var axis := Input.get_axis("ui_left", "ui_right")
+	if axis != 0.0 and dash_left <= 0.0:
+		facing = signf(axis)
+	if Input.is_action_just_pressed("ui_accept"):
+		jump_buffer = 0.14
+	else:
+		jump_buffer = maxf(0.0, jump_buffer - delta)
+	dash_cooldown = maxf(0.0, dash_cooldown - delta)
+	if is_on_floor():
+		coyote = 0.10
+		air_jump = true
+		air_dash = true
+	else:
+		coyote = maxf(0.0, coyote - delta)
+	if Input.is_action_just_pressed("ui_select") and dash_cooldown <= 0.0 and (is_on_floor() or air_dash):
+		if not is_on_floor():
+			air_dash = false
+		dash_left = DASH_TIME
+		dash_cooldown = 0.45
+	if dash_left > 0.0:
+		dash_left = maxf(0.0, dash_left - delta)
+		velocity = Vector2(facing * 1050.0, 0.0)
+		_set_motion(&"dash")
+	else:
+		velocity.x = move_toward(velocity.x, axis * SPEED, delta * (2600.0 if is_on_floor() else 1500.0))
+		velocity.y = minf(velocity.y + GRAVITY * delta, 1000.0)
+		if jump_buffer > 0.0:
+			if coyote > 0.0:
+				velocity.y = -760.0
+				coyote = 0.0
+				jump_buffer = 0.0
+			elif air_jump and not is_on_floor():
+				air_jump = false
+				velocity.y = -680.0
+				jump_buffer = 0.0
+		_set_motion(&"run" if is_on_floor() and absf(velocity.x) > 20.0 else (&"idle" if is_on_floor() else (&"rise" if velocity.y < 0.0 else &"fall")))
+	move_and_slide()
+
+func _set_motion(next: StringName) -> void:
+	if next != state:
+		state = next
+		motion_changed.emit(state)

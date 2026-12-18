@@ -1,2 +1,2 @@
-skills/
-node_modules/
+.godot/
+build/
