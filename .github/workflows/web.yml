@@ -24,23 +24,28 @@ jobs:
             unzip -q /tmp/templates.zip 'templates/web_nothreads_*.zip' -d /tmp/godot-templates
             cp /tmp/godot-templates/templates/*.zip "$HOME/.local/share/godot/export_templates/4.4.1.stable/"
           fi
-      - run: |
+      - shell: bash
+        run: |
           set -o pipefail
           godot --headless --editor --import --path . --quit 2>&1 | tee /tmp/godot-check.log
           if grep -Eq 'SCRIPT ERROR|Parse Error|ERROR:' /tmp/godot-check.log; then exit 1; fi
-      - run: |
+      - shell: bash
+        run: |
           set -o pipefail
           godot --headless --path . --quit-after 120 2>&1 | tee /tmp/godot-check.log
           if grep -Eq 'SCRIPT ERROR|Parse Error|ERROR:' /tmp/godot-check.log; then exit 1; fi
-      - run: |
+      - shell: bash
+        run: |
           set -o pipefail
           godot --headless --path . --script res://weapon_test.gd 2>&1 | tee /tmp/godot-check.log
           if grep -Eq 'SCRIPT ERROR|Parse Error|ERROR:' /tmp/godot-check.log; then exit 1; fi
-      - run: |
+      - shell: bash
+        run: |
           set -o pipefail
           godot --headless --path . --script res://gait_test.gd 2>&1 | tee /tmp/godot-check.log
           if grep -Eq 'SCRIPT ERROR|Parse Error|ERROR:' /tmp/godot-check.log; then exit 1; fi
-      - run: |
+      - shell: bash
+        run: |
           set -o pipefail
           godot --headless --path . --script res://gait_render_check.gd 2>&1 | tee /tmp/godot-check.log
           if grep -Eq 'SCRIPT ERROR|Parse Error|ERROR:' /tmp/godot-check.log; then exit 1; fi
