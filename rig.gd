@@ -92,7 +92,7 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 	for i in range(8):
 		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*(32.0 if dashing else 18.0)))
 	transform = Transform2D(base_transform.x * visual_facing, base_transform.y, position)
-	var gait_pitch := -0.19 * clampf(anim_speed_scale, 0.0, 1.0) if grounded else 0.0
+	var gait_pitch := 0.10 * clampf(anim_speed_scale, 0.0, 1.0) if grounded else 0.0
 	run_pitch = lerpf(run_pitch, gait_pitch, 1.0 - exp(-dt * 16.0))
 	run_bob = lerpf(run_bob, (0.5 + 0.5 * cos(phase * 2.0)) * 3.0 * blend if grounded else 0.0, 1.0 - exp(-dt * 30.0))
 	torso_lean = lerpf(torso_lean,dash_lean,1.0-exp(-dt*28.0))
@@ -176,4 +176,24 @@ func leg(hip: Vector2, upper: float, lower: float, cycle: float, color: Color) -
 	draw_line(hip,knee,color,10,true)
 	draw_circle(knee,5,color)
 	draw_line(knee,foot,color,8,true)
-	draw_line(foot,foot+Vector2(9,0),color,6,true)
+	if not walk_active:
+		draw_line(foot,foot+Vector2(9,0),color,6,true)
+		return
+	# Rotate the shoe around its planted contact, never the gait anchor.
+	var t := fposmod(gait.phase + (cycle-phase)/TAU, 1.0)
+	var shoe_angle := 0.0
+	var pivot := 0.0
+	if t < gait.stance_ratio:
+		var u := t / float(gait.stance_ratio)
+		if u < 0.25:
+			shoe_angle = -0.22 * (1.0-smoothstep(0.0,0.25,u))
+		elif u > 0.70:
+			shoe_angle = 0.28 * smoothstep(0.70,1.0,u)
+			pivot = 9.0
+	else:
+		var u := (t-gait.stance_ratio)/(1.0-gait.stance_ratio)
+		shoe_angle = lerpf(0.28,-0.22,smoothstep(0.0,1.0,u))
+		pivot = 9.0 if shoe_angle > 0.0 else 0.0
+	var heel := foot + Vector2(-pivot,0).rotated(shoe_angle)
+	var toe := foot + Vector2(9.0-pivot,0).rotated(shoe_angle)
+	draw_line(heel,toe,color,6,true)

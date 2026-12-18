@@ -12,7 +12,7 @@ func configure_for_speed(speed_ratio: float, base_stride: float) -> void:
 	var pace := smoothstep(0.28, 0.94, clampf(speed_ratio, 0.0, 1.0))
 	stride_px = lerpf(base_stride, base_stride * 1.75, pace)
 	stance_ratio = lerpf(STANCE, STANCE / 1.75, pace)
-	foot_lift = lerpf(9.0, 13.0, pace)
+	foot_lift = lerpf(6.0, 9.0, pace)
 func advance(distance: float) -> void:
 	phase = fposmod(phase + absf(distance) / maxf(stride_px, 1.0), 1.0)
 func reset() -> void:
@@ -24,4 +24,4 @@ func foot(offset: float, lift: float = -1.0) -> Vector2:
 	if t < stance_ratio:
 		return Vector2(half_step - stride * t, 36.0)
 	var u := (t - stance_ratio) / (1.0 - stance_ratio)
-	return Vector2(lerpf(-half_step, half_step, smoothstep(0.0,1.0,u)),36.0 - sin(PI*u)*(foot_lift if lift < 0.0 else lift))
+	return Vector2(lerpf(-half_step, half_step, smoothstep(0.0,1.0,u)),36.0 - pow(sin(PI*u), 2.0)*(foot_lift if lift < 0.0 else lift))
