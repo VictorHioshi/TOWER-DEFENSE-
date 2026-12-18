@@ -5,13 +5,16 @@ var origin := Vector2(150,570)
 var knob := Vector2(150,570)
 const R := 76.0
 const JUMP := Vector2(1160,535)
+const ATTACK := Vector2(1160,360)
 const DASH := Vector2(990,610)
 func _ready() -> void:
 	queue_redraw()
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			if event.position.distance_to(JUMP) <= 76.0:
+			if event.position.distance_to(ATTACK) <= 70.0:
+				motor.touch_attack = true
+			elif event.position.distance_to(JUMP) <= 76.0:
 				motor.touch_jump = true
 			elif event.position.distance_to(DASH) <= 72.0:
 				motor.touch_dash = true
@@ -43,7 +46,7 @@ func _draw() -> void:
 	draw_arc(origin,R,0,TAU,64,Color(0.7,0.8,1.0,0.8),3,true)
 	draw_circle(knob,30,Color(0.65,0.75,0.95,0.85))
 	var font := ThemeDB.fallback_font
-	for item in [[JUMP,72.0,"SALTO"],[DASH,68.0,"DASH"]]:
+	for item in [[JUMP,72.0,"SALTO"],[DASH,68.0,"DASH"],[ATTACK,65.0,"ATAQUE"]]:
 		var pos: Vector2 = item[0]
 		var radius: float = item[1]
 		var label: String = item[2]

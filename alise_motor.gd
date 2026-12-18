@@ -7,6 +7,9 @@ const DASH_TIME := 0.18
 var touch_axis := 0.0
 var touch_jump := false
 var touch_dash := false
+var touch_attack := false
+var attack_left := 0.0
+var attack_combo := 0
 var facing := 1.0
 var air_jump := true
 var air_dash := true
@@ -24,6 +27,11 @@ func _physics_process(delta: float) -> void:
 	var dash_pressed := touch_dash or Input.is_action_just_pressed("ui_select")
 	touch_jump = false
 	touch_dash = false
+	attack_left = maxf(0.0, attack_left - delta)
+	if (touch_attack or Input.is_physical_key_pressed(KEY_J)) and attack_left <= 0.0 and dash_left <= 0.0:
+		attack_combo = (attack_combo + 1) % 3
+		attack_left = 0.32
+	touch_attack = false
 	if axis != 0.0 and dash_left <= 0.0:
 		facing = signf(axis)
 	if jump_pressed:
@@ -40,6 +48,7 @@ func _physics_process(delta: float) -> void:
 	if dash_pressed and dash_cooldown <= 0.0 and (is_on_floor() or air_dash):
 		if not is_on_floor():
 			air_dash = false
+		attack_left = 0.0
 		dash_left = DASH_TIME
 		dash_cooldown = 0.45
 	if dash_left > 0.0:
