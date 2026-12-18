@@ -11,7 +11,19 @@ jobs:
     container: barichello/godot-ci:4.4.1
     steps:
       - uses: actions/checkout@v4
+      - name: Install export templates
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          template=$(find /root /opt /usr/local /home -name web_nothreads_release.zip -print -quit 2>/dev/null || true)
+          if [ -n "$template" ]; then
+            cp "$(dirname "$template")"/web_nothreads_*.zip "$HOME/.local/share/godot/export_templates/4.4.1.stable/"
+          else
+            curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz -o /tmp/templates.zip
+            unzip -q /tmp/templates.zip 'templates/web_nothreads_*.zip' -d /tmp/godot-templates
+            cp /tmp/godot-templates/templates/*.zip "$HOME/.local/share/godot/export_templates/4.4.1.stable/"
+          fi
       - run: godot --headless --editor --import --path . --quit
+      - run: godot --headless --path . --quit-after 120
       - run: |
           mkdir -p build
           godot --headless --path . --export-release Web build/index.html
