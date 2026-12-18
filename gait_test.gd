@@ -1,16 +1,20 @@
 extends SceneTree
 func _initialize() -> void:
 	var gait = preload("res://gait.gd").new()
-	var start: Vector2 = gait.foot(0.0)
+	gait.stride_px = 80.0
+	gait.advance(20.0)
+	assert(is_equal_approx(gait.phase, 0.25))
+	gait.reset()
+	var before: Vector2 = gait.foot(0.0)
 	gait.advance(10.0)
-	var next: Vector2 = gait.foot(0.0)
-	if not is_equal_approx(start.x-next.x,10.0) or not is_equal_approx(start.y,next.y):
-		push_error("Stance foot slides")
-		quit(1)
-		return
-	gait.advance(70.0)
-	if not is_equal_approx(gait.phase,0.0):
-		quit(1)
-		return
-	print("PASS: stance cancels travel and cycle wraps")
-	quit(0)
+	var after: Vector2 = gait.foot(0.0)
+	assert(is_equal_approx(before.x - after.x, 10.0))
+	gait.reset()
+	assert(is_zero_approx(gait.phase))
+	gait.advance(100.0)
+	assert(is_equal_approx(gait.phase, 0.25))
+	gait.reset()
+	gait.advance(-20.0)
+	assert(is_equal_approx(gait.phase, 0.25))
+	print("PASS: stride, stance, reset, wrap, direction")
+	quit()

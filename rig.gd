@@ -4,8 +4,16 @@ var phase := 0.0
 var gait = preload("res://gait.gd").new()
 var ground_mix := 0.0
 var visual_facing := 1.0
+@export var stride_px: float = 80.0
+@export var max_walk_speed: float = 390.0
+@export var facing_deadzone_vx: float = 15.0
+var base_transform: Transform2D
+var was_grounded_moving := false
+var was_dashing := false
 var debug_label: Label
 func _ready() -> void:
+	base_transform = transform
+	gait.stride_px = maxf(stride_px, 1.0)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	debug_label = Label.new()
@@ -22,16 +30,29 @@ var last_air_jump := true
 var pose := PackedFloat32Array([0,0,0,0,0,0,0,0])
 @onready var motor = get_parent()
 func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
-	var anim_speed_scale := absf(real_vx) / 390.0
-	if motor.is_on_floor() and not dashing:
-		gait.advance(absf(real_vx) * dt)
-		phase = gait.phase * TAU
-	if absf(real_vx) > 1.0:
-		visual_facing = signf(real_vx)
-	phase = fmod(phase,TAU)
-	var grounded: bool = motor.is_on_floor() and not dashing and absf(real_vx) > 1.0
-	ground_mix = 1.0 if grounded else move_toward(ground_mix, 0.0, dt * 12.0)
+	var abs_vx := absf(real_vx)
+	var anim_speed_scale := abs_vx / maxf(max_walk_speed, 1.0)
+	var grounded: bool = motor.is_on_floor() and not dashing and abs_vx > 1.0
+	var entered_dash := dashing and not was_dashing
+	var stopped: bool = was_grounded_moving and motor.is_on_floor() and abs_vx <= 1.0
+	gait.stride_px = maxf(stride_px, 1.0)
+	if dashing:
+		visual_facing = motor.facing
+	elif visual_facing > 0.0 and real_vx < -facing_deadzone_vx:
+		visual_facing = -1.0
+	elif visual_facing < 0.0 and real_vx > facing_deadzone_vx:
+		visual_facing = 1.0
+	if entered_dash or stopped:
+		gait.reset()
+		ground_mix = 0.0
+	elif grounded:
+		var world_scale_x := maxf(global_transform.x.length(), 0.001)
+		gait.advance(abs_vx * dt / world_scale_x)
+	phase = gait.phase * TAU
+	ground_mix = move_toward(ground_mix, 1.0 if grounded else 0.0, dt * 12.0)
 	blend = move_toward(blend, clampf(anim_speed_scale,0.0,1.0),dt*8.0)
+	was_grounded_moving = grounded
+	was_dashing = dashing
 	if last_air_jump and not motor.air_jump:
 		spin = 0.30
 	last_air_jump = motor.air_jump
@@ -66,10 +87,10 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 			target[7] = -0.45
 	for i in range(8):
 		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*(32.0 if dashing else 18.0)))
-	transform = Transform2D(Vector2(visual_facing,0),Vector2(0,1),position)
+	transform = Transform2D(base_transform.x * visual_facing, base_transform.y, position)
 	torso_lean = lerpf(torso_lean,dash_lean,1.0-exp(-dt*28.0))
 	crouch = lerpf(crouch,10.0*dash_blend,1.0-exp(-dt*24.0))
-	debug_label.text = "vx %.1f | real_vx %.1f | anim_speed_scale %.2f | frame %d/8 | %s | %s" % [motor.velocity.x, real_vx, anim_speed_scale if grounded else 0.0, int(gait.phase * 8.0), motor.state, motor.WEAPON_NAMES[motor.weapon]]
+	debug_label.text = "vx %.1f | real_vx %.1f | speed_scale %.2f | phase %.3f | frame %d/8 | %s | %s" % [motor.velocity.x, real_vx, anim_speed_scale if grounded else 0.0, gait.phase, int(gait.phase * 8.0), motor.state, motor.WEAPON_NAMES[motor.weapon]]
 	queue_redraw()
 func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: float, color: Color) -> void:
 	var joint := origin + Vector2.DOWN.rotated(a)*l1
