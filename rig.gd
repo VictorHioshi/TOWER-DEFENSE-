@@ -3,10 +3,15 @@ extends Node2D
 var phase := 0.0
 var gait = preload("res://gait.gd").new()
 var ground_mix := 0.0
-var previous_x := 0.0
 var visual_facing := 1.0
+var debug_label: Label
 func _ready() -> void:
-	previous_x = motor.global_position.x
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	debug_label = Label.new()
+	layer.add_child(debug_label)
+	debug_label.position = Vector2(16, 110)
+	debug_label.add_theme_font_size_override("font_size", 18)
 var dash_blend := 0.0
 var dash_lean := 0.0
 var torso_lean := 0.0
@@ -16,20 +21,17 @@ var spin := 0.0
 var last_air_jump := true
 var pose := PackedFloat32Array([0,0,0,0,0,0,0,0])
 @onready var motor = get_parent()
-func _process(dt: float) -> void:
-	var travel: float = motor.global_position.x - previous_x
-	previous_x = motor.global_position.x
-	if motor.is_on_floor() and motor.dash_left <= 0.0:
-		gait.advance(travel)
+func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
+	var anim_speed_scale := absf(real_vx) / 390.0
+	if motor.is_on_floor() and not dashing:
+		gait.advance(absf(real_vx) * dt)
 		phase = gait.phase * TAU
-	if absf(motor.velocity.x) > 10.0:
-		visual_facing = signf(motor.velocity.x)
-	else:
-		visual_facing = motor.facing
+	if absf(real_vx) > 1.0:
+		visual_facing = signf(real_vx)
 	phase = fmod(phase,TAU)
-	var grounded: bool = motor.is_on_floor() and motor.dash_left <= 0.0 and absf(motor.velocity.x) > 10.0
-	ground_mix = move_toward(ground_mix, 1.0 if grounded else 0.0, dt * 12.0)
-	blend = move_toward(blend, clampf(absf(motor.velocity.x)/390.0,0.0,1.0),dt*8.0)
+	var grounded: bool = motor.is_on_floor() and not dashing and absf(real_vx) > 1.0
+	ground_mix = 1.0 if grounded else move_toward(ground_mix, 0.0, dt * 12.0)
+	blend = move_toward(blend, clampf(anim_speed_scale,0.0,1.0),dt*8.0)
 	if last_air_jump and not motor.air_jump:
 		spin = 0.30
 	last_air_jump = motor.air_jump
@@ -40,8 +42,8 @@ func _process(dt: float) -> void:
 	if spin > 0.0 and not motor.is_on_floor():
 		var tuck := sin(PI * clampf(spin / 0.30,0.0,1.0))
 		target = PackedFloat32Array([-0.18-tuck*0.25,0.25+tuck*0.5,-0.12,0.35+tuck*0.25,-0.5-tuck*0.4,-0.6,0.2,-0.5])
-	dash_blend = move_toward(dash_blend,1.0 if motor.dash_left > 0.0 else 0.0,dt*18.0)
-	if motor.dash_left > 0.0:
+	dash_blend = move_toward(dash_blend,1.0 if dashing else 0.0,dt*18.0)
+	if dashing:
 		var d: float = 1.0 - motor.dash_left / motor.DASH_TIME
 		var push := smoothstep(0.0,0.35,d)
 		var recover := smoothstep(0.65,1.0,d)
@@ -52,7 +54,7 @@ func _process(dt: float) -> void:
 		dash_lean = lerpf(0.38,0.75,push)*(1.0-recover*0.75)
 	else:
 		dash_lean = move_toward(dash_lean,0.0,dt*3.5)
-	if motor.attack_left > 0.0 and motor.dash_left <= 0.0:
+	if motor.attack_left > 0.0 and not dashing:
 		var progress: float = 1.0 - motor.attack_left / motor.attack_duration
 		target[4] = -1.57 - (0.32 if motor.attack_combo != 1 else 0.04) * exp(-progress*12.0)
 		target[5] = -0.12
@@ -63,10 +65,11 @@ func _process(dt: float) -> void:
 			target[6] = -1.25
 			target[7] = -0.45
 	for i in range(8):
-		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*(32.0 if motor.dash_left > 0.0 else 18.0)))
+		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*(32.0 if dashing else 18.0)))
 	transform = Transform2D(Vector2(visual_facing,0),Vector2(0,1),position)
 	torso_lean = lerpf(torso_lean,dash_lean,1.0-exp(-dt*28.0))
 	crouch = lerpf(crouch,10.0*dash_blend,1.0-exp(-dt*24.0))
+	debug_label.text = "vx %.1f | real_vx %.1f | anim_speed_scale %.2f | frame %d/8 | %s | %s" % [motor.velocity.x, real_vx, anim_speed_scale if grounded else 0.0, int(gait.phase * 8.0), motor.state, motor.WEAPON_NAMES[motor.weapon]]
 	queue_redraw()
 func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: float, color: Color) -> void:
 	var joint := origin + Vector2.DOWN.rotated(a)*l1
@@ -123,6 +126,7 @@ func pistol(shoulder: Vector2, upper: float, lower: float, rear: bool) -> void:
 func leg(hip: Vector2, upper: float, lower: float, cycle: float, color: Color) -> void:
 	var animated_offset := Vector2.DOWN.rotated(upper)*23.0 + Vector2.DOWN.rotated(upper+lower)*24.0
 	var walking_offset: Vector2 = gait.foot((cycle-phase)/TAU)
+	walking_offset.y -= crouch
 	var foot := hip + animated_offset.lerp(walking_offset,ground_mix)
 	var offset := (foot-hip).limit_length(46.5)
 	foot = hip+offset

@@ -102,6 +102,7 @@ func _physics_process(delta: float) -> void:
 				jump_buffer = 0.0
 		_set_motion(&"run" if is_on_floor() and absf(velocity.x) > 20.0 else (&"idle" if is_on_floor() else (&"rise" if velocity.y < 0.0 else &"fall")))
 	move_and_slide()
+	$Rig.update_motion(delta, get_real_velocity().x, state == &"dash")
 
 func _set_motion(next: StringName) -> void:
 	if next != state:
