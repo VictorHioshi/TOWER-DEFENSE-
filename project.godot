@@ -6,5 +6,14 @@ run/main_scene="res://training.tscn"
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
+[input_devices]
+pointing/emulate_touch_from_mouse=true
+[physics]
+common/physics_interpolation=true
+[input]
+dash_pc={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"physical_keycode":4194325), Object(InputEventKey,"physical_keycode":75)]
+}
 [rendering]
 renderer/rendering_method="gl_compatibility"

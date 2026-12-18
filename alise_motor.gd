@@ -44,10 +44,12 @@ var state: StringName = &"idle"
 
 func _physics_process(delta: float) -> void:
 	var axis := Input.get_axis("ui_left", "ui_right")
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_D):
+		axis = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 	if absf(touch_axis) > 0.15:
 		axis = signf(touch_axis) * clampf((absf(touch_axis)-0.15)/0.85,0.0,1.0)
 	var jump_pressed := touch_jump or Input.is_action_just_pressed("ui_accept")
-	var dash_pressed := touch_dash or Input.is_action_just_pressed("ui_select")
+	var dash_pressed := touch_dash or Input.is_action_just_pressed("dash_pc")
 	touch_jump = false
 	touch_dash = false
 	if dash_left <= 0.0:
