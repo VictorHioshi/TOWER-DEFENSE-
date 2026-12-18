@@ -30,7 +30,7 @@ func _physics_process(delta: float) -> void:
 	touch_dash = false
 	attack_left = maxf(0.0, attack_left - delta)
 	if (touch_attack or Input.is_physical_key_pressed(KEY_J)) and attack_left <= 0.0 and dash_left <= 0.0:
-		attack_combo = (attack_combo + 1) % 3
+		attack_combo = (attack_combo + 1) % 2
 		attack_left = 0.32
 	touch_attack = false
 	if axis != 0.0 and dash_left <= 0.0:
@@ -60,7 +60,7 @@ func _physics_process(delta: float) -> void:
 	if dash_left > 0.0:
 		dash_left = maxf(0.0, dash_left - delta)
 		var progress := 1.0 - dash_left / DASH_TIME
-		velocity = Vector2(facing * lerpf(1120.0, 650.0, smoothstep(0.45,1.0,progress)), 0.0)
+		velocity = Vector2(facing * lerpf(1120.0, 490.0, smoothstep(0.35,1.0,progress)), 0.0)
 		_set_motion(&"dash")
 	else:
 		velocity.x = move_toward(velocity.x, axis * SPEED, delta * (2600.0 if is_on_floor() else 1500.0))
