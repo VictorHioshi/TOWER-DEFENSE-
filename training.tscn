@@ -23,7 +23,8 @@ shape = SubResource("Capsule")
 [node name="Rig" type="Node2D" parent="Alise"]
 script = ExtResource("2")
 [node name="Camera2D" type="Camera2D" parent="Alise"]
-position = Vector2(0, -120)
+position = Vector2(0, -80)
+zoom = Vector2(1.45, 1.45)
 position_smoothing_enabled = true
 
 [node name="HUD" type="CanvasLayer" parent="."]

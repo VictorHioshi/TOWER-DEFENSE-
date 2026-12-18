@@ -53,7 +53,8 @@ func _physics_process(delta: float) -> void:
 		dash_cooldown = 0.45
 	if dash_left > 0.0:
 		dash_left = maxf(0.0, dash_left - delta)
-		velocity = Vector2(facing * 1050.0, 0.0)
+		var progress := 1.0 - dash_left / DASH_TIME
+		velocity = Vector2(facing * lerpf(1120.0, 650.0, smoothstep(0.45,1.0,progress)), 0.0)
 		_set_motion(&"dash")
 	else:
 		velocity.x = move_toward(velocity.x, axis * SPEED, delta * (2600.0 if is_on_floor() else 1500.0))

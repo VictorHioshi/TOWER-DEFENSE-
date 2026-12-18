@@ -1,6 +1,7 @@
 extends Node2D
 # Original geometric articulation prototype, not final anime artwork.
 var phase := 0.0
+var dash_blend := 0.0
 var blend := 0.0
 var spin := 0.0
 var last_air_jump := true
@@ -19,16 +20,18 @@ func _process(dt: float) -> void:
 	if spin > 0.0 and not motor.is_on_floor():
 		var tuck := sin(PI * clampf(spin / 0.30,0.0,1.0))
 		target = PackedFloat32Array([-0.18-tuck*0.25,0.25+tuck*0.5,-0.12,0.35+tuck*0.25,-0.5-tuck*0.4,-0.6,0.2,-0.5])
+	dash_blend = move_toward(dash_blend,1.0 if motor.dash_left > 0.0 else 0.0,dt*12.0)
 	if motor.dash_left > 0.0:
-		target = PackedFloat32Array([0.45,0.35,0.70,0.25,0.65,-0.25,0.80,-0.35])
+		var d: float = 1.0 - motor.dash_left / motor.DASH_TIME
+		target = PackedFloat32Array([lerpf(-0.45,0.65,d),0.35,0.95,0.25,-1.1,-0.35,0.55,-0.65])
 	if motor.attack_left > 0.0 and motor.dash_left <= 0.0:
 		var progress: float = 1.0 - motor.attack_left / 0.32
-		target[4] = -1.57 + sin(progress * TAU) * 0.12
+		target[4] = -1.57 - 0.28 * exp(-progress*9.0)
 		target[5] = -0.12
 	for i in range(8):
 		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*18.0))
 	scale.x = motor.facing
-	rotation = 0.0 if motor.dash_left <= 0.0 else -0.16 * motor.facing
+	rotation = lerpf(rotation,0.30 * motor.facing * dash_blend,1.0-exp(-dt*22.0))
 	queue_redraw()
 func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: float, color: Color) -> void:
 	var joint := origin + Vector2.DOWN.rotated(a)*l1
@@ -38,6 +41,10 @@ func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: floa
 	draw_line(joint,tip,color,width*0.8,true)
 	draw_circle(tip,width*0.4,color)
 func _draw() -> void:
+	if dash_blend > 0.02:
+		for i in range(3):
+			var y := -25.0 + i*23.0
+			draw_line(Vector2(-18,y),Vector2(-65-i*15,y),Color(0.65,0.8,1.0,dash_blend*0.35),3.0,true)
 	var cloth := Color("#423b69")
 	var skin := Color("#eac2ae")
 	var armor := Color("#b4a6df")
@@ -60,4 +67,4 @@ func _draw() -> void:
 	draw_line(hand,hand+side*7.0,Color("#272d40"),5,true)
 	if motor.attack_left > 0.22:
 		draw_circle(hand+aim*17.0,5.0,Color("#ffcf78"))
-		draw_line(hand+aim*18.0,hand+aim*90.0,Color("#ffe5ac"),2,true)
+		draw_line(hand+aim*18.0,hand+aim*28.0,Color("#ffe5ac"),2,true)
