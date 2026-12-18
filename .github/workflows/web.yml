@@ -30,7 +30,7 @@ jobs:
       - run: godot --headless --path . --script res://gait_test.gd
       - run: |
           mkdir -p build
-          version=$(git rev-parse --short HEAD)
+          version=$(printf '%.7s' "$GITHUB_SHA")
           godot --headless --path . --export-release Web "build/game-$version.html"
           test -s "build/game-$version.wasm"
           cp "build/game-$version.html" build/index.html
