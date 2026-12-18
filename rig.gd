@@ -10,6 +10,7 @@ var visual_facing := 1.0
 var base_transform: Transform2D
 var was_grounded_moving := false
 var was_dashing := false
+var walk_active := false
 var debug_label: Label
 func _ready() -> void:
 	base_transform = transform
@@ -33,6 +34,7 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 	var abs_vx := absf(real_vx)
 	var anim_speed_scale := abs_vx / maxf(max_walk_speed, 1.0)
 	var grounded: bool = motor.is_on_floor() and not dashing and abs_vx > 1.0
+	walk_active = grounded
 	var entered_dash := dashing and not was_dashing
 	var stopped: bool = was_grounded_moving and motor.is_on_floor() and abs_vx <= 1.0
 	gait.stride_px = maxf(stride_px, 1.0)
@@ -49,7 +51,7 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 		var world_scale_x := maxf(global_transform.x.length(), 0.001)
 		gait.advance(abs_vx * dt / world_scale_x)
 	phase = gait.phase * TAU
-	ground_mix = move_toward(ground_mix, 1.0 if grounded else 0.0, dt * 12.0)
+	ground_mix = 1.0 if grounded else move_toward(ground_mix, 0.0, dt * 12.0)
 	blend = move_toward(blend, clampf(anim_speed_scale,0.0,1.0),dt*8.0)
 	was_grounded_moving = grounded
 	was_dashing = dashing
@@ -147,9 +149,14 @@ func pistol(shoulder: Vector2, upper: float, lower: float, rear: bool) -> void:
 func leg(hip: Vector2, upper: float, lower: float, cycle: float, color: Color) -> void:
 	var animated_offset := Vector2.DOWN.rotated(upper)*23.0 + Vector2.DOWN.rotated(upper+lower)*24.0
 	var walking_offset: Vector2 = gait.foot((cycle-phase)/TAU)
+	# The foot trajectory is authoritative during locomotion.
 	walking_offset.y -= crouch
+	if walk_active:
+		walking_offset.y += 3.0
 	var foot := hip + animated_offset.lerp(walking_offset,ground_mix)
-	var offset := (foot-hip).limit_length(46.5)
+	var offset := foot-hip
+	if not walk_active:
+		offset = offset.limit_length(46.5)
 	foot = hip+offset
 	var distance := maxf(offset.length(),2.0)
 	var along := (529.0-576.0+distance*distance)/(2.0*distance)
