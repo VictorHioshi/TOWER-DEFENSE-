@@ -8,6 +8,10 @@ const GLOW_TONE := Color(1.0, 0.10, 0.21, 0.48)
 const CORE_TONE := Color(1.0, 0.65, 0.55, 0.98)
 const FINAL_GLOW := Color(1.0, 0.16, 0.22, 0.65)
 const FINAL_CORE := Color(1.0, 0.88, 0.69, 1.0)
+const NORMAL_HALO_WIDTH := 4.25
+const FINISHER_HALO_WIDTH := 10.0
+const NORMAL_CORE_WIDTH := 1.25
+const FINISHER_CORE_WIDTH := 3.35
 
 @export var skills_path: NodePath = ^"../Alise/CrimsonSkills"
 var _beams: Array[Dictionary] = []
@@ -52,10 +56,11 @@ func _on_reticle_round(a: Vector2, b: Vector2, direction: float, index: int, hit
 	_next_beam = (_next_beam + 1) % BEAM_COUNT
 	slot.duration = FINISHER_LIFE if finisher else LIFE
 	slot.left = slot.duration
+	slot.final = finisher
 	var glow: Line2D = slot.glow
 	var core: Line2D = slot.core
-	_reset_line(glow, local_a, local_b, 14.0 if finisher else 8.0, FINAL_GLOW if finisher else GLOW_TONE)
-	_reset_line(core, local_a, local_b, 3.9 if finisher else 2.0, FINAL_CORE if finisher else CORE_TONE)
+	_reset_line(glow, local_a, local_b, FINISHER_HALO_WIDTH if finisher else NORMAL_HALO_WIDTH, FINAL_GLOW if finisher else GLOW_TONE)
+	_reset_line(core, local_a, local_b, FINISHER_CORE_WIDTH if finisher else NORMAL_CORE_WIDTH, FINAL_CORE if finisher else CORE_TONE)
 	set_process(true)
 
 	if finisher and hit:
@@ -87,5 +92,11 @@ func _process(delta: float) -> void:
 		var u: float = slot.left / slot.duration
 		glow.self_modulate.a = u * u
 		core.self_modulate.a = u
+		if slot.final:
+			# Compact impact burst: snap bright once, then narrow into the trail
+			# instead of holding a thick beam throughout the .22 s linger.
+			var pulse := smoothstep(0.61,0.96,u)
+			glow.width = lerpf(4.2,FINISHER_HALO_WIDTH,pulse)
+			core.width = lerpf(1.1,FINISHER_CORE_WIDTH,pulse)
 	if not live:
 		set_process(false)

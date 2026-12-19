@@ -165,6 +165,19 @@ var was_dashing := false
 var walk_active := false
 var run_pitch := 0.0
 var run_bob := 0.0
+# Visual-only transfer of weight and delayed trailing fabric. The motor's
+# velocity, collider and accepted inputs are never changed here.
+var travel_lean := 0.0
+var cloth_lag := 0.0
+var _travel_speed := 0.0
+var _cloth_speed := 0.0
+var _planted_run_half := -1
+var _planted_run_direction := 0.0
+var _planted_run_x := 0.0
+var _run_release_delta := 0.0
+var _last_run_shift := 0.0
+var _was_run_clip := false
+var _handoff_x := 0.0
 @export var show_motion_debug := false
 var debug_label: Label
 func _ready() -> void:
@@ -210,6 +223,7 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 		shot_visual_age += dt
 	var abs_vx := absf(real_vx)
 	var anim_speed_scale := abs_vx / maxf(max_walk_speed, 1.0)
+	_update_travel_visual(dt, abs_vx, dashing)
 	var grounded: bool = motor.is_on_floor() and not dashing and abs_vx > 1.0
 	walk_active = grounded
 	var entered_dash := dashing and not was_dashing
@@ -324,6 +338,7 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 		_:
 			sprite_frame = mini(count-1,int(sprite_clock*10.0))
 	_update_burst_attire(dt)
+	_update_run_plant(dt)
 	queue_redraw()
 
 func _on_skill_cast(id: StringName, _origin: Vector2, _target: Vector2, _direction: float) -> void:
@@ -423,10 +438,70 @@ func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: floa
 	var tip := joint + Vector2.DOWN.rotated(a+b)*l2
 	part(ART_UPPER_ARM,origin,joint,12.0)
 	part(ART_FOREARM,joint,tip,10.0)
+func _update_travel_visual(dt: float, speed: float, dashing: bool) -> void:
+	var grounded_visual: bool = motor.is_on_floor() and not dashing and not motor.is_crouching
+	var weight := clampf((speed - _travel_speed) / (maxf(dt, 0.001) * 2300.0), -1.0, 1.0)
+	travel_lean = lerpf(travel_lean, weight if grounded_visual else 0.0, 1.0 - exp(-dt * 20.0))
+	var speed_fraction := clampf(speed / maxf(max_walk_speed, 1.0), 0.0, 1.0)
+	if grounded_visual:
+		_cloth_speed = lerpf(_cloth_speed, speed_fraction, 1.0 - exp(-dt * 7.0))
+		cloth_lag = lerpf(cloth_lag, clampf(speed_fraction - _cloth_speed, -0.55, 0.55), 1.0 - exp(-dt * 20.0))
+	else:
+		_cloth_speed = speed_fraction
+		cloth_lag = 0.0
+	_travel_speed = speed
+
+func _is_run_clip() -> bool:
+	return sprite_state in ["carrera", "carrera_ataque"] and not is_hover_clip(sprite_state)
+
+func _is_walk_clip() -> bool:
+	return sprite_state in ["caminata", "caminata_ataque"] and not is_hover_clip(sprite_state)
+
+func _run_contacts() -> Array:
+	return RUN_AIM_CONTACT_X if sprite_state == "carrera_ataque" else RUN_CONTACT_X
+
+func _plant_contact_x() -> float:
+	return (_run_contacts()[sprite_frame] - 88.0) * RUN_ART_SCALE
+
+func _update_run_plant(dt: float) -> void:
+	var run_now := _is_run_clip()
+	if not run_now:
+		if _was_run_clip and _is_walk_clip() and visual_facing == _planted_run_direction:
+			_handoff_x = _last_run_shift
+		_handoff_x = _handoff_x * exp(-dt * 28.0) if _is_walk_clip() else 0.0
+		_planted_run_half = -1
+		_run_release_delta = 0.0
+	else:
+		_handoff_x = 0.0
+		if visual_facing != _planted_run_direction:
+			_planted_run_half = -1
+			_run_release_delta = 0.0
+			_planted_run_direction = visual_facing
+		var half_cel := sprite_frame % RUN_HALF_CELS
+		if half_cel < RUN_SUPPORT_CELS:
+			var half := sprite_frame / RUN_HALF_CELS
+			if _planted_run_half != half:
+				_planted_run_half = half
+				_planted_run_x = to_global(Vector2(_nominal_run_foot_offset() + _plant_contact_x(), 50.0)).x
+			_last_run_shift = run_foot_offset()
+			_run_release_delta = _last_run_shift - _nominal_run_foot_offset()
+		else:
+			_planted_run_half = -1
+			_last_run_shift = run_foot_offset()
+	_was_run_clip = run_now
+
 func run_foot_offset() -> float:
+	if _is_run_clip():
+		if _planted_run_half == sprite_frame / RUN_HALF_CELS and sprite_frame % RUN_HALF_CELS < RUN_SUPPORT_CELS:
+			return to_local(Vector2(_planted_run_x, global_position.y)).x - _plant_contact_x()
+		var release := smoothstep(RUN_STANCE_PHASE, 0.5, fposmod(gait.phase, 0.5))
+		return _nominal_run_foot_offset() + _run_release_delta * (1.0 - release)
+	return 0.0
+
+func _nominal_run_foot_offset() -> float:
 	var half_cycle := fposmod(gait.phase, 0.5)
 	var half_cel := sprite_frame % RUN_HALF_CELS
-	var contacts: Array = RUN_AIM_CONTACT_X if sprite_state == "carrera_ataque" else RUN_CONTACT_X
+	var contacts := _run_contacts()
 	if half_cel < RUN_SUPPORT_CELS:
 		# Track distance rather than time. The planted toe/heel stays put
 		# between cel changes while the body advances.
@@ -477,6 +552,19 @@ func cast_motion() -> Vector3:
 		return windup.lerp(release, snap).lerp(settle, return_fraction)
 	return settle * (1.0 - smoothstep(timing.y, timing.z, cast_age))
 
+func _has_travel_deform() -> bool:
+	return (_is_run_clip() or _is_walk_clip()) and (absf(travel_lean) > 0.055 or absf(cloth_lag) > 0.035)
+
+func travel_deform_at(local: Vector2, pelvis_y: float = 94.0) -> Vector2:
+	if not _has_travel_deform():
+		return Vector2.ZERO
+	var upper := smoothstep(0.0, 48.0, pelvis_y - local.y)
+	var tip := upper * (1.0 - smoothstep(32.0, 105.0, local.x))
+	# Soft fabric lags behind the torso, and never bends the boot/contact
+	# row. The same warp is sampled by actual muzzle-flash coordinates.
+	return Vector2(4.8 * travel_lean * upper - 8.0 * cloth_lag * tip,
+		2.5 * absf(travel_lean) * upper + 3.5 * cloth_lag * tip)
+
 func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2:
 	var above_hip := clampf((pelvis_y - local.y) / 35.0, 0.0, 1.0)
 	# Keep boots and hips in their original place, move mainly the shoulder and
@@ -493,30 +581,42 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 		var arm := smoothstep(88.0, 151.0, local.x)
 		# The texture below the pelvis is unchanged, including planted feet.
 		result += Vector2(action.x + action.z * arm, action.y * (0.82 + 0.18 * arm)) * shoulder
-	return result
+	return result + travel_deform_at(local, pelvis_y)
 
 func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vector2, pelvis_y: float = 94.0, use_shot: bool = true) -> void:
 	var kick := recoil_strength() if use_shot else 0.0
 	var logical_size := Vector2(176, 168)
-	if kick <= 0.0001 and not has_cast_deformation():
+	var follows_travel := _has_travel_deform()
+	if kick <= 0.0001 and not has_cast_deformation() and not follows_travel:
 		draw_texture_rect_region(tex, dest, source)
 	else:
 		var tex_size := tex.get_size()
 		# Contiguous texture bands, sharing vertex rows and UVs. This avoids
 		# the visible seam of separately rotating a cropped half sprite.
 		var rows := PackedFloat32Array([0.0, pelvis_y - 58.0, pelvis_y - 36.0, pelvis_y - 21.0, pelvis_y, 168.0])
-		for i in range(rows.size() - 1):
-			var top: float = maxf(0.0, rows[i])
-			var bottom: float = rows[i + 1]
-			if bottom <= top:
-				continue
-			var quad := PackedVector2Array([Vector2(0, top), Vector2(176, top), Vector2(176, bottom), Vector2(0, bottom)])
-			var vertices := PackedVector2Array()
-			var uv := PackedVector2Array()
-			for p in quad:
+		var columns := PackedFloat32Array([0.0, 67.0, 176.0] if follows_travel else [0.0, 176.0])
+		var vertices := PackedVector2Array()
+		var uv := PackedVector2Array()
+		var colors := PackedColorArray()
+		var indices := PackedInt32Array()
+		for row in rows:
+			for col in columns:
+				var p := Vector2(col, maxf(0.0, row))
 				vertices.append(dest.position + recoil_warp(p, kick, pelvis_y) / logical_size * dest.size)
 				uv.append((source.position + p / logical_size * source.size) / tex_size)
-			draw_polygon(vertices, PackedColorArray([Color.WHITE]), uv, tex)
+				colors.append(Color.WHITE)
+		var stride_count := columns.size()
+		for i in range(rows.size() - 1):
+			if rows[i+1] <= maxf(0.0,rows[i]):
+				continue
+			for j in range(stride_count - 1):
+				var tl := i * stride_count + j
+				var next_row := tl + stride_count
+				indices.append_array(PackedInt32Array([tl, tl+1, next_row+1, tl, next_row+1, next_row]))
+		# Keep the upper-body lattice as a single atlas draw, even while
+		# combining movement, cloth lag and recoil.
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),indices,vertices,colors,uv,
+			PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
 	var flash_seconds: float = FLASH_SECONDS[shot_visual_weapon]
 	if muzzle != Vector2.ZERO and shot_visual_age < flash_seconds:
 		_draw_muzzle_flash(dest.position + recoil_warp(muzzle, kick, pelvis_y) / logical_size * dest.size,
@@ -537,7 +637,7 @@ func _draw_muzzle_flash(at: Vector2, life: float) -> void:
 func _draw() -> void:
 	var art_scale := RUN_ART_SCALE
 	var hovered := is_hover_clip(sprite_state)
-	var shift_x := run_foot_offset() if not hovered and sprite_state in ["carrera", "carrera_ataque"] else 0.0
+	var shift_x := run_foot_offset() if _is_run_clip() else (_handoff_x if _is_walk_clip() else 0.0)
 	var hover_y := burst_hover_offset if sprite_state != "dash" else 0.0
 	var dest := Rect2(-88.0*art_scale + shift_x,50.0-160.0*art_scale-hover_y,176.0*art_scale,168.0*art_scale)
 	if uses_cast_sprite():
@@ -562,7 +662,7 @@ func _draw() -> void:
 		_draw_recoil_pose(tex, dest, source, Vector2(142.30, 84.70) if sprite_frame == 0 else Vector2.ZERO, 111.0)
 	elif AIM_MUZZLES.has(sprite_state):
 		_draw_recoil_pose(tex, dest, source, AIM_MUZZLES[sprite_state][sprite_frame])
-	elif has_cast_deformation() and sprite_state != "dash":
+	elif (has_cast_deformation() and sprite_state != "dash") or _has_travel_deform():
 		_draw_recoil_pose(tex,dest,source,Vector2.ZERO)
 	else:
 		draw_texture_rect_region(tex,dest,source)

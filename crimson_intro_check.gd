@@ -9,17 +9,24 @@ func verify() -> void:
 	var player = stage.get_node("Alise")
 	var skills = player.get_node("CrimsonSkills")
 	var intro = stage.get_node("HUD/CrimsonIntro")
+	var boss = stage.get_node("Golem")
 	for i in range(42):
 		await physics_frame
 	var idle: bool = not intro.is_processing()
 	var cooldown_rejected: bool = not skills.try_cast(&"burst") and not intro.is_processing()
+	boss.set_physics_process(false)
+	boss.mode = boss.SLAM_READY
 	skills.meter = 100.0
 	var activated: bool = skills.try_cast(&"burst") and intro.is_processing() and intro.age < 0.05
+	var protective_mask: bool = intro.cutin_material.get_shader_parameter("is_warning") > 0.5
+	boss.mode = boss.PURSUE
 	var x: float = player.global_position.x
 	player.touch_axis = 1.0
 	player.touch_jump = true
 	for i in range(22):
 		await physics_frame
+	protective_mask = protective_mask and intro.cutin_material.get_shader_parameter("is_warning") < 0.5
+	var pulse: bool = intro.portrait_alpha(0.11) > intro.portrait_alpha(0.45) and intro.portrait_alpha(0.45) > intro.portrait_alpha(1.0)
 	var movement: bool = absf(player.global_position.x - x) > 30.0 and not player.is_on_floor() and intro.is_processing() and not paused
 	for i in range(55):
 		await physics_frame
@@ -29,4 +36,4 @@ func verify() -> void:
 	var tall: Rect2 = intro.cover_rect(11, Vector2(720,1000))
 	packaged = packaged and wide.size.x == 640.0 and wide.size.y < 360.0 and tall.size.y == 360.0 and tall.size.x < 640.0 and intro.z_index < 0
 	print("Burst cut-in: cooldown rejected=%s, activated once=%s, movement live=%s, ended independently=%s, fullscreen atlas=%s" % [cooldown_rejected, activated, movement, timely, packaged])
-	quit(0 if idle and cooldown_rejected and activated and movement and timely and packaged else 1)
+	quit(0 if idle and cooldown_rejected and activated and movement and timely and packaged and protective_mask and pulse else 1)

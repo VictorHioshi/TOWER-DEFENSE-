@@ -30,6 +30,8 @@ var shield_left := 0.0
 var reload_left := 0.0
 var _base_fire_lock := 0.0
 var _cannon_clock := 0.0
+var _cannon_recoil_age := 1.0
+var _cannon_recoil_power := 1.0
 var _reticle_target: WeakRef
 var _reticle_dir := 1.0
 var _reticle_index := -1
@@ -102,6 +104,35 @@ func cannon_nozzle(index: int, direction: float) -> Vector2:
 	# Nozzle pivot matches the supplied artwork rather than the cannon's center.
 	return cannon_pose(index, direction) * Vector2(cannon_width(index) * 0.48, 0.0)
 
+# Presentation only. Launch timing, paths and nozzle positions all use cannon_pose.
+func cannon_recoil(index: int) -> float:
+	if burst_left <= 0.0:
+		return 0.0
+	var time := _cannon_recoil_age
+	var near := index == 0
+	var settle := 1.0 - smoothstep(0.012 if near else 0.036, 0.094 if near else 0.145, time)
+	# Both take the impulse the moment the two shots leave; the far cannon's
+	# heavier follow-through comes a beat later without moving its launch point.
+	var response := 1.0 if near else lerpf(0.56, 0.94, smoothstep(0.0, 0.026, time))
+	return _cannon_recoil_power * settle * response
+
+func cannon_draw_pose(index: int, direction: float) -> Transform2D:
+	var pose := cannon_pose(index, direction)
+	var muzzle_local := Vector2(cannon_width(index) * 0.48, 0.0)
+	var pinned := pose * muzzle_local
+	var familiar := float(clampi(index, 0, CANNON_COUNT - 1))
+	var drift := sin(2.0 * _cannon_clock * 5.3 + familiar * 2.13) * 0.017
+	var kick := cannon_recoil(index) * (0.10 if index == 0 else 0.072)
+	var roll := (drift - kick) * direction
+	pose.x = pose.x.rotated(roll)
+	pose.y = pose.y.rotated(roll)
+	pose.origin = pinned - pose.basis_xform(muzzle_local)
+	return pose
+
+func _cannon_recoils(manual: bool) -> void:
+	_cannon_recoil_age = 0.0
+	_cannon_recoil_power = 1.18 if manual else 1.0
+
 func normal_shot_fired(muzzle: Vector2, direction: float) -> void:
 	if burst_left <= 0.0:
 		return
@@ -119,6 +150,7 @@ func normal_shot_fired(muzzle: Vector2, direction: float) -> void:
 		shot.skill_source = self
 		motor.get_parent().add_child(shot)
 		shot.configure_cannon_path(a if index == 0 else b, muzzle.y)
+	_cannon_recoils(false)
 	cannon_volley.emit(a, b, direction)
 
 func confirm_cannon_hit(at: Vector2, direction: float) -> void:
@@ -191,6 +223,7 @@ func try_cast(id: StringName) -> bool:
 			rafaga_nozzles = PackedVector2Array([cannon_nozzle(0, direction), cannon_nozzle(1, direction)])
 			_spawn_charged_shot(rafaga_nozzles[0], muzzle.y - 9.0, direction)
 			_spawn_charged_shot(rafaga_nozzles[1], muzzle.y + 7.0, direction)
+			_cannon_recoils(true)
 		&"embestida":
 			at = center + Vector2(direction * 205.0, 0)
 			_dash_at = center + Vector2(0, -22.0)
@@ -310,6 +343,7 @@ func _physics_process(delta: float) -> void:
 	_cannon_clock = fposmod(_cannon_clock + delta, TAU / 5.3)
 	if _is_hitstopped():
 		return
+	_cannon_recoil_age = minf(1.0, _cannon_recoil_age + delta)
 	for id in _cooldowns.keys():
 		_cooldowns[id] = maxf(0.0, cooldown_left(id) - delta)
 	burst_left = maxf(0.0, burst_left - delta)

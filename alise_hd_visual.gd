@@ -285,7 +285,10 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 			_play_frame(PROVISIONAL[Pose.IDLE][0], 0, left)
 			var breath := sin(seconds * TAU / 1.2)
 			body.scale.y *= 1.0 + 0.015 * breath
-			body.skew = breath * 0.008
+			# Finish the visual weight transfer in the planted idle pose.
+			# Small upper-body settling only; FOOT and collision stay still.
+			var settle: float = legacy.travel_lean * (1.0 - smoothstep(0.06, 0.15, age))
+			body.skew = breath * 0.008 - settle * (0.026 if not left else -0.026)
 		Pose.DASH:
 			_echo_dash()
 		Pose.DODGE:
