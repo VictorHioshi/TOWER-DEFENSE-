@@ -217,7 +217,7 @@ func _physics_process(delta: float) -> void:
 			_set_motion(&"rise" if velocity.y < 0.0 else &"fall")
 	move_and_slide()
 	if is_instance_valid(combat_fx) and combat_fx.is_inside_tree():
-		combat_fx.dash_sample(global_position, facing, state == &"dash" and (not is_instance_valid(hd_visual) or hd_visual.frames == null or crimson_skills.burst_left > 0.0))
+		combat_fx.dash_sample(global_position, facing, state == &"dash" and (not is_instance_valid(hd_visual) or hd_visual.frames == null) and crimson_skills.burst_left <= 0.0)
 	$Rig.update_motion(delta, get_real_velocity().x, state == &"dash")
 	if is_instance_valid(hd_visual):
 		hd_visual.step(delta, get_real_velocity().x, velocity.y, is_on_floor(), state == &"dash", air_jump)

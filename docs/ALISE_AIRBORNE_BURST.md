@@ -1,0 +1,6 @@
+# Encarnación Carmesí: movilidad y armas
+- Dash normal durante Burst y Embestida mantienen una separación visual del suelo de 23–36 unidades. Cuerpo, calco y estela siguen el mismo arco; se quita la estela genérica al ras del suelo durante la transformación. El personaje no cambia su escala, collider, velocidad, tiempos ni reglas de impacto.
+- Alise se inclina al deslizar y acompaña con pelo/capa al frenar o invertir dirección. La estela del disparo sale visualmente de su mano al flotar; posición de colisión y daño no cambian.
+- Rig con filtro lineal y niveles mipmap para los cuadros de vuelo y dash Burst ya existentes. No se añaden texturas raster al juego.
+- Los dos cañones cambian de silueta y energía al equipar arma: pistolas cortas, rifle largo con rieles dorados, Magnum de tambor ancho. Conservan cada fogonazo original al cambiar de arma, puntos de salida y cadencia.
+- Los cuadros 03 y 05 de la hoja de esquiva dan entrada y pose baja al agachado sin disparo. Se retienen las composiciones de apuntado durante movimiento. El índice del pack de Flow enumera nueve carpetas, incluidas las poses; deja idle/golpe HD pendientes y advierte que la carrera de ocho cuadros es pequeña. Se conserva la carrera calibrada de doce cuadros.

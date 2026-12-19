@@ -119,6 +119,12 @@ func verify() -> void:
 	await ticks(5)
 	expect(player.state == &"dash" and ink.skill_dash and ink.dash_wake.is_empty(),
 		"Embestida incorrectly used the ordinary Burst dash wake.")
+	var raised_special := false
+	for fx in ink.motifs:
+		if fx.id == &"embestida":
+			var special_lift: float = fx.get("lift", 0.0)
+			raised_special = special_lift >= 23.0 and special_lift <= 36.0
+	expect(raised_special, "The separate Embestida ribbon must follow the lifted body.")
 	expect(kit.try_cast(&"escudo"), "Shield did not open.")
 	var shield_center: Vector2 = player.global_position
 	expect(kit.absorb_hit(shield_center+Vector2(-140,-12)), "Shield did not absorb a hit from the left.")

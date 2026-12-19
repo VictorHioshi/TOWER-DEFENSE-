@@ -29,6 +29,8 @@ const CAST_KEYS := {
 }
 var burst_hover_offset: float = 0.0
 var hover_clock := 0.0
+var hover_bank := 0.0
+var hover_speed := 0.0
 var cast_clip: StringName = &""
 var cast_age := 0.0
 var reticle_recoil_age := INF
@@ -195,6 +197,7 @@ var _handoff_x := 0.0
 @export var show_motion_debug := false
 var debug_label: Label
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	visibility_changed.connect(_release_hidden_legacy_atlas)
 	burst_material = ShaderMaterial.new()
 	burst_material.shader = BURST_PALETTE
@@ -402,8 +405,20 @@ func _update_burst_attire(dt: float) -> void:
 	is_burst_form = is_instance_valid(burst_skills) and burst_skills.burst_left > 0.0
 	var needs_hover := is_hover_clip(sprite_state)
 	var in_aim := sprite_state == "ataque" or sprite_state.ends_with("_ataque")
-	var target := (17.5 if in_aim else 21.0) + sin(hover_clock*3.9)*3.1 if needs_hover else 0.0
-	burst_hover_offset = move_toward(burst_hover_offset, target, dt*(99.0 if needs_hover else 195.0))
+	var motion := clampf(absf(motor.get_real_velocity().x) / motor.SPEED, 0.0, 1.0)
+	hover_speed = lerpf(hover_speed, motion if needs_hover else 0.0, 1.0 - exp(-dt * 13.0))
+	var countersteer: bool = absf(motor.intent_axis) > 0.15 and motor.intent_axis * visual_facing < 0.0
+	var bank_target := (hover_speed * (0.92 if not countersteer else -0.64)) if needs_hover else 0.0
+	hover_bank = lerpf(hover_bank, bank_target, 1.0 - exp(-dt * 14.0))
+	var target := (17.5 if in_aim else 21.0) + hover_speed * 3.5 + sin(hover_clock*3.9)*3.1 if needs_hover else 0.0
+	if is_burst_form and sprite_state == "dash":
+		# The colliding body still follows the original dash path. This air
+		# arc is solely presentation, shared verbatim with the afterimage.
+		var progress: float = clampf(1.0 - motor.dash_left / motor.DASH_TIME, 0.0, 1.0)
+		var sweep := smoothstep(0.0, 0.32, progress) * (1.0 - smoothstep(0.50, 1.0, progress))
+		burst_hover_offset = 23.0 + 13.0 * sweep
+	else:
+		burst_hover_offset = move_toward(burst_hover_offset, target, dt*(99.0 if needs_hover else 195.0))
 	var has_redrawn_cel := (needs_hover and not uses_cast_sprite()) or sprite_state == "dash"
 	var desired: Material = burst_material if is_burst_form and not has_redrawn_cel else null
 	if material is ShaderMaterial and material.shader == SHARED_HIT_FLASH and not is_burst_form:
@@ -435,7 +450,7 @@ func dash_visual_destination() -> Rect2:
 	var scale_px: Vector2 = fit[clampi(sprite_frame, 0, fit.size() - 1)] * RUN_ART_SCALE
 	# Logical x=88 and y=160 are the unchanged world anchors. The rig
 	# applies facing outside this rect, so both sides use the same fit.
-	return Rect2(Vector2(-88.0 * scale_px.x, 50.0 - 160.0 * scale_px.y),
+	return Rect2(Vector2(-88.0 * scale_px.x, 50.0 - 160.0 * scale_px.y - (burst_hover_offset if is_burst_form else 0.0)),
 		Vector2(176.0, 168.0) * scale_px)
 
 func _dash_echo_recipe(texture: Texture2D) -> Dictionary:
@@ -584,7 +599,14 @@ func cast_motion() -> Vector3:
 func _has_travel_deform() -> bool:
 	return (_is_run_clip() or _is_walk_clip()) and (absf(travel_lean) > 0.055 or absf(cloth_lag) > 0.035)
 
+func _has_hover_deform() -> bool:
+	return is_hover_clip(sprite_state) and absf(hover_bank) > 0.04
+
 func travel_deform_at(local: Vector2, pelvis_y: float = 94.0) -> Vector2:
+	if _has_hover_deform():
+		var shoulder := smoothstep(0.0, 50.0, pelvis_y - local.y)
+		var trailing := 1.0 - smoothstep(32.0, 87.0, local.x)
+		return Vector2(hover_bank * (7.2 * shoulder - trailing * 2.1), hover_bank * (2.2 * shoulder - trailing * 4.0))
 	if not _has_travel_deform():
 		return Vector2.ZERO
 	var upper := smoothstep(0.0, 48.0, pelvis_y - local.y)
@@ -625,7 +647,7 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vector2, pelvis_y: float = 94.0, use_shot: bool = true) -> void:
 	var kick := recoil_strength() if use_shot else 0.0
 	var logical_size := Vector2(176, 168)
-	var follows_travel := _has_travel_deform()
+	var follows_travel := _has_travel_deform() or _has_hover_deform()
 	var fit_head := _is_walk_clip() or _is_run_clip()
 	if kick <= 0.0001 and not has_cast_deformation() and not follows_travel and not fit_head:
 		draw_texture_rect_region(tex, dest, source)
@@ -677,10 +699,23 @@ func _draw_muzzle_flash(at: Vector2, life: float) -> void:
 	]), Color(glow, 0.95 * life))
 	draw_line(at, at + Vector2(width * 0.64, -1), Color(1.0, 0.97, 0.84, life), 2.8 * size, true)
 
+func _hover_frame(moving: bool) -> int:
+	return int(hover_clock * (8.2 if moving else 5.1)) % 4
+
+func burst_hand_muzzle(direction: float, fallback: Vector2) -> Vector2:
+	# Only the drawn trail/flash follows the raised hand. Collision and
+	# the two phantom cannon paths still use their original launch lanes.
+	if not is_burst_form or not motor.is_on_floor() or motor.is_crouching or motor.dash_left > 0.0:
+		return fallback
+	var cell: Vector2 = HOVER_MUZZLES[_hover_frame(walk_active)]
+	var local := Vector2((cell.x - 88.0) * RUN_ART_SCALE,
+		50.0 + (cell.y - 160.0) * RUN_ART_SCALE - burst_hover_offset)
+	return Transform2D(base_transform.x * direction, base_transform.y, motor.to_global(position)) * local
+
 func _draw() -> void:
 	if sprite_state == "dash":
 		var dash_cel := burst_dash_echo() if is_burst_form else base_dash_echo()
-		draw_texture_rect_region(dash_cel.texture, dash_cel.dest, dash_cel.source)
+		draw_texture_rect_region(dash_cel.texture, dash_cel.dest, dash_cel.source, Color.WHITE, false, true)
 		return
 	var art_scale := RUN_ART_SCALE
 	var hovered := is_hover_clip(sprite_state)
@@ -694,10 +729,10 @@ func _draw() -> void:
 	var tex: Texture2D = body_atlas_for(sprite_state)
 	if hovered:
 		var ready_aim := sprite_state == "ataque" or sprite_state.ends_with("_ataque")
-		var phase_cel := int(hover_clock * (8.2 if walk_active else 5.1)) % 4
+		var phase_cel := _hover_frame(walk_active)
 		var index := phase_cel + (4 if ready_aim else 0)
 		var hover_source := atlas_cel_rect(tex, index)
-		if ready_aim or has_cast_deformation():
+		if ready_aim or has_cast_deformation() or _has_hover_deform():
 			_draw_recoil_pose(tex,dest,hover_source,HOVER_MUZZLES[phase_cel] if ready_aim else Vector2.ZERO)
 		else:
 			draw_texture_rect_region(tex,dest,hover_source)

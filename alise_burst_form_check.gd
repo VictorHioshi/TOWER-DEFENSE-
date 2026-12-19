@@ -41,6 +41,14 @@ func verify() -> void:
 	for i in range(4):
 		await physics_frame
 	require(rig.body_atlas_for("idle") == rig.HOVER_CELS, "Burst did not switch idle appearance.")
+	require(rig.HOVER_CELS.get_image().has_mipmaps() and rig.BURST_DASH.get_image().has_mipmaps(), "Burst cels are missing the mobile filtering levels.")
+	var baseline_muzzle: Vector2 = player.global_position + Vector2(40,-25)
+	var raised: Vector2 = rig.burst_hand_muzzle(1.0, baseline_muzzle)
+	var reflected: Vector2 = rig.burst_hand_muzzle(-1.0, baseline_muzzle)
+	require(raised.y < baseline_muzzle.y - 8.0 and is_equal_approx(reflected.y, raised.y)
+		and is_equal_approx(reflected.x + raised.x, 2.0 * player.global_position.x),
+		"Burst tracer must leave the visible hand on both facings.")
+
 	player.touch_axis = -1.0
 	for i in range(17):
 		await physics_frame
@@ -54,6 +62,23 @@ func verify() -> void:
 	require(is_equal_approx(standard.speed, crimson.speed) and is_equal_approx(standard.left, crimson.left), "Cosmetics changed ordinary dash physics.")
 	require(is_zero_approx(skills.cooldown_left(&"embestida")), "Normal dash consumed the special ability.")
 	require(fx.get("texture") == rig.BURST_DASH, "Afterimage does not use new artwork.")
+	var lift_min: float = rig.burst_hover_offset
+	var lift_max: float = lift_min
+	while player.dash_left > 0.0:
+		await physics_frame
+		if rig.sprite_state != "dash":
+			break
+		lift_min = minf(lift_min, rig.burst_hover_offset)
+		lift_max = maxf(lift_max, rig.burst_hover_offset)
+	require(lift_min >= 23.0 and lift_max > 34.0, "Normal Burst dash must clear the floor for the entire visual arc.")
+	for _i in range(27):
+		await physics_frame
+	require(skills.try_cast(&"embestida"), "Embestida rejected after the normal dash cooldown.")
+	for _i in range(2):
+		await physics_frame
+	require(not rig.burst_dash_echo().is_empty() and rig.burst_hover_offset >= 23.0, "Embestida must also use the airborne pose.")
+	require(player.combat_fx.trail.is_empty(), "Burst must not emit the original grounded wake.")
+
 	require(rig.BURST_DASH.get_size() == Vector2(2112,336), "Burst dash atlas has wrong resolution.")
 	require(rig.BURST_IDLE.get_size() == Vector2(1408,336), "Burst idle atlas has wrong resolution.")
 	skills.burst_left = 0.02

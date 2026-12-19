@@ -1,7 +1,7 @@
 extends Node2D
 ## Presentation only: damage and cooldowns live in CrimsonSkills.
 const CANNONS := [
-	preload("res://assets/crimson/canon_fantasma.png"),
+	preload("res://assets/crimson/canon_pistola.svg"),
 	preload("res://assets/crimson/canon_fusil.svg"),
 	preload("res://assets/crimson/canon_magnum.svg"),
 ]
@@ -235,10 +235,12 @@ func _process(dt: float) -> void:
 		for fx in motifs:
 			if skill_dash and fx.id == &"embestida" and fx.time < 0.25:
 				fx.to = to_local(last_position)
+				var dash_lift: float = maxf(0.0, float(rig.get("burst_hover_offset")))
+				fx.lift = dash_lift
 				var here := to_local(last_position) + Vector2(0, 33)
 				if dash_sample == Vector2.INF or here.distance_squared_to(dash_sample) >= 23.0 * 23.0:
 					dash_sample = here
-					_emit(here, 3, int(ticks * 60), Ink.CINDER, ORANGE,
+					_emit(here - Vector2(0.0, dash_lift), 3, int(ticks * 60), Ink.CINDER, ORANGE,
 						Vector2(-player.facing, -0.28), 0.53, 146.0, 0.51)
 				break
 	_update_dash_wake(step, active)
@@ -268,9 +270,11 @@ func _update_dash_wake(step: float, active: bool) -> void:
 		echo = rig.call("burst_dash_echo")
 	if dash_wake.size() >= DASH_WAKE_LIMIT:
 		dash_wake.pop_front()
-	dash_wake.append({"at":at, "age":0.0, "dir":dir, "pose":rig.global_transform, "echo":echo})
+	var sample_lift: Variant = rig.get("burst_hover_offset")
+	var lift := float(sample_lift) if sample_lift != null else 0.0
+	dash_wake.append({"at":at, "age":0.0, "dir":dir, "pose":rig.global_transform, "echo":echo, "lift":lift})
 	wake_sample = at
-	_emit(to_local(at) + Vector2(-32.0*dir, 5.0), 3, int(ticks * 60.0), Ink.CINDER,
+	_emit(to_local(at) + Vector2(-32.0*dir, 5.0-lift), 3, int(ticks * 60.0), Ink.CINDER,
 		GOLD, Vector2(-dir,-0.24), 0.62, 173.0, 0.43)
 
 func _dash_comet() -> void:
@@ -280,7 +284,7 @@ func _dash_comet() -> void:
 		var u: float = fx.age / DASH_WAKE_LIFE
 		var fade := 1.0-smoothstep(0.0,1.0,u)
 		var d: float = fx.dir
-		var head := to_local(fx.at) + Vector2((-29.0-u*28.0)*d,-10.0-u*4.0)
+		var head := to_local(fx.at) + Vector2((-29.0-u*28.0)*d,-10.0-u*4.0-float(fx.lift))
 		var length := lerpf(132.0,209.0,u)
 		for i in range(3):
 			var f := float(i)
@@ -536,21 +540,23 @@ func burn_trailing_body(w: float, h: float, form: int, index: int, opacity: floa
 	var length: float = [21.0, 38.0, 30.0][form]
 	var growth: float = [20.0, 16.0, 32.0][form]
 	var form_width: float = [1.0, 0.78, 1.38][form]
-	for i in range(4):
-		var f := float(i) / 3.0
-		var flicker := sin(ticks * (10.3 + f * 3.0) + i * 2.09 + index * 1.9)
-		var start := Vector2(w * (0.35 - f * 0.24), -h * 0.36)
-		var trail := length * (0.66 + f * 0.34) + ignition * 11.0
-		var rise := growth * (0.51 + f * 0.61) + flicker * 3.5
-		var bend := Vector2(-trail * 0.46, -rise * 0.51)
-		var tip := start + Vector2(-trail, -rise)
-		tapered_flame(start, start+bend, tip+Vector2(-3.0,-3.0), 9.0 * form_width,
-			Color(EMBER, opacity * (0.61 + 0.20 * ignition)))
-		flame_ribbon(start, start+bend, tip, (4.0+2.0*f)*form_width, opacity * 0.76)
+	var ceiling := [-0.12, -0.12, -0.28]
+	# Taper the flames toward the stock; the hot muzzle edge stays legible.
+	for i in range(3):
+		var f := float(i) * 0.5
+		var pulse := 0.5 + 0.5*sin(ticks*(9.8 + f*3.1) + i*2.1 + index*1.9)
+		var start := Vector2(w * (0.36 - f * 0.30), h*float(ceiling[form]))
+		var trail := length * (0.69 + f*0.42) + ignition*9.0
+		var rise := growth * (0.51 + f*0.53) + pulse*4.2
+		if form == 1:
+			rise *= 0.50 # A directional jet stays tight to the rifle on small screens.
+		var bend := start+Vector2(-trail*0.36,-rise*0.31+sin(ticks*11.2+i)*2.8)
+		var tip := start+Vector2(-trail,-rise)
+		tapered_flame(start, bend, tip+Vector2(-3,-4), 7.0*form_width, Color(EMBER, opacity*(0.54+0.18*ignition)))
+		flame_ribbon(start, bend, tip, (3.8+2.0*f)*form_width, opacity*(0.66+0.14*pulse))
 		if i%2 == 0:
-			var u := fposmod(ticks * 1.9 + f + index * 0.4, 1.0)
-			var spark := start.lerp(tip + Vector2(-11,-6), u)
-			draw_circle(spark, 1.5 - u*0.64, Color(GOLD, opacity * sin(u*PI)), true, -1, true)
+			var u := fposmod(ticks*1.75+f+index*0.32,1.0)
+			draw_circle(start.lerp(tip+Vector2(-7,-9),u),1.65-u*0.77,Color(GOLD,opacity*sin(u*PI)),true,-1,true)
 
 func draw_ignition(center: Vector2, width: float, fade: float) -> void:
 	var spread := lerpf(width * 0.46, width * 0.19, fade)
@@ -747,7 +753,7 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 				_draw_cannon_shot(a if i==0 else b,d,form,t,false)
 		&"embestida":
 			var skill_active: bool = skill_dash and player.state == &"dash"
-			var tip: Vector2 = fx.to + Vector2(28.0*d,-10.0)
+			var tip: Vector2 = fx.to + Vector2(28.0*d,-10.0 - float(fx.get("lift", 0.0)))
 			var motor_fade := fade * (1.0 if skill_active else 0.22*(1.0-smoothstep(0.19,0.37,t)))
 			var wake_length := lerpf(90.0,150.0,smoothstep(0.0,0.12,t))
 			var path := tip - Vector2(wake_length*d,0.0)

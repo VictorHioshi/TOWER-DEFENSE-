@@ -1,7 +1,7 @@
 extends Node2D
 ## One presentation state resolver. The motor still owns every action.
 
-enum Pose { IDLE, RUN, RISE, APEX, FALL, LAND, DOUBLE_JUMP, DASH, DODGE, ATTACK, HURT, DEATH, SKILL, LEGACY }
+enum Pose { IDLE, RUN, RISE, APEX, FALL, LAND, DOUBLE_JUMP, DASH, DODGE, ATTACK, HURT, DEATH, SKILL, LEGACY, CROUCH }
 const ArtFit := preload("res://alise_art_fit.gd")
 const FRAMES_PATH := "res://assets/alise/alise_active_sprite_frames.tres"
 const PROVISIONAL := {
@@ -181,7 +181,7 @@ func begin_shot(combo: int, kind: int, duration: float, direction: float, fallba
 		and not _moving(motor.velocity.x, motor.is_on_floor())
 	if not hd_stationary_shot:
 		shot_age = INF
-		return fallback
+		return legacy.burst_hand_muzzle(direction, fallback) if kit.burst_left > 0.0 else fallback
 	shot_clip = ATTACKS[(combo + 1) % 2]
 	shot_weapon = kind
 	shot_duration = duration
@@ -215,14 +215,14 @@ func notify_hurt(fatal: bool, source: Vector2) -> void:
 		pose = Pose.DEATH
 		_begin_death()
 	else:
-		var keep_stride := _moving(motor.velocity.x, motor.is_on_floor())
+		var keep_stride: bool = motor.is_crouching or _moving(motor.velocity.x, motor.is_on_floor())
 		if not keep_stride:
 			_present_hurt(0.0)
 			body.visible = true
 			legacy.visible = false
 		var vfx := get_node_or_null("/root/VFXManager")
 		if is_instance_valid(vfx):
-			vfx.flash_enemy(legacy if keep_stride else body)
+			vfx.flash_enemy(legacy if keep_stride and not body.visible else body)
 
 func _present_hurt(elapsed: float) -> void:
 	var tmp: Array = PROVISIONAL[Pose.HURT]
@@ -312,7 +312,7 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 	if next != pose:
 		pose = next
 		age = 0.0
-	body.visible = pose in [Pose.IDLE, Pose.ATTACK, Pose.DODGE, Pose.HURT, Pose.SKILL, Pose.LAND] \
+	body.visible = pose in [Pose.IDLE, Pose.ATTACK, Pose.DODGE, Pose.HURT, Pose.SKILL, Pose.LAND, Pose.CROUCH] \
 		or (motor.attack_left <= 0.0 and pose in [Pose.RISE, Pose.APEX, Pose.FALL, Pose.DOUBLE_JUMP])
 	legacy.visible = not body.visible
 	var left: bool = legacy.visual_facing < 0.0
@@ -338,6 +338,17 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 				_air_frame(land_clip, 7, left)
 		Pose.DASH:
 			_echo_dash()
+		Pose.CROUCH:
+			# Use the low posture from the authored dodge sheet for the
+			# grounded crouch that already exists. Aiming keeps its
+			# original muzzle/leg composite. No new input or capsule.
+			var cell := 2 if age < 0.047 else 4
+			_play_frame(&"esquiva", cell, left)
+			# Hip center in the two cels, measured on the atlas.
+			var hip_x := 161.0 if cell == 2 else 157.0
+			body.position.x += (147.0 - hip_x) * body.scale.x * (-1.0 if left else 1.0)
+			if cell == 4:
+				body.skew = sin(seconds * TAU / 1.6) * 0.012
 		Pose.DODGE:
 			# Only if neutral and already nearly stationary. Never replace
 			# a planted running step with a stationary slide pose.
@@ -373,7 +384,7 @@ func _resolve(vx: float, vy: float, grounded: bool, dashing: bool, jump_availabl
 			return Pose.APEX
 		return Pose.RISE if vy < 0.0 else Pose.FALL
 	if motor.is_crouching:
-		return Pose.LEGACY
+		return Pose.CROUCH if motor.attack_left <= 0.0 and kit.burst_left <= 0.0 else Pose.LEGACY
 	if _moving(vx, grounded):
 		return Pose.LEGACY if kit.burst_left > 0.0 else Pose.RUN
 	if hurt_left > 0.0:

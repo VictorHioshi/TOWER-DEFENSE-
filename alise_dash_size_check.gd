@@ -78,11 +78,14 @@ func verify() -> void:
 				var feet := dest.position.y + (float(body.end.y) / source.size.y) * dest.size.y
 				var width := float(body.size.x) / source.size.x * dest.size.x
 				var boot_plane := dest.position.y + (320.0 if burst else 296.0) / source.size.y * dest.size.y
-				check(absf(boot_plane - 50.0) < 0.01 and absf(feet - 50.0) < 1.5,
-					"dash artwork keeps the original boot-plane anchor")
+				var lift: float = rig.burst_hover_offset if burst else 0.0
+				check(absf(boot_plane - (50.0 - lift)) < 0.01 and absf(feet - (50.0 - lift)) < 1.5,
+					"live boot plane and recorded echo have the same exact art lift")
+				check(lift >= 23.0 and lift <= 36.0 if burst else lift == 0.0,
+					"Burst's feet must stay off the floor through every cel, normal dash unchanged")
 				if art_frame == 0:
-					check(50.0 - crest > 87.0 and 50.0 - crest < 96.0, "entry cel calibration")
-				peak_crown = maxf(peak_crown, 50.0 - crest)
+					check(50.0 - lift - crest > 87.0 and 50.0 - lift - crest < 96.0, "entry cel calibration")
+				peak_crown = maxf(peak_crown, 50.0 - lift - crest)
 				peak_width = maxf(peak_width, width)
 				all_cels[art_frame] = true
 				telemetry.append([absf(float(motor.position.x) - x0), absf(motor.velocity.x), motor.dash_left, frame])
