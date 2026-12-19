@@ -66,8 +66,10 @@ func _physics_process(delta: float) -> void:
 	touch_jump = false
 	touch_dash = false
 	if dash_left <= 0.0:
-		if absf(axis) > 0.15 and (touch_attack or Input.is_physical_key_pressed(KEY_J) or attack_left > 0.0):
-			facing = signf(axis)
+		if touch_attack or Input.is_physical_key_pressed(KEY_J) or attack_left > 0.0:
+			# Keep the last commanded aim while braking or releasing movement.
+			if absf(axis) > 0.15:
+				facing = signf(axis)
 		elif absf(velocity.x) > 10.0:
 			facing = signf(velocity.x)
 		elif axis != 0.0:
