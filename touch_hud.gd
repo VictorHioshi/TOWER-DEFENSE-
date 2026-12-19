@@ -4,6 +4,8 @@ var finger := -1
 var origin := Vector2(150,570)
 var knob := Vector2(150,570)
 const R := 76.0
+const CROUCH_ENTER := 41.0
+const CROUCH_EXIT := 29.0
 const JUMP := Vector2(1160,535)
 const SWITCH := Vector2(990,360)
 const WEAPON_RECTS := [Rect2(30,65,175,58),Rect2(215,65,175,58),Rect2(400,65,175,58)]
@@ -38,17 +40,21 @@ func _input(event: InputEvent) -> void:
 				origin = event.position
 				knob = origin
 				motor.touch_axis = 0.0
+				motor.touch_crouch = false
 		elif event.index == attack_finger:
 			attack_finger = -1
 		elif event.index == finger:
 			finger = -1
 			motor.touch_axis = 0.0
+			motor.touch_crouch = false
 			origin = Vector2(150,570)
 			knob = origin
 		queue_redraw()
 	elif event is InputEventScreenDrag and event.index == finger:
 		var offset: Vector2 = (event.position-origin).limit_length(R)
 		knob = origin + offset
+		var threshold := CROUCH_EXIT if motor.touch_crouch else CROUCH_ENTER
+		motor.touch_crouch = offset.y >= threshold and offset.y > absf(offset.x) * 1.1
 		motor.touch_axis = clampf(offset.x/R,-1.0,1.0) if absf(offset.x)>10.0 else 0.0
 		queue_redraw()
 func _notification(what: int) -> void:
@@ -56,6 +62,7 @@ func _notification(what: int) -> void:
 		finger = -1
 		attack_finger = -1
 		motor.touch_axis = 0.0
+		motor.touch_crouch = false
 		origin = Vector2(150,570)
 		knob = origin
 		queue_redraw()
@@ -64,6 +71,9 @@ func _draw() -> void:
 	draw_arc(origin,R,0,TAU,64,Color(0.7,0.8,1.0,0.8),3,true)
 	draw_circle(knob,30,Color(0.65,0.75,0.95,0.85))
 	var font := ThemeDB.fallback_font
+	var crouch_hint := "AGACHADA" if motor.is_crouching else "↓ AGACHAR"
+	var hint_width := font.get_string_size(crouch_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	draw_string(font, Vector2(origin.x - hint_width * 0.5, minf(origin.y + R + 23.0, 702.0)), crouch_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ffe0a8") if motor.is_crouching else Color("#cfddf1"))
 	for i in range(3):
 		var rect: Rect2 = WEAPON_RECTS[i]
 		draw_rect(rect,Color(0.23,0.45,0.7,0.95) if motor.weapon == i else Color(0.12,0.16,0.24,0.9))

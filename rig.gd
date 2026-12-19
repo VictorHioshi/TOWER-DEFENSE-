@@ -17,9 +17,15 @@ const ANIME = {
 	"ataque": preload("res://assets/characters/alise/sprites/alise_ataque_strip.png"),
 	"salto": preload("res://assets/characters/alise/sprites/alise_salto_strip.png"),
 	"doble_salto": preload("res://assets/characters/alise/sprites/alise_doble_salto_strip.png"),
-	"dash": preload("res://assets/characters/alise/sprites/alise_dash_strip.png")
+	"dash": preload("res://assets/characters/alise/sprites/alise_dash_strip.png"),
+	"crouch": preload("res://assets/characters/alise/sprites/alise_crouch_strip.png"),
+	"crouch_attack": preload("res://assets/characters/alise/sprites/alise_crouch_attack_strip.png"),
+	"caminata_ataque": preload("res://assets/characters/alise/sprites/alise_caminata_ataque_strip.png"),
+	"carrera_ataque": preload("res://assets/characters/alise/sprites/alise_carrera_ataque_strip.png"),
+	"salto_ataque": preload("res://assets/characters/alise/sprites/alise_salto_ataque_strip.png"),
+	"doble_salto_ataque": preload("res://assets/characters/alise/sprites/alise_doble_salto_ataque_strip.png")
 }
-const COUNTS = {"idle": 4, "caminata": 8, "carrera": 12, "ataque": 12, "salto": 6, "doble_salto": 6, "dash": 6}
+const COUNTS = {"idle": 4, "caminata": 8, "carrera": 12, "ataque": 12, "salto": 6, "doble_salto": 6, "dash": 6, "crouch": 3, "crouch_attack": 3, "caminata_ataque": 8, "carrera_ataque": 12, "salto_ataque": 6, "doble_salto_ataque": 6}
 # Foot contacts measured from the run atlas, in source pixels.
 const RUN_CONTACT_X := [126.5, 99.0, 71.0, 47.0, 0.0, 0.0, 126.5, 103.25, 75.0, 49.0, 0.0, 0.0]
 const RUN_ART_SCALE := 0.78
@@ -27,8 +33,32 @@ const RUN_STEP_REACH := 28.0
 const RUN_STANCE_PHASE := 1.0 / 3.0
 const RUN_HALF_CELS := 6
 const RUN_SUPPORT_CELS := 4
+# Timed from confirmed virtual shots, not render FPS or animation rollover.
+const RECOIL_SECONDS := [0.161, 0.109, 0.255]
+const RECOIL_BACK := [2.25, 2.45, 4.0]
+const RECOIL_LIFT := [0.68, 0.80, 1.65]
+const FLASH_SECONDS := [0.037, 0.033, 0.045]
+const AIM_MUZZLES := {
+	"caminata_ataque": [Vector2(123.0, 65.0), Vector2(123.0, 65.0), Vector2(123.0, 65.0), Vector2(123.0, 65.0), Vector2(122.0, 65.0), Vector2(122.5, 64.5), Vector2(123.5, 64.5), Vector2(121.5, 65.0)],
+	"carrera_ataque": [Vector2(143.0, 70.0), Vector2(143.5, 69.0), Vector2(141.0, 68.5), Vector2(140.5, 71.0), Vector2(145.5, 70.0), Vector2(145.5, 69.5), Vector2(141.5, 69.0), Vector2(139.0, 70.0), Vector2(148.5, 69.5), Vector2(146.0, 72.0), Vector2(141.5, 67.5), Vector2(141.0, 68.5)],
+	"salto_ataque": [Vector2(140.0, 70.0), Vector2(139.5, 64.0), Vector2(141.0, 69.0), Vector2(140.0, 70.0), Vector2(141.5, 61.0), Vector2(141.0, 66.5)],
+	"doble_salto_ataque": [Vector2(142.5, 64.0), Vector2(141.5, 68.0), Vector2(141.5, 68.0), Vector2(140.5, 66.0), Vector2(140.0, 66.5), Vector2(140.0, 62.0)]
+}
+const RUN_AIM_CONTACT_X := [128.5, 99.5, 66, 38.25, 0, 0, 122.5, 99, 74.5, 45, 0, 0]
+# Muzzle anchors, measured in the common 176x168 logical cel.
+const SHOT_MUZZLES := [
+	Vector2(0, 0), Vector2(0, 0), Vector2(131, 62), Vector2(134, 58),
+	Vector2(134, 58), Vector2(124, 47), Vector2(123, 45), Vector2(121, 50),
+	Vector2(128, 61), Vector2(123, 63), Vector2(92, 80), Vector2(0, 0)
+]
+var shot_visual_age := 999.0
+var shot_visual_weapon := 0
+var shot_visual_count := 0
 var sprite_state := "idle"
 var sprite_clock := 0.0
+var crouch_visual_age := 0.0
+var air_motion_key := ""
+var air_motion_age := 0.0
 var sprite_frame := 0
 var cloth_time := 0.0
 func part(tex: Texture2D, start: Vector2, finish: Vector2, width: float, shade: Color = Color.WHITE) -> void:
@@ -74,7 +104,14 @@ var last_air_jump := true
 var pose := PackedFloat32Array([0,0,0,0,0,0,0,0])
 @onready var motor = get_parent()
 func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
+	crouch_visual_age = crouch_visual_age + dt if motor.is_crouching else 0.0
 	cloth_time += dt
+	if motor.shot_count != shot_visual_count:
+		shot_visual_count = motor.shot_count
+		shot_visual_age = 0.0
+		shot_visual_weapon = motor.weapon
+	else:
+		shot_visual_age += dt
 	var abs_vx := absf(real_vx)
 	var anim_speed_scale := abs_vx / maxf(max_walk_speed, 1.0)
 	var grounded: bool = motor.is_on_floor() and not dashing and abs_vx > 1.0
@@ -143,14 +180,25 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 	if debug_label:
 		debug_label.text = "vx %.1f | real_vx %.1f | speed_scale %.2f | phase %.3f | frame %d/8 | %s | %s" % [motor.velocity.x, real_vx, anim_speed_scale if grounded else 0.0, gait.phase, int(gait.phase * 8.0), motor.state, motor.WEAPON_NAMES[motor.weapon]]
 	var next := "idle"
+	var firing: bool = motor.attack_left > 0.0
+	var air_motion := ""
 	if dashing:
 		next = "dash"
-	elif motor.attack_left > 0.0:
-		next = "ataque"
 	elif not motor.is_on_floor():
-		next = "doble_salto" if not motor.air_jump else "salto"
-	elif grounded:
-		next = "carrera" if anim_speed_scale > 0.65 else "caminata"
+		air_motion = "doble_salto" if not motor.air_jump else "salto"
+		next = air_motion + "_ataque" if firing else air_motion
+	elif motor.is_crouching:
+		next = "crouch_attack" if firing else "crouch"
+	elif abs_vx >= 19.0:
+		var stride := "carrera" if anim_speed_scale > 0.65 else "caminata"
+		next = stride + "_ataque" if firing else stride
+	elif firing:
+		next = "ataque"
+	if air_motion != air_motion_key:
+		air_motion_key = air_motion
+		air_motion_age = 0.0
+	else:
+		air_motion_age += dt
 	if next != sprite_state:
 		sprite_state = next
 		sprite_clock = 0.0
@@ -158,14 +206,23 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 		sprite_clock += dt
 	var count: int = COUNTS[sprite_state]
 	match sprite_state:
-		"caminata", "carrera":
+		"caminata", "carrera", "caminata_ataque", "carrera_ataque":
 			sprite_frame = mini(count-1, int(gait.phase * count))
 		"dash":
 			sprite_frame = clampi(int((1.0-motor.dash_left/motor.DASH_TIME)*count),0,count-1)
 		"ataque":
-			# Bullet timing remains authoritative; start on the firing cel, then recoil.
-			var shot_phase: float = clampf(1.0 - motor.attack_left / motor.attack_duration, 0.0, 0.9999)
-			sprite_frame = (4 + int(shot_phase * count)) % count
+			sprite_frame = attack_pose_cel()
+		"crouch":
+			if crouch_visual_age < 0.065:
+				sprite_frame = 0
+			else:
+				sprite_frame = 1 + (int((crouch_visual_age - 0.065) * 6.0) % 2)
+		"crouch_attack":
+			# Use real time so the quick rifle still shows the kick.
+			var since_shot: float = shot_visual_age
+			sprite_frame = 0 if since_shot < 0.068 else 2
+		"salto", "doble_salto", "salto_ataque", "doble_salto_ataque":
+			sprite_frame = mini(count - 1, int(air_motion_age * 10.0))
 		"idle":
 			sprite_frame = int(sprite_clock * 5.0) % count
 		_:
@@ -179,15 +236,84 @@ func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: floa
 func run_foot_offset() -> float:
 	var half_cycle := fposmod(gait.phase, 0.5)
 	var half_cel := sprite_frame % RUN_HALF_CELS
+	var contacts: Array = RUN_AIM_CONTACT_X if sprite_state == "carrera_ataque" else RUN_CONTACT_X
 	if half_cel < RUN_SUPPORT_CELS:
 		# Track distance rather than time. The planted toe/heel stays put
 		# between cel changes while the body advances.
-		return RUN_STEP_REACH - gait.stride_px * half_cycle - (RUN_CONTACT_X[sprite_frame] - 88.0) * RUN_ART_SCALE
+		return RUN_STEP_REACH - gait.stride_px * half_cycle - (contacts[sprite_frame] - 88.0) * RUN_ART_SCALE
 	var previous: int = sprite_frame - half_cel + RUN_SUPPORT_CELS - 1
 	var next: int = (sprite_frame - half_cel + RUN_HALF_CELS) % COUNTS.carrera
-	var release: float = RUN_STEP_REACH - gait.stride_px * RUN_STANCE_PHASE - (RUN_CONTACT_X[previous] - 88.0) * RUN_ART_SCALE
-	var land: float = RUN_STEP_REACH - (RUN_CONTACT_X[next] - 88.0) * RUN_ART_SCALE
+	var release: float = RUN_STEP_REACH - gait.stride_px * RUN_STANCE_PHASE - (contacts[previous] - 88.0) * RUN_ART_SCALE
+	var land: float = RUN_STEP_REACH - (contacts[next] - 88.0) * RUN_ART_SCALE
 	return lerpf(release, land, smoothstep(RUN_STANCE_PHASE, 0.5, half_cycle))
+
+func attack_pose_cel() -> int:
+	# Keep a calm, consistently aimed silhouette. The kick and return are
+	# continuous on the upper rig, rather than switching to an extreme drawing.
+	var recovery: float = shot_visual_age / RECOIL_SECONDS[shot_visual_weapon]
+	if recovery < 0.34:
+		return 4
+	if recovery < 0.68:
+		return 8
+	return 3
+
+func recoil_strength() -> float:
+	var recovery: float = shot_visual_age / RECOIL_SECONDS[shot_visual_weapon]
+	# Start with a visible snap; the peak follows one tick later. The stable
+	# ready pose has zero procedural kick, not a repeated breathing motion.
+	if recovery < 0.14:
+		return lerpf(0.62, 1.0, recovery / 0.14)
+	return pow(1.0 - smoothstep(0.14, 0.95, recovery), 1.12)
+
+func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2:
+	var above_hip := clampf((pelvis_y - local.y) / 35.0, 0.0, 1.0)
+	# Keep boots and hips in their original place, move mainly the shoulder and
+	# gun, and ease toward the head so it doesn't flick.
+	var shoulder := above_hip * lerpf(1.0, 0.55, smoothstep(36.0, 58.0, pelvis_y - local.y))
+	var lever := 0.32 + 0.68 * local.x / 176.0
+	return local - Vector2(
+		RECOIL_BACK[shot_visual_weapon] * kick * shoulder,
+		RECOIL_LIFT[shot_visual_weapon] * kick * shoulder * lever
+	)
+
+func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vector2, pelvis_y: float = 94.0) -> void:
+	var kick := recoil_strength()
+	var logical_size := Vector2(176, 168)
+	if kick <= 0.0001:
+		draw_texture_rect_region(tex, dest, source)
+	else:
+		var tex_size := tex.get_size()
+		# Contiguous texture bands, sharing vertex rows and UVs. This avoids
+		# the visible seam of separately rotating a cropped half sprite.
+		var rows := PackedFloat32Array([0.0, pelvis_y - 58.0, pelvis_y - 36.0, pelvis_y - 21.0, pelvis_y, 168.0])
+		for i in range(rows.size() - 1):
+			var top: float = maxf(0.0, rows[i])
+			var bottom: float = rows[i + 1]
+			if bottom <= top:
+				continue
+			var quad := PackedVector2Array([Vector2(0, top), Vector2(176, top), Vector2(176, bottom), Vector2(0, bottom)])
+			var vertices := PackedVector2Array()
+			var uv := PackedVector2Array()
+			for p in quad:
+				vertices.append(dest.position + recoil_warp(p, kick, pelvis_y) / logical_size * dest.size)
+				uv.append((source.position + p / logical_size * source.size) / tex_size)
+			draw_polygon(vertices, PackedColorArray([Color.WHITE]), uv, tex)
+	var flash_seconds: float = FLASH_SECONDS[shot_visual_weapon]
+	if muzzle != Vector2.ZERO and shot_visual_age < flash_seconds:
+		_draw_muzzle_flash(dest.position + recoil_warp(muzzle, kick, pelvis_y) / logical_size * dest.size,
+			1.0 - shot_visual_age / flash_seconds)
+
+func _draw_muzzle_flash(at: Vector2, life: float) -> void:
+	var size: float = [1.0, 0.84, 1.31][shot_visual_weapon]
+	var glow := Color("#ffd377") if shot_visual_weapon == 2 else Color("#ffd9a9")
+	var width := (15.0 + 10.0 * life) * size
+	var height := (2.0 + 4.0 * life) * size
+	draw_circle(at + Vector2(3.5 * size, 0), 9.0 * size * life, Color(glow, 0.21 * life), true)
+	draw_colored_polygon(PackedVector2Array([
+		at + Vector2(-2, 0), at + Vector2(width * 0.34, -height), at + Vector2(width, -1.5),
+		at + Vector2(width * 0.29, height), at + Vector2(3, 2)
+	]), Color(glow, 0.95 * life))
+	draw_line(at, at + Vector2(width * 0.64, -1), Color(1.0, 0.97, 0.84, life), 2.8 * size, true)
 
 func _draw() -> void:
 	var tex: Texture2D = ANIME[sprite_state]
@@ -196,9 +322,16 @@ func _draw() -> void:
 	var source := Rect2(sprite_frame * cell_w, 0, cell_w, cell_h)
 	# Shared cell origin: center of legs, eight source pixels below feet.
 	var art_scale := RUN_ART_SCALE
-	var shift_x := run_foot_offset() if sprite_state == "carrera" else 0.0
+	var shift_x := run_foot_offset() if sprite_state in ["carrera", "carrera_ataque"] else 0.0
 	var dest := Rect2(-88.0*art_scale + shift_x,50.0-160.0*art_scale,176.0*art_scale,168.0*art_scale)
-	draw_texture_rect_region(tex,dest,source)
+	if sprite_state == "ataque":
+		_draw_recoil_pose(tex, dest, source, SHOT_MUZZLES[sprite_frame])
+	elif sprite_state == "crouch_attack":
+		_draw_recoil_pose(tex, dest, source, Vector2(142.30, 84.70) if sprite_frame == 0 else Vector2.ZERO, 111.0)
+	elif AIM_MUZZLES.has(sprite_state):
+		_draw_recoil_pose(tex, dest, source, AIM_MUZZLES[sprite_state][sprite_frame])
+	else:
+		draw_texture_rect_region(tex,dest,source)
 
 func _draw_vector_reference() -> void:
 	if dash_blend > 0.02:

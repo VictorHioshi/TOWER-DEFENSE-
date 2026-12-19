@@ -61,11 +61,16 @@ func hit_segment(a: Vector2,b: Vector2,damage: int) -> bool:
 		return false
 	var rect := Rect2(global_position+Vector2(-52,-148),Vector2(104,148))
 	if rect.has_point(a) or rect.has_point(b) or Geometry2D.segment_intersects_segment(a,b,rect.position,rect.position+Vector2(0,148)) != null or Geometry2D.segment_intersects_segment(a,b,rect.position+Vector2(104,0),rect.end) != null:
-		hp = maxi(0,hp-damage)
-		flash = 0.12
-		clock = 0.0 if hp == 0 else clock
-		return true
+		return accept_damage(damage)
 	return false
+
+func accept_damage(damage: int) -> bool:
+	if hp <= 0 or damage <= 0:
+		return false
+	hp = maxi(0, hp - damage)
+	flash = 0.12
+	clock = 0.0 if hp == 0 else clock
+	return true
 func _physics_process(dt: float) -> void:
 	if not is_instance_valid(combat_fx):
 		combat_fx = get_tree().get_first_node_in_group(&"aod_combat_fx")

@@ -42,7 +42,15 @@ func verify() -> void:
 	await record_for(33)
 	alise.touch_attack = true
 	await record_for(6)
+	await record_for(32)
+	alise.touch_crouch = true
+	await record_for(9)
+	alise.touch_attack = true
+	await record_for(6)
+	alise.touch_crouch = false
 	for expected_state in rig.COUNTS:
+		if str(expected_state).ends_with("_ataque") and expected_state != "crouch_attack":
+			continue # Simultaneous input is exercised in moving_attack_check.
 		if not seen.has(expected_state):
 			printerr("Did not reach ", expected_state)
 			failed = true

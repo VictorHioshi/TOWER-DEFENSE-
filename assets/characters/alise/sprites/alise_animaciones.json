@@ -75,6 +75,61 @@
         352,
         336
       ]
+    },
+    "crouch": {
+      "cuadros": 3,
+      "loop": true,
+      "tira": "alise_crouch_strip.png",
+      "celda": [
+        352,
+        336
+      ]
+    },
+    "crouch_attack": {
+      "cuadros": 3,
+      "loop": false,
+      "tira": "alise_crouch_attack_strip.png",
+      "celda": [
+        352,
+        336
+      ],
+      "fotograma_disparo": 0
+    },
+    "caminata_ataque": {
+      "cuadros": 8,
+      "celda": [
+        352,
+        336
+      ],
+      "loop": true,
+      "tira": "alise_caminata_ataque_strip.png"
+    },
+    "carrera_ataque": {
+      "cuadros": 12,
+      "celda": [
+        352,
+        336
+      ],
+      "loop": true,
+      "tira": "alise_carrera_ataque_strip.png"
+    },
+    "salto_ataque": {
+      "cuadros": 6,
+      "celda": [
+        352,
+        336
+      ],
+      "loop": false,
+      "tira": "alise_salto_ataque_strip.png"
+    },
+    "doble_salto_ataque": {
+      "cuadros": 6,
+      "celda": [
+        352,
+        336
+      ],
+      "loop": false,
+      "tira": "alise_doble_salto_ataque_strip.png"
     }
   },
   "fogonazo": "alise_fogonazo.png"

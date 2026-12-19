@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=13 format=3]
 [ext_resource type="Script" path="res://alise_motor.gd" id="1"]
 [ext_resource type="Script" path="res://rig.gd" id="2"]
 [ext_resource type="Script" path="res://touch_hud.gd" id="3"]
@@ -6,6 +6,9 @@
 [ext_resource type="Texture2D" path="res://assets/drearia/noche.svg" id="5_sky"]
 [ext_resource type="Texture2D" path="res://assets/drearia/arcos.svg" id="6_arch"]
 [ext_resource type="Texture2D" path="res://assets/drearia/mamposteria.svg" id="7_floor"]
+[ext_resource type="Script" path="res://crimson_skills.gd" id="8_crimson"]
+[ext_resource type="Script" path="res://crimson_art.gd" id="9_crimson_art"]
+[ext_resource type="Script" path="res://crimson_skills_hud.gd" id="10_crimson_hud"]
 [sub_resource type="CapsuleShape2D" id="Capsule"]
 radius = 22.0
 height = 100.0
@@ -46,6 +49,8 @@ script = ExtResource("1")
 shape = SubResource("Capsule")
 [node name="Rig" type="Node2D" parent="Alise"]
 script = ExtResource("2")
+[node name="CrimsonSkills" type="Node2D" parent="Alise"]
+script = ExtResource("8_crimson")
 [node name="Camera2D" type="Camera2D" parent="Alise"]
 position = Vector2(0, -80)
 zoom = Vector2(1.45, 1.45)
@@ -55,6 +60,12 @@ position_smoothing_enabled = true
 position = Vector2(900,610)
 script = ExtResource("4")
 
+[node name="CrimsonArt" type="Node2D" parent="."]
+script = ExtResource("9_crimson_art")
+
 [node name="HUD" type="CanvasLayer" parent="."]
 [node name="Touch" type="Node2D" parent="HUD"]
 script = ExtResource("3")
+
+[node name="CrimsonHUD" type="Node2D" parent="HUD"]
+script = ExtResource("10_crimson_hud")
