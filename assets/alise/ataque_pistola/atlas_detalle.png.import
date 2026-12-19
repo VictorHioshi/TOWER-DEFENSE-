@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dqwl0xcplqob8"
-path="res://.godot/imported/atlas_media.png-d072d40beb1dc335407ea46ccea868ac.ctex"
+uid="uid://dbf32v2kxktg2"
+path="res://.godot/imported/atlas_detalle.png-855e3fa6670dadc31b5de34a60c5e0ef.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/alise/ataque_pistola/atlas_media.png"
-dest_files=["res://.godot/imported/atlas_media.png-d072d40beb1dc335407ea46ccea868ac.ctex"]
+source_file="res://assets/alise/ataque_pistola/atlas_detalle.png"
+dest_files=["res://.godot/imported/atlas_detalle.png-855e3fa6670dadc31b5de34a60c5e0ef.ctex"]
 
 [params]
 

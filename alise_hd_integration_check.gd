@@ -37,12 +37,14 @@ func run() -> void:
 		var sample = v.frames.get_frame_texture(ids[i], 0)
 		check(sample.atlas.get_image().has_mipmaps(), "no imported mipmaps for %s" % ids[i])
 	check(not v.frames.get_animation_loop(&"muerte") and not v.frames.get_animation_loop(&"habilidades_poses"), "one-shot resources must not loop")
+	for clip in [&"correr", &"ataque_pistola", &"ataque_pistola_b"]:
+		check(v._source_density(clip).y >= 1.49, "key clip ships higher-density source: %s" % clip)
 	check(v.pose == v.Pose.IDLE and v.body.visible and not p.get_node("Rig").visible, "placeholder idle and one rendered body")
-	check(is_equal_approx(v.body.offset.y, -159.5) and v.body.position.y == 50.0, "fixed centered feet")
+	check(is_equal_approx(v.body.offset.y, -v.frames.get_frame_texture(v.body.animation, v.body.frame).get_height() * 0.5) and v.body.position.y == 50.0, "fixed centered feet")
 
 	p.touch_axis = 1.0
 	await ticks(10)
-	check(v.pose == v.Pose.RUN and is_equal_approx(v.body.scale.x, 0.35*1.35), "run retarget scale")
+	check(v.pose == v.Pose.RUN and is_equal_approx(v.body.scale.y * v._source_density(&"correr").y, v.alise_screen_scale*1.35), "run retarget scale")
 	p.touch_jump = true
 	await ticks(57, v)
 	for state in [v.Pose.RISE, v.Pose.APEX, v.Pose.FALL, v.Pose.LAND]:

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b4no8herqrqua"
-path="res://.godot/imported/atlas_media.png-d55ddf9e539fdbe87e27aa4813798028.ctex"
+uid="uid://b5m7w3jtk3s08"
+path="res://.godot/imported/atlas_detalle.png-6497f08536010df1cc0da990a9fec577.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/alise/correr/atlas_media.png"
-dest_files=["res://.godot/imported/atlas_media.png-d55ddf9e539fdbe87e27aa4813798028.ctex"]
+source_file="res://assets/alise/correr/atlas_detalle.png"
+dest_files=["res://.godot/imported/atlas_detalle.png-6497f08536010df1cc0da990a9fec577.ctex"]
 
 [params]
 

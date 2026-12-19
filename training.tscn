@@ -65,6 +65,7 @@ volume_db = -7.0
 
 [node name="HDVisual" type="Node2D" parent="Alise"]
 script = ExtResource("15_hd_visual")
+alise_screen_scale = 0.395
 [node name="Body" type="AnimatedSprite2D" parent="Alise/HDVisual"]
 visible = false
 [node name="Muzzle" type="Marker2D" parent="Alise/HDVisual"]

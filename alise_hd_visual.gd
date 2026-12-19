@@ -15,6 +15,8 @@ const SKILLS := {
 }
 const DEFAULT_MUZZLE := Vector2(40.0, -25.0)
 const FOOT := Vector2(0.0, 50.0)
+const MEDIA_SIZE := {&"correr": Vector2(192,236), &"ataque_pistola": Vector2(298,319), &"ataque_pistola_b": Vector2(337,339)}
+const BASE_SHADOW_POS := Vector2(0.0, 610.0)
 const RUN_PLANT_X := [157.0, 66.0, 78.0, 42.0, 152.0, 66.0, 68.0, 41.0]
 const ATTACKS := [&"ataque_pistola", &"ataque_pistola_b"]
 
@@ -46,6 +48,7 @@ var prev_air_jump := true
 var initialized := false
 var death_sprite: AnimatedSprite2D
 var death_age := INF
+var contact_shadow: Sprite2D
 
 func _ready() -> void:
 	if not ResourceLoader.exists(FRAMES_PATH):
@@ -71,6 +74,23 @@ func _install_world_presenters() -> void:
 	if ResourceLoader.exists(motion_path):
 		motion_fx = load(motion_path).new()
 		motor.get_parent().add_child(motion_fx)
+	contact_shadow = Sprite2D.new()
+	contact_shadow.name = "AliseContactShadow"
+	contact_shadow.z_index = -1
+	contact_shadow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	var fade := Gradient.new()
+	fade.offsets = PackedFloat32Array([0.0, 0.26, 0.68, 1.0])
+	fade.colors = PackedColorArray([Color(0.048,0.032,0.081,0.76), Color(0.048,0.032,0.081,0.58), Color(0.048,0.032,0.081,0.25), Color(0.048,0.032,0.081,0.0)])
+	var texture := GradientTexture2D.new()
+	texture.width = 64
+	texture.height = 64
+	texture.gradient = fade
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	contact_shadow.texture = texture
+	motor.get_parent().add_child(contact_shadow)
+	contact_shadow.position = Vector2(motor.global_position.x, BASE_SHADOW_POS.y)
 	death_sprite = body.duplicate() as AnimatedSprite2D
 	death_sprite.visible = false
 	death_sprite.animation = &"muerte"
@@ -78,6 +98,8 @@ func _install_world_presenters() -> void:
 	motor.get_parent().add_child(death_sprite)
 
 func _exit_tree() -> void:
+	if is_instance_valid(contact_shadow):
+		contact_shadow.queue_free()
 	if is_instance_valid(motion_fx):
 		motion_fx.queue_free()
 	if is_instance_valid(death_sprite):
@@ -92,7 +114,12 @@ func has_hd_body() -> bool:
 	return frames != null and body.visible
 
 func _clip_scale(clip: StringName) -> float:
-	return alise_screen_scale * (1.35 if clip == &"correr" else 1.0)
+	return alise_screen_scale * (1.35 if clip == &"correr" else 1.0) / _source_density(clip).y
+
+func _source_density(clip: StringName) -> Vector2:
+	if not MEDIA_SIZE.has(clip):
+		return Vector2.ONE
+	return frames.get_frame_texture(clip, 0).get_size() / MEDIA_SIZE[clip]
 
 func _play_frame(clip: StringName, cell: int, left: bool) -> void:
 	if body.animation != clip:
@@ -101,7 +128,7 @@ func _play_frame(clip: StringName, cell: int, left: bool) -> void:
 	body.flip_h = left
 	var tex := frames.get_frame_texture(clip, body.frame)
 	body.offset = Vector2(0.0, -tex.get_height() * 0.5)
-	body.scale = Vector2.ONE * _clip_scale(clip)
+	body.scale = Vector2(_source_density(clip).y / _source_density(clip).x, 1.0) * _clip_scale(clip)
 	body.position = FOOT
 	body.skew = 0.0
 	body.rotation = 0.0
@@ -133,7 +160,7 @@ func begin_shot(combo: int, kind: int, duration: float, direction: float, fallba
 func _update_muzzle() -> void:
 	var coord := _muzzle_pixel(shot_clip, body.frame)
 	var size := frames.get_frame_texture(shot_clip, body.frame).get_size()
-	var local := coord - Vector2(size.x * 0.5, size.y)
+	var local := coord * _source_density(shot_clip) - Vector2(size.x * 0.5, size.y)
 	muzzle.position = body.transform * Vector2(local.x * shooting_dir, local.y)
 
 func _muzzle_pixel(clip: StringName, cell: int) -> Vector2:
@@ -211,6 +238,14 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 	if not new_shot:
 		shot_age += dt
 	var feet := to_global(FOOT)
+	if is_instance_valid(contact_shadow):
+		# Cosmetic only: stick to existing cathedral floor, not the airborne
+		# character. Shrink and fade as she rises.
+		var height := clampf((BASE_SHADOW_POS.y - feet.y) / 230.0, 0.0, 1.0)
+		contact_shadow.visible = feet.x >= -540.0 and feet.x <= 1820.0 and feet.y <= 628.0
+		contact_shadow.global_position = Vector2(feet.x, BASE_SHADOW_POS.y + 1.0)
+		contact_shadow.scale = Vector2(lerpf(1.22, 0.63, height), lerpf(0.23, 0.12, height))
+		contact_shadow.modulate.a = lerpf(0.90, 0.13, height)
 	if initialized:
 		if grounded and not prev_grounded:
 			land_left = 0.09
@@ -250,7 +285,7 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 			# Small stance-only correction; cap it so frame changes cannot move the whole character.
 			var support: float = RUN_PLANT_X[body.frame]
 			var target_x := 26.0 - fposmod(stride, 4.0)*12.0
-			var shift := clampf(target_x - (support - 96.0)*body.scale.x, -8.0, 8.0)
+			var shift := clampf(target_x - (support - 96.0)*body.scale.x*_source_density(&"correr").x, -8.0, 8.0)
 			body.position.x = -shift if left else shift
 		Pose.RISE:
 			_play_frame(&"salto", 0 if vy < -410.0 else 1, left)
