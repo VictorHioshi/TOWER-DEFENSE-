@@ -18,16 +18,25 @@
       "tira": "alise_caminata_strip.png"
     },
     "carrera": {
-      "cuadros": 8,
+      "cuadros": 12,
       "fps": 14,
       "loop": true,
-      "tira": "alise_carrera_strip.png"
+      "tira": "alise_carrera_strip.png",
+      "celda": [
+        352,
+        336
+      ]
     },
     "ataque": {
-      "cuadros": 10,
+      "cuadros": 12,
       "fps": 14,
       "loop": false,
-      "tira": "alise_ataque_strip.png"
+      "tira": "alise_ataque_strip.png",
+      "celda": [
+        352,
+        336
+      ],
+      "fotograma_disparo": 4
     },
     "salto": {
       "cuadros": 6,

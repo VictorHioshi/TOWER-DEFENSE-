@@ -19,12 +19,14 @@ const ANIME = {
 	"doble_salto": preload("res://assets/characters/alise/sprites/alise_doble_salto_strip.png"),
 	"dash": preload("res://assets/characters/alise/sprites/alise_dash_strip.png")
 }
-const COUNTS = {"idle": 8, "caminata": 8, "carrera": 8, "ataque": 10, "salto": 6, "doble_salto": 6, "dash": 6}
+const COUNTS = {"idle": 8, "caminata": 8, "carrera": 12, "ataque": 12, "salto": 6, "doble_salto": 6, "dash": 6}
 # Foot contacts measured from the run atlas, in source pixels.
-const RUN_CONTACT_X := [122.0, 92.0, 43.0, 0.0, 126.0, 87.0, 38.5, 0.0]
+const RUN_CONTACT_X := [126.5, 99.0, 71.0, 47.0, 0.0, 0.0, 126.5, 103.25, 75.0, 49.0, 0.0, 0.0]
 const RUN_ART_SCALE := 0.78
 const RUN_STEP_REACH := 28.0
-const RUN_STANCE_PHASE := 0.375
+const RUN_STANCE_PHASE := 1.0 / 3.0
+const RUN_HALF_CELS := 6
+const RUN_SUPPORT_CELS := 4
 var sprite_state := "idle"
 var sprite_clock := 0.0
 var sprite_frame := 0
@@ -49,10 +51,13 @@ var was_dashing := false
 var walk_active := false
 var run_pitch := 0.0
 var run_bob := 0.0
+@export var show_motion_debug := false
 var debug_label: Label
 func _ready() -> void:
 	base_transform = transform
 	gait.stride_px = maxf(stride_px, 1.0)
+	if not show_motion_debug:
+		return
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	debug_label = Label.new()
@@ -135,7 +140,8 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 	run_bob = lerpf(run_bob, (0.5 + 0.5 * cos(phase * 2.0)) * 2.0 * blend if grounded else 0.0, 1.0 - exp(-dt * 30.0))
 	torso_lean = lerpf(torso_lean,dash_lean,1.0-exp(-dt*28.0))
 	crouch = lerpf(crouch,10.0*dash_blend,1.0-exp(-dt*24.0))
-	debug_label.text = "vx %.1f | real_vx %.1f | speed_scale %.2f | phase %.3f | frame %d/8 | %s | %s" % [motor.velocity.x, real_vx, anim_speed_scale if grounded else 0.0, gait.phase, int(gait.phase * 8.0), motor.state, motor.WEAPON_NAMES[motor.weapon]]
+	if debug_label:
+		debug_label.text = "vx %.1f | real_vx %.1f | speed_scale %.2f | phase %.3f | frame %d/8 | %s | %s" % [motor.velocity.x, real_vx, anim_speed_scale if grounded else 0.0, gait.phase, int(gait.phase * 8.0), motor.state, motor.WEAPON_NAMES[motor.weapon]]
 	var next := "idle"
 	if dashing:
 		next = "dash"
@@ -157,7 +163,9 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 		"dash":
 			sprite_frame = clampi(int((1.0-motor.dash_left/motor.DASH_TIME)*count),0,count-1)
 		"ataque":
-			sprite_frame = clampi(int((1.0-motor.attack_left/motor.attack_duration)*count),0,count-1)
+			# Bullet timing remains authoritative; start on the firing cel, then recoil.
+			var shot_phase: float = clampf(1.0 - motor.attack_left / motor.attack_duration, 0.0, 0.9999)
+			sprite_frame = (4 + int(shot_phase * count)) % count
 		"idle":
 			sprite_frame = int(sprite_clock*10.0)%count
 		_:
@@ -170,19 +178,22 @@ func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: floa
 	part(ART_FOREARM,joint,tip,10.0)
 func run_foot_offset() -> float:
 	var half_cycle := fposmod(gait.phase, 0.5)
-	if sprite_frame % 4 != 3:
+	var half_cel := sprite_frame % RUN_HALF_CELS
+	if half_cel < RUN_SUPPORT_CELS:
 		# Track distance rather than time. The planted toe/heel stays put
 		# between cel changes while the body advances.
 		return RUN_STEP_REACH - gait.stride_px * half_cycle - (RUN_CONTACT_X[sprite_frame] - 88.0) * RUN_ART_SCALE
-	var previous: int = sprite_frame - 1
-	var next: int = (sprite_frame + 1) % 8
+	var previous: int = sprite_frame - half_cel + RUN_SUPPORT_CELS - 1
+	var next: int = (sprite_frame - half_cel + RUN_HALF_CELS) % COUNTS.carrera
 	var release: float = RUN_STEP_REACH - gait.stride_px * RUN_STANCE_PHASE - (RUN_CONTACT_X[previous] - 88.0) * RUN_ART_SCALE
 	var land: float = RUN_STEP_REACH - (RUN_CONTACT_X[next] - 88.0) * RUN_ART_SCALE
 	return lerpf(release, land, smoothstep(RUN_STANCE_PHASE, 0.5, half_cycle))
 
 func _draw() -> void:
 	var tex: Texture2D = ANIME[sprite_state]
-	var source := Rect2(sprite_frame*176,0,176,168)
+	var cell_w := float(tex.get_width()) / float(COUNTS[sprite_state])
+	var cell_h := float(tex.get_height())
+	var source := Rect2(sprite_frame * cell_w, 0, cell_w, cell_h)
 	# Shared cell origin: center of legs, eight source pixels below feet.
 	var art_scale := RUN_ART_SCALE
 	var shift_x := run_foot_offset() if sprite_state == "carrera" else 0.0

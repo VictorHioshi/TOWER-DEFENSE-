@@ -13,11 +13,18 @@ var attack_duration := 0.32
 var shot_count := 0
 var health := 100
 var hurt_left := 0.0
+var combat_fx: Node2D
+func _ready() -> void:
+	combat_fx = preload("res://combat_fx.gd").new()
+	combat_fx.set_camera(get_node_or_null("Camera2D") as Camera2D)
+	get_parent().add_child.call_deferred(combat_fx)
 func receive_hit(amount: int) -> void:
 	if hurt_left > 0.0 or dash_left > 0.0:
 		return
 	health = maxi(0, health - amount)
 	hurt_left = 0.8
+	if is_instance_valid(combat_fx) and combat_fx.is_inside_tree():
+		combat_fx.impact(global_position + Vector2(0,-26), -facing, 2, true)
 	if health == 0:
 		health = 100
 		position = Vector2(400,500)
@@ -55,6 +62,10 @@ var jump_buffer := 0.0
 var state: StringName = &"idle"
 
 func _physics_process(delta: float) -> void:
+	if is_instance_valid(combat_fx) and combat_fx.is_hitstopped():
+		touch_jump = touch_jump or Input.is_action_just_pressed("ui_accept")
+		touch_dash = touch_dash or Input.is_action_just_pressed("dash_pc")
+		return
 	hurt_left = maxf(0.0, hurt_left - delta)
 	var axis := Input.get_axis("ui_left", "ui_right")
 	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_D):
@@ -121,6 +132,8 @@ func _physics_process(delta: float) -> void:
 				jump_buffer = 0.0
 		_set_motion(&"run" if is_on_floor() and absf(velocity.x) > 20.0 else (&"idle" if is_on_floor() else (&"rise" if velocity.y < 0.0 else &"fall")))
 	move_and_slide()
+	if is_instance_valid(combat_fx) and combat_fx.is_inside_tree():
+		combat_fx.dash_sample(global_position, facing, state == &"dash")
 	$Rig.update_motion(delta, get_real_velocity().x, state == &"dash")
 
 func _set_motion(next: StringName) -> void:

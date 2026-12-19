@@ -1,0 +1,121 @@
+extends Node2D
+## The fight gets a short local freeze. Camera, input, HUD and FX keep updating.
+const FX_GROUP := &"aod_combat_fx"
+const TRAIL_LIFE := 0.14
+const TRAIL_SAMPLE_DISTANCE := 10.0
+const MAX_TRAIL := 12
+const MAX_IMPACTS := 5
+const SPARK_COUNT := 10
+const SHAKE_TIME := 0.19
+
+var hitstop_left := 0.0
+var confirmed_hits := 0
+var shake_left := 0.0
+var shake_strength := 0.0
+var shake_direction := 1.0
+var shake_amount := 1.0
+var camera: Camera2D
+var home_offset := Vector2.ZERO
+var trail: Array[Dictionary] = []
+var impacts: Array[Dictionary] = []
+var rng := RandomNumberGenerator.new()
+var previous_dash_at := Vector2.INF
+
+func _ready() -> void:
+	add_to_group(FX_GROUP)
+	process_physics_priority = -25
+	z_index = 3
+	rng.randomize()
+
+func set_camera(value: Camera2D) -> void:
+	camera = value
+	if is_instance_valid(camera):
+		home_offset = camera.offset
+
+func is_hitstopped() -> bool:
+	return hitstop_left > 0.0
+
+func impact(world_at: Vector2, direction: float, kind: int, damage_to_player: bool = false) -> void:
+	confirmed_hits += 1
+	var heavy := kind == 2
+	hitstop_left = maxf(hitstop_left, 0.059 if heavy else (0.038 if kind == 0 else 0.025))
+	shake_left = SHAKE_TIME if heavy else 0.13
+	shake_strength = maxf(shake_strength, 7.0 if heavy else (3.4 if kind == 0 else 2.2))
+	shake_direction = direction
+	var color := Color("#ffa6ab") if damage_to_player else (Color("#ffb561") if heavy else Color("#e8c2ff"))
+	var velocities := PackedVector2Array()
+	for i in SPARK_COUNT:
+		var angle := -PI + TAU * float(i) / float(SPARK_COUNT) + rng.randf_range(-0.23, 0.23)
+		var velocity := Vector2.from_angle(angle) * rng.randf_range(75.0, 215.0)
+		velocities.append(velocity + Vector2(direction * 95.0, -30.0))
+	if impacts.size() >= MAX_IMPACTS:
+		impacts.pop_front()
+	impacts.append({"at": to_local(world_at), "life": 0.27, "color": color, "rays": velocities, "radius": 42.0 if heavy else 30.0})
+	queue_redraw()
+
+func dash_sample(world_at: Vector2, direction: float, dashing: bool) -> void:
+	if not dashing:
+		previous_dash_at = Vector2.INF
+		return
+	if previous_dash_at != Vector2.INF and previous_dash_at.distance_to(world_at) < TRAIL_SAMPLE_DISTANCE:
+		return
+	previous_dash_at = world_at
+	if trail.size() >= MAX_TRAIL:
+		trail.pop_front()
+	trail.append({"at": to_local(world_at), "direction": direction, "life": TRAIL_LIFE})
+	queue_redraw()
+
+func _physics_process(delta: float) -> void:
+	hitstop_left = maxf(0.0, hitstop_left - delta)
+	if impacts.is_empty() and trail.is_empty():
+		return
+	for i in range(impacts.size() - 1, -1, -1):
+		impacts[i].life -= delta
+		if impacts[i].life <= 0.0:
+			impacts.remove_at(i)
+	for i in range(trail.size() - 1, -1, -1):
+		trail[i].life -= delta
+		if trail[i].life <= 0.0:
+			trail.remove_at(i)
+	queue_redraw()
+
+func _process(delta: float) -> void:
+	if shake_left <= 0.0:
+		return
+	shake_left = maxf(0.0, shake_left - delta)
+	if not is_instance_valid(camera):
+		if shake_left <= 0.0:
+			shake_strength = 0.0
+		return
+	if shake_left <= 0.0:
+		camera.offset = home_offset
+		shake_strength = 0.0
+		return
+	var amplitude := shake_strength * pow(shake_left / SHAKE_TIME, 1.3) * shake_amount
+	var elapsed := SHAKE_TIME - shake_left
+	camera.offset = home_offset + Vector2(cos(elapsed * 115.0) * shake_direction, sin(elapsed * 173.0) * 0.55) * amplitude
+
+func _draw() -> void:
+	for mark in trail:
+		var t: float = mark.life / TRAIL_LIFE
+		var at: Vector2 = mark.at + Vector2(0, -10)
+		var direction: float = mark.direction
+		draw_line(at, at + Vector2(-80.0 * direction, 7.0), Color(0.52, 0.12, 0.44, t * 0.27), 6.5 * t, true)
+		draw_line(at + Vector2(0,-5), at + Vector2(-60.0 * direction, -2), Color(0.96, 0.42, 0.69, t * 0.52), 2.5 * t, true)
+		draw_line(at + Vector2(0,12), at + Vector2(-44.0 * direction, 14), Color(0.65, 0.53, 1.0, t * 0.33), 2.0 * t, true)
+	for spark in impacts:
+		var elapsed: float = 0.27 - spark.life
+		var t: float = 1.0 - elapsed / 0.27
+		var at: Vector2 = spark.at
+		var tint: Color = spark.color
+		if elapsed < 0.075:
+			var core_alpha := (1.0 - elapsed / 0.075) * 0.88
+			draw_circle(at, spark.radius * 0.34 * t, Color(tint, core_alpha * 0.38), true, -1.0, true)
+			draw_circle(at, spark.radius * 0.15 * t, Color(1,1,0.94,core_alpha), true, -1.0, true)
+		draw_arc(at, lerpf(8.0, spark.radius, 1.0 - t), 0, TAU, 18, Color(tint, t * t * 0.72), 1.6, true)
+		for velocity: Vector2 in spark.rays:
+			var tip := at + velocity * elapsed + Vector2(0, 265.0 * elapsed * elapsed)
+			var tail := tip - velocity.normalized() * (4.0 + 15.0 * t)
+			draw_line(tail, tip, Color(tint, t * t), lerpf(1.0, 2.7, t), true)
+			if t > 0.67:
+				draw_circle(tip, 1.5, Color(1,1,0.91,t), true, -1.0, true)

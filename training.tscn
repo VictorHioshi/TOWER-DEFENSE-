@@ -1,21 +1,44 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=10 format=3]
 [ext_resource type="Script" path="res://alise_motor.gd" id="1"]
 [ext_resource type="Script" path="res://rig.gd" id="2"]
 [ext_resource type="Script" path="res://touch_hud.gd" id="3"]
 [ext_resource type="Script" path="res://training_boss.gd" id="4"]
+[ext_resource type="Texture2D" path="res://assets/drearia/noche.svg" id="5_sky"]
+[ext_resource type="Texture2D" path="res://assets/drearia/arcos.svg" id="6_arch"]
+[ext_resource type="Texture2D" path="res://assets/drearia/mamposteria.svg" id="7_floor"]
 [sub_resource type="CapsuleShape2D" id="Capsule"]
 radius = 22.0
 height = 100.0
 [sub_resource type="RectangleShape2D" id="Floor"]
 size = Vector2(2400, 80)
 [node name="Training" type="Node2D"]
+[node name="DreariaSky" type="Parallax2D" parent="."]
+z_index = -12
+scroll_scale = Vector2(0.23, 0.30)
+
+[node name="Sky" type="Sprite2D" parent="DreariaSky"]
+position = Vector2(-950, -240)
+texture = ExtResource("5_sky")
+centered = false
+
+[node name="Cathedral" type="Parallax2D" parent="."]
+z_index = -9
+scroll_scale = Vector2(0.68, 0.86)
+
+[node name="Arches" type="Sprite2D" parent="Cathedral"]
+position = Vector2(-710, -55)
+texture = ExtResource("6_arch")
+centered = false
+
 [node name="Floor" type="StaticBody2D" parent="."]
 position = Vector2(640, 650)
 [node name="Collision" type="CollisionShape2D" parent="Floor"]
 shape = SubResource("Floor")
-[node name="Ground" type="Polygon2D" parent="Floor"]
-polygon = PackedVector2Array(-1200,-40,1200,-40,1200,40,-1200,40)
-color = Color(0.25,0.28,0.38,1)
+[node name="Ground" type="Sprite2D" parent="Floor"]
+z_index = -4
+position = Vector2(-1200, -40)
+texture = ExtResource("7_floor")
+centered = false
 [node name="Alise" type="CharacterBody2D" parent="."]
 position = Vector2(400, 500)
 script = ExtResource("1")
