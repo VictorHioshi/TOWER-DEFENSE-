@@ -40,9 +40,9 @@ const DETAILS: Array[String] = [
 	"Recarga Infernal · Acelera los disparos y acorta la recarga de habilidades ofensivas.",
 	"Danza de Disparos 360° · Dispara a los enemigos que te rodean.",
 	"Ejecución de Ceniza · Golpe concentrado con una breve preparación.",
-	"Escudo de Fuego Áurico-Carmesí · Absorbe el siguiente golpe.",
+	"Escudo de Fuego Áurico-Carmesí · Absorbe un golpe y se quiebra por ese lado.",
 	"Encarnación Carmesí · Llena la barra con golpes y activa Crimson Burst.",
-	"Ráfaga de Cañones · Dispara dos proyectiles cargados durante Crimson Burst.",
+	"Ráfaga de Cañones · Los dos cañones flotantes lanzan su propia llamarada.",
 	"Embestida Carmesí · Carga ofensiva durante Crimson Burst; requiere un dash disponible."
 ]
 const GOLD := Color("#e7ae78")

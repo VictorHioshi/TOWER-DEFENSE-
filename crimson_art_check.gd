@@ -115,7 +115,9 @@ func verify() -> void:
 	expect(player.state == &"dash" and ink.skill_dash and ink.dash_wake.is_empty(),
 		"Embestida incorrectly used the ordinary Burst dash wake.")
 	expect(kit.try_cast(&"escudo"), "Shield did not open.")
-	expect(kit.absorb_hit(), "Shield did not absorb a hit.")
+	var shield_center: Vector2 = player.global_position
+	expect(kit.absorb_hit(shield_center+Vector2(-140,-12)), "Shield did not absorb a hit from the left.")
+	expect(not kit.absorb_hit(shield_center+Vector2(140,-12)), "The same shield absorbed twice.")
 	await ticks(3)
 	var breaks := 0
 	var shattered_at: Vector2 = Vector2.INF
@@ -123,6 +125,8 @@ func verify() -> void:
 		if fx.id == &"escudo_impact":
 			breaks += 1
 			shattered_at = fx.to
+			expect(fx.dir == -1.0 and ink.to_global(shattered_at).x < shield_center.x-40.0,
+				"Shield shatter did not start at the struck side of the shell.")
 	expect(breaks == 1 and shattered_at.is_finite(), "Shield did not leave one world-anchored break motif.")
 	for fx in ink.motifs:
 		if fx.id == &"escudo_impact":
@@ -142,5 +146,17 @@ func verify() -> void:
 	expect(kit.shield_left > 0.0 and ink.previous_shield > 0.0, "The sustained shell ended early.")
 	await ticks(245)
 	expect(is_zero_approx(kit.shield_left) and ink.motifs.is_empty(), "Expiring the shield left lingering shell or break visuals.")
+	expect(kit.try_cast(&"recarga"), "Could not start the reload seal.")
+	var seal: Dictionary = ink.motifs.back()
+	expect(seal.id == &"recarga" and seal.time <= 0.001, "The reload seal did not start on cast.")
+	await ticks(12)
+	expect(kit.try_cast(&"ejecucion"), "Could not start Execution.")
+	var fracture: Dictionary = ink.motifs.back()
+	await ticks(8)
+	expect(fracture.id == &"ejecucion" and fracture.active_pulses == 0, "Execution showed impact during the warning.")
+	await ticks(24)
+	expect(fracture.active_pulses == 1, "Execution did not show its single impact after the warning.")
+	await ticks(70)
+	expect(ink.motifs.is_empty() and ink.particles.is_empty(), "Reload seal or Execution fracture did not clear.")
 	print("Crimson art: staggered impact beats, distinct charge/release, 3 reactive silhouettes, aligned left/right nozzles, recoil decay, bounded world-space Burst dash wake, distinct Embestida, sustained shield and anchored shatter, full cleanup.")
 	quit(1 if failed else 0)

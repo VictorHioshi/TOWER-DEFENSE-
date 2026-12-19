@@ -11,8 +11,10 @@ var cannon_start := Vector2.ZERO
 var cannon_lane_y := 0.0
 var cannon_travel := 0.0
 var _cannon_tangent := Vector2.RIGHT
+var _follows_nozzle := false
 
 func configure_cannon_path(origin: Vector2, lane_y: float) -> void:
+	_follows_nozzle = true
 	cannon_start = origin
 	cannon_lane_y = lane_y
 	global_position = origin
@@ -24,8 +26,8 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(fx) and fx.is_hitstopped():
 		return
 	var previous := global_position
-	if phantom_cannon:
-		cannon_travel += 1330.0 * delta
+	if _follows_nozzle:
+		cannon_travel += (1330.0 if phantom_cannon else 1150.0) * delta
 		var bend := smoothstep(0.0, cannon_converge_distance, cannon_travel)
 		global_position = Vector2(cannon_start.x + direction * cannon_travel, lerpf(cannon_start.y, cannon_lane_y, bend))
 		_cannon_tangent = (global_position - previous).normalized()
@@ -62,9 +64,25 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, 2.3, Color("#fff6cd"), true, -1.0, true)
 		return
 	if crimson_enhanced:
-		draw_line(Vector2.ZERO, Vector2(-direction * 35.0, 0), Color("#ff699d"), 8.0, true)
-		draw_line(Vector2.ZERO, Vector2(-direction * 25.0, 0), Color("#ffe1d2"), 3.0, true)
-		draw_circle(Vector2.ZERO, 4.0, Color("#ffeff1"), true)
+		_draw_crimson_comet()
 		return
 	draw_line(Vector2.ZERO,Vector2(-direction*(28.0 if kind == 2 else 16.0),0),tint,5.0 if kind == 2 else 2.5,true)
 	draw_circle(Vector2.ZERO,3.0,tint)
+
+
+func _draw_crimson_comet() -> void:
+	# The head, tapered wake and filaments align with the projectile's swept curve.
+	var f := _cannon_tangent
+	var n := f.orthogonal()
+	var curl := sin(cannon_travel * 0.096)
+	draw_colored_polygon(PackedVector2Array([f*8.0, -f*10.0+n*9.0,
+		-f*30.0+n*(5.5+curl*2.2),-f*62.0,-f*28.0-n*(6.5-curl*2.0),-f*11.0-n*8.4]),
+		Color(0.96,0.13,0.19,0.63))
+	draw_colored_polygon(PackedVector2Array([f*5.0,-f*10.0+n*5.3,
+		-f*27.0+n*3.2,-f*44.0,-f*20.0-n*5.1,-f*7.0-n*5.7]),Color("#ff893c"))
+	draw_line(-f*28.0, f*5.0, Color("#fff0c5"), 2.4, true)
+	for face in [-1.0,1.0]:
+		var edge: float = face*(7.1+curl*2.2)
+		draw_polyline(PackedVector2Array([f*4.0+n*edge*0.35, -f*11.0+n*edge,
+			-f*40.0+n*edge*0.67]), Color(1.0,0.64,0.29,0.78), 1.55, true)
+	draw_circle(f*1.8, 3.7, Color("#fff6dc"), true, -1.0, true)

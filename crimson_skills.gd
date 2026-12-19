@@ -3,6 +3,7 @@ extends Node2D
 signal ability_fx(id: StringName, origin: Vector2, target: Vector2, direction: float)
 signal cannon_volley(a: Vector2, b: Vector2, direction: float)
 signal cannon_hit(at: Vector2, direction: float)
+signal shield_guarded(at: Vector2, direction: float)
 
 const BURST_DURATION := 9.0
 const SHIELD_DURATION := 4.1
@@ -23,6 +24,7 @@ var shield_left := 0.0
 var reload_left := 0.0
 var _base_fire_lock := 0.0
 var _cannon_clock := 0.0
+var rafaga_nozzles := PackedVector2Array()
 var _cooldowns: Dictionary = {}
 var _pending: Array[Dictionary] = []
 var _dash_left := 0.0
@@ -97,10 +99,17 @@ func normal_shot_fired(muzzle: Vector2, direction: float) -> void:
 func confirm_cannon_hit(at: Vector2, direction: float) -> void:
 	cannon_hit.emit(at, direction)
 
-func absorb_hit() -> bool:
+func absorb_hit(source: Vector2 = Vector2.INF) -> bool:
 	if shield_left <= 0.0:
 		return false
 	shield_left = 0.0
+	var rig := motor.get_node_or_null("Rig") as Node2D
+	var lift := float(rig.get("burst_hover_offset")) if rig != null else 0.0
+	var hub: Vector2 = motor.global_position + Vector2(0.0, -15.0 - lift)
+	var contact := (source - hub).normalized() if source.is_finite() else Vector2(motor.facing, -0.12).normalized()
+	if contact.is_zero_approx():
+		contact = Vector2(motor.facing, 0.0)
+	shield_guarded.emit(hub + contact * 62.0, signf(contact.x) if absf(contact.x) > 0.08 else motor.facing)
 	return true
 
 func try_cast(id: StringName) -> bool:
@@ -151,8 +160,9 @@ func try_cast(id: StringName) -> bool:
 			origin = muzzle
 			at = muzzle + Vector2(direction * 460.0, 0)
 			_base_fire_lock = maxf(_base_fire_lock, 0.19)
-			_spawn_charged_shot(muzzle - Vector2(0, 9), direction)
-			_spawn_charged_shot(muzzle + Vector2(0, 7), direction)
+			rafaga_nozzles = PackedVector2Array([cannon_nozzle(0, direction), cannon_nozzle(1, direction)])
+			_spawn_charged_shot(rafaga_nozzles[0], muzzle.y - 9.0, direction)
+			_spawn_charged_shot(rafaga_nozzles[1], muzzle.y + 7.0, direction)
 		&"embestida":
 			at = center + Vector2(direction * 205.0, 0)
 			_dash_at = center + Vector2(0, -22.0)
@@ -185,15 +195,16 @@ func _floor_y(fallback: float) -> float:
 		return boss.global_position.y
 	return fallback
 
-func _spawn_charged_shot(at: Vector2, direction: float) -> void:
+func _spawn_charged_shot(at: Vector2, lane_y: float, direction: float) -> void:
 	var shot := preload("res://training_shot.gd").new()
 	shot.kind = 2
 	shot.damage_override = 26
 	shot.crimson_enhanced = true
+	shot.cannon_converge_distance = 83.0
 	shot.direction = direction
 	shot.skill_source = self
 	motor.get_parent().add_child(shot)
-	shot.global_position = at
+	shot.configure_cannon_path(at, lane_y)
 
 func _hurt(boss: Node2D, damage: int, at: Vector2, direction: float, kind: int) -> void:
 	var before: int = boss.hp

@@ -15,12 +15,17 @@ const SKILL_POSES := {
 const SKILL_TIMING := {
 	&"reticula": Vector3(0.025,0.14,0.30), &"ascuas": Vector3(0.15,0.43,0.58),
 	&"recarga": Vector3(0.10,0.31,0.50), &"danza": Vector3(0.04,0.23,0.43),
-	&"ejecucion": Vector3(0.21,0.39,0.58), &"escudo": Vector3(0.04,0.23,0.42)
+	&"ejecucion": Vector3(0.25,0.42,0.62), &"escudo": Vector3(0.04,0.23,0.42)
 }
-const SKILL_GESTURES := {
-	&"reticula": Vector2(4.0,-0.7), &"ascuas": Vector2(-1.8,-4.8),
-	&"recarga": Vector2(-3.2,1.8), &"danza": Vector2(3.6,-2.7),
-	&"ejecucion": Vector2(5.2,2.8), &"escudo": Vector2(3.7,-1.1)
+# Per skill: load pose, release, and recoil/settle (torso X, Y,
+# and an additional lead-arm stretch). Units are in authored cel pixels.
+const CAST_KEYS := {
+	&"reticula": [Vector3(-6,3,-3), Vector3(13,-2,9), Vector3(-4,1,-2)],
+	&"ascuas": [Vector3(-9,2,-2), Vector3(2,-16,8), Vector3(4,-4,3)],
+	&"recarga": [Vector3(1,7,-11), Vector3(-8,-7,8), Vector3(5,2,1)],
+	&"danza": [Vector3(-11,2,-7), Vector3(13,-4,14), Vector3(-7,-1,-5)],
+	&"ejecucion": [Vector3(-9,-11,-4), Vector3(12,8,12), Vector3(3,3,4)],
+	&"escudo": [Vector3(-7,4,-9), Vector3(3,-5,16), Vector3(-2,1,5)]
 }
 var burst_hover_offset: float = 0.0
 var hover_clock := 0.0
@@ -365,6 +370,22 @@ func recoil_strength() -> float:
 		return lerpf(0.62, 1.0, recovery / 0.14)
 	return pow(1.0 - smoothstep(0.14, 0.95, recovery), 1.12)
 
+func cast_motion() -> Vector3:
+	if not has_cast():
+		return Vector3.ZERO
+	var timing: Vector3 = SKILL_TIMING[cast_clip]
+	var keys: Array = CAST_KEYS[cast_clip]
+	var windup: Vector3 = keys[0]
+	var release: Vector3 = keys[1]
+	var settle: Vector3 = keys[2]
+	if cast_age < timing.x:
+		return windup * smoothstep(0.0, timing.x * 0.82, cast_age)
+	if cast_age < timing.y:
+		var snap := smoothstep(timing.x, timing.x + 0.025, cast_age)
+		var return_fraction := smoothstep(timing.x + 0.040, timing.y, cast_age)
+		return windup.lerp(release, snap).lerp(settle, return_fraction)
+	return settle * (1.0 - smoothstep(timing.y, timing.z, cast_age))
+
 func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2:
 	var above_hip := clampf((pelvis_y - local.y) / 35.0, 0.0, 1.0)
 	# Keep boots and hips in their original place, move mainly the shoulder and
@@ -375,15 +396,15 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 		RECOIL_BACK[shot_visual_weapon] * kick * shoulder,
 		RECOIL_LIFT[shot_visual_weapon] * kick * shoulder * lever
 	)
-	if has_cast() and not uses_cast_sprite():
-		var t: Vector3 = SKILL_TIMING[cast_clip]
-		var curve := smoothstep(0.0, maxf(t.x, 0.04),cast_age) * (1.0-smoothstep(t.y,t.z,cast_age))
-		var change: Vector2 = SKILL_GESTURES[cast_clip]
-		result += change * curve * shoulder
+	if has_cast():
+		var action := cast_motion()
+		var arm := smoothstep(88.0, 151.0, local.x)
+		# The texture below the pelvis is unchanged, including planted feet.
+		result += Vector2(action.x + action.z * arm, action.y * (0.82 + 0.18 * arm)) * shoulder
 	return result
 
-func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vector2, pelvis_y: float = 94.0) -> void:
-	var kick := recoil_strength()
+func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vector2, pelvis_y: float = 94.0, use_shot: bool = true) -> void:
+	var kick := recoil_strength() if use_shot else 0.0
 	var logical_size := Vector2(176, 168)
 	if kick <= 0.0001 and not has_cast():
 		draw_texture_rect_region(tex, dest, source)
@@ -429,7 +450,7 @@ func _draw() -> void:
 	var dest := Rect2(-88.0*art_scale + shift_x,50.0-160.0*art_scale-hover_y,176.0*art_scale,168.0*art_scale)
 	if uses_cast_sprite():
 		var pose_atlas: Texture2D = SKILL_POSES[cast_clip]
-		draw_texture_rect_region(pose_atlas, dest, atlas_cel_rect(pose_atlas, cast_pose_frame()))
+		_draw_recoil_pose(pose_atlas, dest, atlas_cel_rect(pose_atlas, cast_pose_frame()), Vector2.ZERO, 94.0, false)
 		return
 	var tex: Texture2D = body_atlas_for(sprite_state)
 	if hovered:

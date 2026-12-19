@@ -101,6 +101,13 @@ func verify() -> void:
 	expect(kit.try_cast(&"rafaga"), "Manual Ráfaga no longer works during Burst.")
 	var manual := projectiles().filter(func(s: Node): return s.crimson_enhanced)
 	expect(manual.size() == 2 and manual[0].damage_override == 26 and manual[1].damage_override == 26, "Ráfaga did not retain its original twin charge.")
+	if manual.size() == 2:
+		for i in range(2):
+			var at: Vector2 = kit.cannon_nozzle(i, player.facing)
+			expect(manual[i].cannon_start.is_equal_approx(at) and manual[i].global_position.is_equal_approx(at)
+				and not manual[i].phantom_cannon and is_equal_approx(manual[i].cannon_converge_distance, 83.0),
+				"Manual Ráfaga did not start at the mirrored floating muzzle.")
+		expect(not is_equal_approx(manual[0].cannon_lane_y, manual[1].cannon_lane_y), "Manual Ráfaga merged its two lanes.")
 	expect(volleys.size() == old_volleys and player.shot_count == old_count, "Ráfaga triggered a recursive passive or consumed a normal shot.")
 	await ticks(43)
 	expect(boss.hp == 514, "Manual Ráfaga damage changed.")

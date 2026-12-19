@@ -38,10 +38,10 @@ func _ready() -> void:
 	combat_fx = preload("res://combat_fx.gd").new()
 	combat_fx.set_camera(get_node_or_null("Camera2D") as Camera2D)
 	get_parent().add_child.call_deferred(combat_fx)
-func receive_hit(amount: int) -> void:
+func receive_hit(amount: int, source: Vector2 = Vector2.INF) -> void:
 	if hurt_left > 0.0 or dash_left > 0.0:
 		return
-	if amount > 0 and is_instance_valid(crimson_skills) and crimson_skills.absorb_hit():
+	if amount > 0 and is_instance_valid(crimson_skills) and crimson_skills.absorb_hit(source):
 		return
 	health = maxi(0, health - amount)
 	hurt_left = 0.8

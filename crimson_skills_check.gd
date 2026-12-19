@@ -5,6 +5,7 @@ var seen: Dictionary = {}
 var player
 var boss
 var kit
+var guard_events: Array[Dictionary] = []
 
 func _initialize() -> void:
 	verify.call_deferred()
@@ -34,6 +35,8 @@ func verify() -> void:
 		quit(1)
 		return
 	kit.ability_fx.connect(func(id: StringName, _origin: Vector2, _target: Vector2, _direction: float): seen[id] = seen.get(id, 0) + 1)
+	kit.shield_guarded.connect(func(at: Vector2, direction: float):
+		guard_events.append({"at": at, "dir": direction}))
 	boss.set_physics_process(false)
 	await ticks(38)
 	expect(is_equal_approx(kit.meter, 60.0), "Training meter must start at 60.")
@@ -77,10 +80,12 @@ func verify() -> void:
 
 	expect(kit.try_cast(&"escudo") and kit.shield_left > 4.0, "Shield did not arm.")
 	var health: int = player.health
-	player.receive_hit(20)
+	player.receive_hit(20, player.global_position + Vector2(90,-16))
 	expect(player.health == health and is_zero_approx(kit.shield_left), "Shield did not absorb and consume exactly one hit.")
-	player.receive_hit(20)
-	expect(player.health == health - 20, "Second hit was incorrectly absorbed.")
+	expect(guard_events.size() == 1 and guard_events[0].at.x > player.global_position.x + 58.0
+		and guard_events[0].dir > 0.0, "Boosted shell did not report its real right-side contact.")
+	player.receive_hit(20, player.global_position - Vector2(90,16))
+	expect(player.health == health - 20 and guard_events.size() == 1, "Second hit was incorrectly absorbed.")
 	await ticks(12)
 
 	expect(kit.try_cast(&"burst") and kit.burst_left > 8.9 and is_zero_approx(kit.meter), "Burst did not spend all charge.")

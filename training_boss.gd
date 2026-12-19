@@ -106,7 +106,7 @@ func _physics_process(dt: float) -> void:
 		mode = 2
 		clock = 0.0
 		if absf(dx)<155.0 and absf(player.global_position.y-global_position.y)<110.0:
-			player.receive_hit(20)
+			player.receive_hit(20, global_position + Vector2(0,-62.0))
 	elif mode == 2 and clock >= RECOVERY_SECONDS:
 		mode = 0
 		clock = 0.0
