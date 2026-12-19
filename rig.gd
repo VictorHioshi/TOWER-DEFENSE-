@@ -119,8 +119,8 @@ const RUN_HALF_CELS := 6
 const RUN_SUPPORT_CELS := 4
 # Timed from confirmed virtual shots, not render FPS or animation rollover.
 const RECOIL_SECONDS := [0.161, 0.109, 0.255]
-const RECOIL_BACK := [2.25, 2.45, 4.0]
-const RECOIL_LIFT := [0.68, 0.80, 1.65]
+const RECOIL_BACK := [0.92, 1.12, 1.86]
+const RECOIL_LIFT := [0.28, 0.34, 0.63]
 const FLASH_SECONDS := [0.037, 0.033, 0.045]
 const AIM_MUZZLES := {
 	"caminata_ataque": [Vector2(123.0, 65.0), Vector2(123.0, 65.0), Vector2(123.0, 65.0), Vector2(123.0, 65.0), Vector2(122.0, 65.0), Vector2(122.5, 64.5), Vector2(123.5, 64.5), Vector2(121.5, 65.0)],
@@ -139,6 +139,7 @@ var shot_visual_age := 999.0
 var shot_visual_weapon := 0
 var shot_visual_count := 0
 var sprite_state := "idle"
+var _run_pose_latched := false
 var sprite_clock := 0.0
 var crouch_visual_age := 0.0
 var air_motion_key := ""
@@ -300,10 +301,12 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 	elif motor.is_crouching:
 		next = "crouch_attack" if firing else "crouch"
 	elif abs_vx >= 19.0:
-		var stride := "carrera" if anim_speed_scale > 0.65 else "caminata"
-		next = stride + "_ataque" if firing else stride
+		next = _ground_clip(anim_speed_scale, firing)
 	elif firing:
+		_run_pose_latched = false
 		next = "ataque"
+	else:
+		_run_pose_latched = false
 	if air_motion != air_motion_key:
 		air_motion_key = air_motion
 		air_motion_age = 0.0
@@ -451,6 +454,13 @@ func _update_travel_visual(dt: float, speed: float, dashing: bool) -> void:
 		cloth_lag = 0.0
 	_travel_speed = speed
 
+func _ground_clip(speed_ratio: float, firing: bool) -> String:
+	# Don't flip between two silhouettes when an analog stick hovers at
+	# the crossover. It has no effect on speed, facing or stride phase.
+	_run_pose_latched = speed_ratio > (0.615 if _run_pose_latched else 0.67)
+	var ground := "carrera" if _run_pose_latched else "caminata"
+	return ground + "_ataque" if firing else ground
+
 func _is_run_clip() -> bool:
 	return sprite_state in ["carrera", "carrera_ataque"] and not is_hover_clip(sprite_state)
 
@@ -565,16 +575,26 @@ func travel_deform_at(local: Vector2, pelvis_y: float = 94.0) -> Vector2:
 	return Vector2(4.8 * travel_lean * upper - 8.0 * cloth_lag * tip,
 		2.5 * absf(travel_lean) * upper + 3.5 * cloth_lag * tip)
 
+func _fit_gait_head(local: Vector2) -> Vector2:
+	if not _is_walk_clip() and not _is_run_clip():
+		return Vector2.ZERO
+	# Old walk/run atlases have matching feet but slightly different head
+	# proportions. Correct around the face, not by scaling the entire cel.
+	var gain := 0.08 if _is_walk_clip() else -0.045
+	var mask := smoothstep(20.0, 34.0, local.y) * (1.0 - smoothstep(59.0, 73.0, local.y))
+	return Vector2(0.0, (local.y - 49.0) * gain * mask)
+
+func _weapon_recoil_at(local: Vector2, kick: float, pelvis_y: float) -> Vector2:
+	# Normal fire is felt in the forearm/weapon, never the rear head, hips
+	# or leg. Special skill gestures are handled separately.
+	var upper := clampf((pelvis_y - local.y) / 34.0, 0.0, 1.0)
+	var hand := smoothstep(80.0, 141.0, local.x) * upper
+	return -Vector2(RECOIL_BACK[shot_visual_weapon], RECOIL_LIFT[shot_visual_weapon]) * kick * hand
+
 func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2:
 	var above_hip := clampf((pelvis_y - local.y) / 35.0, 0.0, 1.0)
-	# Keep boots and hips in their original place, move mainly the shoulder and
-	# gun, and ease toward the head so it doesn't flick.
 	var shoulder := above_hip * lerpf(1.0, 0.55, smoothstep(36.0, 58.0, pelvis_y - local.y))
-	var lever := 0.32 + 0.68 * local.x / 176.0
-	var result := local - Vector2(
-		RECOIL_BACK[shot_visual_weapon] * kick * shoulder,
-		RECOIL_LIFT[shot_visual_weapon] * kick * shoulder * lever
-	)
+	var result := local + _weapon_recoil_at(local, kick, pelvis_y) + _fit_gait_head(local)
 	if has_cast_deformation():
 		var layering := 0.62 if has_cast() and cast_clip != &"reticula" else 1.0
 		var action := cast_motion() + reticle_recoil_motion() * layering
@@ -587,14 +607,18 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 	var kick := recoil_strength() if use_shot else 0.0
 	var logical_size := Vector2(176, 168)
 	var follows_travel := _has_travel_deform()
-	if kick <= 0.0001 and not has_cast_deformation() and not follows_travel:
+	var fit_head := _is_walk_clip() or _is_run_clip()
+	if kick <= 0.0001 and not has_cast_deformation() and not follows_travel and not fit_head:
 		draw_texture_rect_region(tex, dest, source)
 	else:
 		var tex_size := tex.get_size()
 		# Contiguous texture bands, sharing vertex rows and UVs. This avoids
 		# the visible seam of separately rotating a cropped half sprite.
 		var rows := PackedFloat32Array([0.0, pelvis_y - 58.0, pelvis_y - 36.0, pelvis_y - 21.0, pelvis_y, 168.0])
-		var columns := PackedFloat32Array([0.0, 67.0, 176.0] if follows_travel else [0.0, 176.0])
+		# Column boundaries keep the rendered forehead and muzzle deformation
+		# in the same regions as the sampled flash anchor.
+		var columns := PackedFloat32Array([0.0, 67.0, 106.0, 142.0, 176.0]
+			if follows_travel or kick > 0.0001 else [0.0, 176.0])
 		var vertices := PackedVector2Array()
 		var uv := PackedVector2Array()
 		var colors := PackedColorArray()
@@ -662,7 +686,7 @@ func _draw() -> void:
 		_draw_recoil_pose(tex, dest, source, Vector2(142.30, 84.70) if sprite_frame == 0 else Vector2.ZERO, 111.0)
 	elif AIM_MUZZLES.has(sprite_state):
 		_draw_recoil_pose(tex, dest, source, AIM_MUZZLES[sprite_state][sprite_frame])
-	elif (has_cast_deformation() and sprite_state != "dash") or _has_travel_deform():
+	elif (has_cast_deformation() and sprite_state != "dash") or _has_travel_deform() or _is_walk_clip() or _is_run_clip():
 		_draw_recoil_pose(tex,dest,source,Vector2.ZERO)
 	else:
 		draw_texture_rect_region(tex,dest,source)

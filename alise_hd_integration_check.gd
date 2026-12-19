@@ -79,12 +79,12 @@ func run() -> void:
 	boss.global_position.x = p.global_position.x + 190.0
 	p.fire()
 	var right: Vector2 = v.muzzle.position
-	check(v.body.animation == &"ataque_pistola" and v.body.frame == 2, "first shot uses actual extension cel 03")
+	check(v.body.animation == &"ataque_pistola" and v.body.frame == 3, "first shot uses planted extension cel 04")
 	await ticks(33)
 	check(boss.hp == hp-12, "original swept damage")
 	p.facing = -1.0
 	p.fire()
-	check(v.body.animation == &"ataque_pistola_b" and v.body.frame == 3, "alternating shot uses actual extension cel 04")
+	check(v.body.animation == &"ataque_pistola_b" and v.body.frame == 5, "alternate shot uses the upright extension")
 	var reverse: float = v.muzzle.position.x
 	v.begin_shot(0, 0, 0.24, 1, p.global_position)
 	check(reverse < 0.0 and is_equal_approx(reverse, -v.muzzle.position.x) and right.x > 0.0, "true mirrored muzzle")

@@ -52,9 +52,14 @@ func run() -> void:
 			good = good and rig.sprite_frame == 4 and is_zero_approx(rig.shot_visual_age)
 			good = good and rig.shot_visual_weapon == 1 and rig.visual_facing == -1.0
 		good = good and rig.recoil_warp(anchor, strength).is_equal_approx(anchor)
-		var shoulder: Vector2 = rig.recoil_warp(Vector2(113.0, 59.0), strength)
 		if strength > 0.90:
-			good = good and shoulder.x < 112.2 and shoulder.x > 110.0 and shoulder.y < 59.0 and shoulder.y > 57.5
+			var face := Vector2(67.0, 49.0)
+			var boot := Vector2(104.0, 160.0)
+			var nozzle := Vector2(142.0, 60.0)
+			var moved: Vector2 = rig.recoil_warp(nozzle, strength) - rig.recoil_warp(nozzle, 0.0)
+			good = good and moved.x < -0.75 and moved.x > -1.2 and absf(moved.y) < 0.4
+			good = good and rig.recoil_warp(face, strength).is_equal_approx(rig.recoil_warp(face, 0.0))
+			good = good and rig.recoil_warp(boot, strength).is_equal_approx(boot)
 	good = good and cycle_count >= 4 and rifle_frames.size() == 3
 	good = good and largest_kick > 0.90 and smallest_recovery < 0.08
 	good = good and not rifle_frames.has(0) and not rifle_frames.has(11)

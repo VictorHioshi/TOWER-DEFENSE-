@@ -18,6 +18,12 @@ const FOOT := Vector2(0.0, 50.0)
 const MEDIA_SIZE := {&"ataque_pistola": Vector2(298,319), &"ataque_pistola_b": Vector2(337,339)}
 const BASE_SHADOW_POS := Vector2(0.0, 610.0)
 const ATTACKS := [&"ataque_pistola", &"ataque_pistola_b"]
+# Hand-calibrated upright poses. The alternate old cell 04 is a deep
+# lunge and chops about 20 px off the silhouette during sustained fire.
+const UPRIGHT_AIM := [3, 5]
+const STANDING_SCALE := [0.76, 0.725]
+const A_IDLE_FEET_X := 9.0
+const AIM_FEET_X := [-9.0, 47.0]
 
 @export_range(0.15, 0.60, 0.005) var alise_screen_scale := 0.35
 @onready var body: AnimatedSprite2D = $Body
@@ -114,7 +120,7 @@ func has_hd_body() -> bool:
 
 func _clip_scale(clip: StringName) -> float:
 	# Keep the standing HD pack at the original locomotion body height.
-	var height_match := 0.86 if clip in ATTACKS else 1.0
+	var height_match: float = STANDING_SCALE[ATTACKS.find(clip)] if clip in ATTACKS else 1.0
 	return alise_screen_scale * height_match / _source_density(clip).y
 
 func _source_density(clip: StringName) -> Vector2:
@@ -131,18 +137,19 @@ func _play_frame(clip: StringName, cell: int, left: bool) -> void:
 	body.offset = Vector2(0.0, -tex.get_height() * 0.5)
 	body.scale = Vector2(_source_density(clip).y / _source_density(clip).x, 1.0) * _clip_scale(clip)
 	body.position = FOOT
+	# Feet midpoint in atlas pixels (not a changing alpha box). B's wide
+	# drawing uses a shifted canvas origin; flip that correction explicitly.
+	var slot := ATTACKS.find(clip)
+	if slot >= 0:
+		var planted_x: float = AIM_FEET_X[slot] if body.frame == UPRIGHT_AIM[slot] else (A_IDLE_FEET_X if slot == 0 and body.frame == 0 else 0.0)
+		body.position.x -= planted_x * body.scale.x * (-1.0 if left else 1.0)
 	body.skew = 0.0
 	body.rotation = 0.0
 
 func _shot_cell() -> int:
-	if shot_age >= shot_duration:
-		return 7
-	# Paint the already-extended arm on the accepted shot tick. No delayed
-	# projectile, extra rounds, or cooldown change for the new drawings.
-	var time := shot_age / shot_duration
-	if time < 0.37:
-		return 3 if shot_clip == ATTACKS[1] else clampi(2 + int(time * 8.2), 2, 4)
-	return clampi(5 + int((time - 0.37) * 5.0), 5, 7)
+	# Hold an upright extension for this accepted shot. The tracer and
+	# small flash carry the impulse; the boots don't jump between poses.
+	return UPRIGHT_AIM[1] if shot_clip == ATTACKS[1] else UPRIGHT_AIM[0]
 
 func begin_shot(combo: int, kind: int, duration: float, direction: float, fallback: Vector2) -> Vector2:
 	hd_stationary_shot = frames != null and kit.burst_left <= 0.0 and not motor.is_crouching \
@@ -157,8 +164,8 @@ func begin_shot(combo: int, kind: int, duration: float, direction: float, fallba
 	shooting_dir = direction
 	_play_frame(shot_clip, _shot_cell(), direction < 0.0)
 	_update_muzzle()
-	if is_instance_valid(motor.combat_fx):
-		motor.combat_fx.shot_shake(direction, [0.65, 0.45, 1.13][kind])
+	# Confirmed impacts keep their existing shake. Firing in empty space
+	# no longer moves the camera or rocks the whole stationary sprite.
 	return muzzle.global_position
 
 func _update_muzzle() -> void:
@@ -297,8 +304,6 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 			_play_frame(&"esquiva", 4 + clampi(int((age / 0.13) * 4.0), 0, 3), left)
 		Pose.ATTACK:
 			_play_frame(shot_clip, _shot_cell(), shooting_dir < 0.0)
-			var kick := 1.0 - smoothstep(0.012, 0.11, shot_age)
-			body.skew = -shooting_dir * kick * [0.047, 0.035, 0.075][shot_weapon]
 			_update_muzzle()
 		Pose.HURT:
 			_present_hurt(0.20 - hurt_left)
