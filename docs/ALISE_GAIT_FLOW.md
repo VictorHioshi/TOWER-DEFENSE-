@@ -1,0 +1,5 @@
+# Continuidad de la caminata y la carrera
+- El avance, las entradas y la fase conducida por distancia no cambian. Conserva los 8 cuadros de caminata y los 12 cuadros de carrera, sin insertar fotogramas inventados ni fundir dos siluetas.
+- La caminata calibra el pie que apoya en cada mitad del ciclo. Hay anclajes separados para caminar con y sin disparo. En apoyo, el pie no se mueve en el mundo aunque cambie el cuadro o la velocidad del joystick. Se conserva el anclaje de carrera.
+- Una sola malla separa el ajuste rápido del apoyo del movimiento del torso; cabeza y hombros reciben un traslado amortiguado y un leve vaivén al compás del paso. Una corrección de hasta una unidad de atlas bajo el tobillo mantiene el borde del zapato en el piso.
+- `ground_stride_continuity_check.gd` verifica el camino de dibujo en ambas direcciones, con y sin disparo, al pasar de caminar a correr. Se prueban los 8/12 cuadros y se miden la estabilidad de apoyos y el salto lateral del torso. Alise conserva el mismo tamaño. Burst, armas, dash y efectos quedan intactos.

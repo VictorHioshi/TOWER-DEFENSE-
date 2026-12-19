@@ -112,6 +112,16 @@ func _release_hidden_legacy_atlas() -> void:
 
 const COUNTS = {"idle": 4, "caminata": 8, "carrera": 12, "ataque": 12, "salto": 6, "doble_salto": 6, "dash": 6, "crouch": 3, "crouch_attack": 3, "caminata_ataque": 8, "carrera_ataque": 12, "salto_ataque": 6, "doble_salto_ataque": 6}
 # Foot contacts measured from the run atlas, in source pixels.
+# Heel/toe contacts measured on the actual idle-handed and aiming walk cels.
+# The fourth cel of each half is the hand-off, not an extra planted foot.
+const WALK_CONTACTS := [116.5,87.0,92.0,69.5,121.5,90.0,88.5,67.0]
+const WALK_AIM_CONTACTS := [110.5,80.0,94.5,80.25,113.0,102.0,89.0,67.0]
+const WALK_SOLES := [159.0,159.0,160.0,160.0,159.0,159.0,159.0,160.0]
+const WALK_AIM_SOLES := [159.0,160.0,159.0,160.0,160.0,160.0,159.0,160.0]
+const WALK_HALF_CELS := 4
+const WALK_SUPPORT_CELS := 3
+const WALK_STANCE_PHASE := 0.375
+const WALK_STEP_REACH := 18.5
 const RUN_CONTACT_X := [126.5, 99.0, 71.0, 47.0, 0.0, 0.0, 126.5, 103.25, 75.0, 49.0, 0.0, 0.0]
 const ArtFit := preload("res://alise_art_fit.gd")
 const RUN_ART_SCALE := 0.78 * ArtFit.SIZE
@@ -191,9 +201,15 @@ var _planted_run_half := -1
 var _planted_run_direction := 0.0
 var _planted_run_x := 0.0
 var _run_release_delta := 0.0
-var _last_run_shift := 0.0
-var _was_run_clip := false
-var _handoff_x := 0.0
+var _planted_walk_half := -1
+var _planted_walk_direction := 0.0
+var _planted_walk_x := 0.0
+var _walk_release_delta := 0.0
+var _torso_shift := 0.0
+var _stance_shift := 0.0
+var _walk_sole_lift := 0.0
+var _torso_facing := 1.0
+var _torso_bob := 0.0
 @export var show_motion_debug := false
 var debug_label: Label
 func _ready() -> void:
@@ -357,7 +373,9 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 		_:
 			sprite_frame = mini(count-1,int(sprite_clock*10.0))
 	_update_burst_attire(dt)
-	_update_run_plant(dt)
+	_update_run_plant()
+	_update_walk_plant()
+	_update_ground_silhouette(dt)
 	queue_redraw()
 
 func _on_skill_cast(id: StringName, _origin: Vector2, _target: Vector2, _direction: float) -> void:
@@ -507,16 +525,11 @@ func _run_contacts() -> Array:
 func _plant_contact_x() -> float:
 	return (_run_contacts()[sprite_frame] - 88.0) * RUN_ART_SCALE
 
-func _update_run_plant(dt: float) -> void:
-	var run_now := _is_run_clip()
-	if not run_now:
-		if _was_run_clip and _is_walk_clip() and visual_facing == _planted_run_direction:
-			_handoff_x = _last_run_shift
-		_handoff_x = _handoff_x * exp(-dt * 28.0) if _is_walk_clip() else 0.0
+func _update_run_plant() -> void:
+	if not _is_run_clip():
 		_planted_run_half = -1
 		_run_release_delta = 0.0
 	else:
-		_handoff_x = 0.0
 		if visual_facing != _planted_run_direction:
 			_planted_run_half = -1
 			_run_release_delta = 0.0
@@ -527,12 +540,9 @@ func _update_run_plant(dt: float) -> void:
 			if _planted_run_half != half:
 				_planted_run_half = half
 				_planted_run_x = to_global(Vector2(_nominal_run_foot_offset() + _plant_contact_x(), 50.0)).x
-			_last_run_shift = run_foot_offset()
-			_run_release_delta = _last_run_shift - _nominal_run_foot_offset()
+			_run_release_delta = run_foot_offset() - _nominal_run_foot_offset()
 		else:
 			_planted_run_half = -1
-			_last_run_shift = run_foot_offset()
-	_was_run_clip = run_now
 
 func run_foot_offset() -> float:
 	if _is_run_clip():
@@ -555,6 +565,78 @@ func _nominal_run_foot_offset() -> float:
 	var release: float = RUN_STEP_REACH - gait.stride_px * RUN_STANCE_PHASE - (contacts[previous] - 88.0) * RUN_ART_SCALE
 	var land: float = RUN_STEP_REACH - (contacts[next] - 88.0) * RUN_ART_SCALE
 	return lerpf(release, land, smoothstep(RUN_STANCE_PHASE, 0.5, half_cycle))
+
+func _walk_contacts() -> Array:
+	return WALK_AIM_CONTACTS if sprite_state == "caminata_ataque" else WALK_CONTACTS
+
+func _walk_contact_x() -> float:
+	return (_walk_contacts()[sprite_frame] - 88.0) * RUN_ART_SCALE
+
+func _nominal_walk_foot_offset() -> float:
+	var half_phase := fposmod(gait.phase, 0.5)
+	var half_cel := sprite_frame % WALK_HALF_CELS
+	if half_cel < WALK_SUPPORT_CELS:
+		return WALK_STEP_REACH - gait.stride_px * half_phase - _walk_contact_x()
+	var contacts := _walk_contacts()
+	var previous := sprite_frame - half_cel + WALK_SUPPORT_CELS - 1
+	var next := (sprite_frame - half_cel + WALK_HALF_CELS) % COUNTS.caminata
+	var release: float = WALK_STEP_REACH - gait.stride_px * WALK_STANCE_PHASE - (contacts[previous] - 88.0) * RUN_ART_SCALE
+	var land: float = WALK_STEP_REACH - (contacts[next] - 88.0) * RUN_ART_SCALE
+	return lerpf(release, land, smoothstep(WALK_STANCE_PHASE, 0.5, half_phase))
+
+func _update_walk_plant() -> void:
+	_walk_sole_lift = 0.0
+	if not _is_walk_clip():
+		_planted_walk_half = -1
+		_walk_release_delta = 0.0
+		return
+	if visual_facing != _planted_walk_direction:
+		_planted_walk_half = -1
+		_planted_walk_direction = visual_facing
+		_walk_release_delta = 0.0
+	if sprite_frame % WALK_HALF_CELS >= WALK_SUPPORT_CELS:
+		_planted_walk_half = -1
+		return
+	@warning_ignore("integer_division")
+	var half := sprite_frame / WALK_HALF_CELS
+	if _planted_walk_half != half:
+		_planted_walk_half = half
+		_planted_walk_x = to_global(Vector2(_nominal_walk_foot_offset() + _walk_contact_x(), 50.0)).x
+	_walk_release_delta = walk_foot_offset() - _nominal_walk_foot_offset()
+	var soles := WALK_AIM_SOLES if sprite_state == "caminata_ataque" else WALK_SOLES
+	_walk_sole_lift = 160.0 - soles[sprite_frame]
+
+func walk_foot_offset() -> float:
+	if not _is_walk_clip():
+		return 0.0
+	if _planted_walk_half >= 0:
+		return to_local(Vector2(_planted_walk_x, global_position.y)).x - _walk_contact_x()
+	var release := smoothstep(WALK_STANCE_PHASE, 0.5, fposmod(gait.phase, 0.5))
+	return _nominal_walk_foot_offset() + _walk_release_delta * (1.0 - release)
+
+func _update_ground_silhouette(dt: float) -> void:
+	var grounded_gait := _is_run_clip() or _is_walk_clip()
+	if _torso_facing != visual_facing:
+		_torso_shift *= -1.0
+		_torso_facing = visual_facing
+	_stance_shift = run_foot_offset() if _is_run_clip() else walk_foot_offset()
+	# Keep foot contacts exact, but let the chest take a small fraction
+	# of the instant atlas correction. This keeps turns and clip changes
+	# from snapping the face sideways while a foot is holding the floor.
+	var target := clampf(_stance_shift * 0.32, -4.0, 4.0)
+	_torso_shift = lerpf(_torso_shift, target if grounded_gait else 0.0, 1.0 - exp(-dt * 19.0))
+	var bob_target := (0.5 - 0.5 * cos(gait.phase * TAU * 2.0)) * (2.15 if _is_run_clip() else 1.35)
+	_torso_bob = lerpf(_torso_bob, bob_target if grounded_gait else 0.0, 1.0 - exp(-dt * 26.0))
+
+func gait_mesh_offset(local: Vector2) -> Vector2:
+	if not _is_walk_clip() and not _is_run_clip():
+		return Vector2.ZERO
+	# One connected mesh, no crossfade or doubled limbs. All rows from the
+	# ankle down retain the exact planted horizontal coordinate.
+	var upper := 1.0 - smoothstep(81.0, 149.0, local.y)
+	var ankle := smoothstep(136.0, 155.0, local.y)
+	return Vector2((_torso_shift - _stance_shift) / RUN_ART_SCALE * upper,
+		-_torso_bob * upper + _walk_sole_lift * ankle)
 
 func attack_pose_cel() -> int:
 	# Keep a calm, consistently aimed silhouette. The kick and return are
@@ -642,7 +724,7 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 		var arm := smoothstep(88.0, 151.0, local.x)
 		# The texture below the pelvis is unchanged, including planted feet.
 		result += Vector2(action.x + action.z * arm, action.y * (0.82 + 0.18 * arm)) * shoulder
-	return result + travel_deform_at(local, pelvis_y)
+	return result + travel_deform_at(local, pelvis_y) + gait_mesh_offset(local)
 
 func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vector2, pelvis_y: float = 94.0, use_shot: bool = true) -> void:
 	var kick := recoil_strength() if use_shot else 0.0
@@ -655,7 +737,8 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		var tex_size := tex.get_size()
 		# Contiguous texture bands, sharing vertex rows and UVs. This avoids
 		# the visible seam of separately rotating a cropped half sprite.
-		var rows := PackedFloat32Array([0.0, pelvis_y - 58.0, pelvis_y - 36.0, pelvis_y - 21.0, pelvis_y, 168.0])
+		var rows := PackedFloat32Array([0.0, pelvis_y - 58.0, pelvis_y - 36.0, pelvis_y - 21.0, pelvis_y, 120.0, 144.0, 156.0, 168.0]
+			if fit_head else [0.0, pelvis_y - 58.0, pelvis_y - 36.0, pelvis_y - 21.0, pelvis_y, 168.0])
 		# Column boundaries keep the rendered forehead and muzzle deformation
 		# in the same regions as the sampled flash anchor.
 		var columns := PackedFloat32Array([0.0, 67.0, 106.0, 142.0, 176.0]
@@ -719,7 +802,7 @@ func _draw() -> void:
 		return
 	var art_scale := RUN_ART_SCALE
 	var hovered := is_hover_clip(sprite_state)
-	var shift_x := run_foot_offset() if _is_run_clip() else (_handoff_x if _is_walk_clip() else 0.0)
+	var shift_x := _stance_shift
 	var hover_y := burst_hover_offset
 	var dest := Rect2(-88.0*art_scale + shift_x,50.0-160.0*art_scale-hover_y,176.0*art_scale,168.0*art_scale)
 	if uses_cast_sprite():
