@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=16 format=3]
 [ext_resource type="Script" path="res://alise_motor.gd" id="1"]
 [ext_resource type="Script" path="res://rig.gd" id="2"]
 [ext_resource type="Script" path="res://touch_hud.gd" id="3"]
@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://crimson_skills_hud.gd" id="10_crimson_hud"]
 [ext_resource type="Script" path="res://crimson_burst_intro.gd" id="11_cutin"]
 [ext_resource type="Script" path="res://arena_detail.gd" id="12_detail"]
+[ext_resource type="AudioStream" path="res://assets/crimson/recarga_infernal.wav" id="13_reload_sfx"]
 [sub_resource type="CapsuleShape2D" id="Capsule"]
 radius = 22.0
 height = 100.0
@@ -56,6 +57,10 @@ shape = SubResource("Capsule")
 script = ExtResource("2")
 [node name="CrimsonSkills" type="Node2D" parent="Alise"]
 script = ExtResource("8_crimson")
+[node name="InfernalReloadSFX" type="AudioStreamPlayer" parent="Alise/CrimsonSkills"]
+stream = ExtResource("13_reload_sfx")
+volume_db = -7.0
+
 [node name="Camera2D" type="Camera2D" parent="Alise"]
 position = Vector2(0, -80)
 zoom = Vector2(1.45, 1.45)

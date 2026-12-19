@@ -4,6 +4,7 @@ signal ability_fx(id: StringName, origin: Vector2, target: Vector2, direction: f
 signal cannon_volley(a: Vector2, b: Vector2, direction: float)
 signal cannon_hit(at: Vector2, direction: float)
 signal shield_guarded(at: Vector2, direction: float)
+signal infernal_shot(muzzle: Vector2, direction: float, weapon: int)
 
 const BURST_DURATION := 9.0
 const SHIELD_DURATION := 4.1
@@ -31,6 +32,20 @@ var _dash_left := 0.0
 var _dash_at := Vector2.ZERO
 var _dash_hit: Dictionary = {}
 @onready var motor = get_parent()
+@onready var infernal_sfx := get_node_or_null("InfernalReloadSFX") as AudioStreamPlayer
+
+func _ready() -> void:
+	ability_fx.connect(_present_reload_sound)
+
+func _present_reload_sound(id: StringName, _at: Vector2, _end: Vector2, _direction: float) -> void:
+	# El audio Dummy de Godot 4.4 no consume WAV en pruebas headless de tiempo fijo.
+	if id == &"recarga" and is_instance_valid(infernal_sfx) and DisplayServer.get_name() != "headless":
+		infernal_sfx.play()
+
+func _exit_tree() -> void:
+	if is_instance_valid(infernal_sfx):
+		infernal_sfx.stop()
+
 
 func cooldown_left(id: StringName) -> float:
 	return _cooldowns.get(id, 0.0)

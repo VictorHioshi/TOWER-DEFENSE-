@@ -156,7 +156,7 @@ func verify() -> void:
 	expect(fracture.id == &"ejecucion" and fracture.active_pulses == 0, "Execution showed impact during the warning.")
 	await ticks(24)
 	expect(fracture.active_pulses == 1, "Execution did not show its single impact after the warning.")
-	await ticks(70)
+	await ticks(220)
 	expect(ink.motifs.is_empty() and ink.particles.is_empty(), "Reload seal or Execution fracture did not clear.")
 	print("Crimson art: staggered impact beats, distinct charge/release, 3 reactive silhouettes, aligned left/right nozzles, recoil decay, bounded world-space Burst dash wake, distinct Embestida, sustained shield and anchored shatter, full cleanup.")
 	quit(1 if failed else 0)

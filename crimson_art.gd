@@ -19,7 +19,7 @@ const EMBER_BEAT := 0.17
 const EMBER_LANES: Array[float] = [-46.0,31.0,-18.0,52.0]
 const DASH_WAKE_LIMIT := 8
 const DASH_WAKE_LIFE := 0.29
-enum Ink { SPARK, CINDER, SHARD, SMOKE }
+enum Ink { SPARK, CINDER, SHARD, SMOKE, CASING }
 class Particle:
 	var at := Vector2.ZERO
 	var velocity := Vector2.ZERO
@@ -33,7 +33,7 @@ class Particle:
 	var tint := Color.WHITE
 const DURATIONS := {
 	&"reticula": 0.75, &"ascuas": 1.30,
-	&"recarga": 0.82, &"danza": 0.68, &"ejecucion": 0.89,
+	&"recarga": 0.82, &"recarga_tiro": 0.16, &"recarga_humo": 0.54, &"danza": 0.68, &"ejecucion": 0.89,
 	&"escudo": 0.60, &"escudo_impact": 0.36, &"burst": 1.10,
 	&"rafaga": 0.51, &"embestida": 0.52, &"canon_tiro": 0.16
 }
@@ -42,6 +42,8 @@ var last_position := Vector2.ZERO
 var motifs: Array[Dictionary] = []
 var particles: Array[Particle] = []
 var previous_shield := 0.0
+var infernal_active := false
+var infernal_embers := 0.0
 var hover_lift := 0.0
 var cast_serial := 0
 var ambient_age := 0.0
@@ -68,6 +70,7 @@ func _ready() -> void:
 	skills.cannon_volley.connect(_cannon_volley)
 	skills.cannon_hit.connect(_cannon_contact)
 	skills.shield_guarded.connect(_shield_guarded)
+	skills.infernal_shot.connect(_infernal_shot)
 
 func _cannon_volley(first: Vector2, second: Vector2, direction: float) -> void:
 	cannon_beat = ticks
@@ -82,6 +85,30 @@ func _shield_guarded(at: Vector2, direction: float) -> void:
 	previous_shield = 0.0
 	var side := -1.0 if direction < 0.0 else 1.0
 	_effect(&"escudo_impact",at,at,side)
+
+func _infernal_shot(muzzle: Vector2, direction: float, weapon: int) -> void:
+	_effect(&"recarga_tiro",muzzle,muzzle,direction)
+	motifs.back().weapon = clampi(weapon,0,2)
+	var at := to_local(muzzle)
+	var force: float = [168.0,225.0,263.0][clampi(weapon,0,2)]
+	_emit(at,5,cast_serial,Ink.SPARK,EMBER,Vector2(direction,-0.12),0.49,force,0.27)
+	_emit(at+Vector2(-19.0*direction,1.0),1,cast_serial+9,Ink.CASING,GOLD,
+		Vector2(-direction,-0.95),0.14,113.0,0.55)
+
+func _update_infernal(dt: float) -> void:
+	var on: bool = skills.reload_left > 0.0
+	var at := last_position + Vector2(0,17.0-hover_lift)
+	if infernal_active and not on:
+		_effect(&"recarga_humo",at,at,player.facing)
+	infernal_active = on
+	if not on:
+		infernal_embers = 0.0
+		return
+	infernal_embers += dt
+	if infernal_embers >= 0.09:
+		infernal_embers = fmod(infernal_embers,0.09)
+		cast_serial += 1
+		_emit(to_local(at),3,cast_serial,Ink.CINDER,EMBER,Vector2(-player.facing*0.27,-1.0),0.69,105.0,0.53)
 
 func cannon_kick() -> float:
 	if cannon_beat < 0.0:
@@ -103,6 +130,8 @@ func _effect(id: StringName, origin: Vector2, target: Vector2, direction: float)
 			_emit(b, 14, cast_serial + 7, Ink.SHARD, EMBER, Vector2(-direction, -0.16), 2.4, 135.0, 0.47)
 		&"recarga":
 			_emit(a + Vector2(21 * direction, -26), 6, cast_serial, Ink.SHARD, GOLD, Vector2(-direction, -0.4), 0.9, 94.0, 0.62)
+		&"recarga_humo":
+			_emit(a,8,cast_serial,Ink.SMOKE,ASH,Vector2.UP,0.69,65.0,0.54)
 		&"danza":
 			_emit(a, 20, cast_serial, Ink.SPARK, ORANGE, Vector2.RIGHT, PI, 200.0, 0.46)
 		&"escudo":
@@ -164,6 +193,7 @@ func _process(dt: float) -> void:
 	entry = move_toward(entry, 1.0 if released else 0.0, dt * (4.5 if released else 7.0))
 	if is_instance_valid(player):
 		last_position = player.global_position
+	_update_infernal(step)
 	if released and step > 0.0:
 		ambient_age += step
 		if ambient_age >= 0.11:
@@ -183,7 +213,7 @@ func _process(dt: float) -> void:
 						Vector2(-player.facing, -0.28), 0.53, 146.0, 0.51)
 				break
 	_update_dash_wake(step, active)
-	var active_ink := not dash_wake.is_empty() or not particles.is_empty() or not motifs.is_empty() or entry > 0.0 or shield > 0.0
+	var active_ink := infernal_active or not dash_wake.is_empty() or not particles.is_empty() or not motifs.is_empty() or entry > 0.0 or shield > 0.0
 	if active_ink or had_ink:
 		queue_redraw()
 	had_ink = active_ink
@@ -289,7 +319,7 @@ func _emit(at: Vector2, count: int, seed: int, ink: int, tint: Color, axis: Vect
 		var particle := Particle.new()
 		particle.at = at + Vector2(q * 12.0 - 6.0, w * 9.0 - 5.0)
 		particle.velocity = Vector2.from_angle(angle) * lerpf(speed * 0.35, speed, w)
-		particle.gravity = 270.0 if ink == Ink.SHARD else (108.0 if ink == Ink.CINDER else 28.0)
+		particle.gravity = 270.0 if ink == Ink.SHARD or ink == Ink.CASING else (108.0 if ink == Ink.CINDER else 28.0)
 		particle.life = life * lerpf(0.62, 1.0, q)
 		particle.radius = lerpf(2.0, 4.9, w) if ink == Ink.SMOKE else lerpf(0.7, 2.8, q)
 		particle.angle = angle
@@ -321,6 +351,12 @@ func _particle_ink() -> void:
 				draw_colored_polygon(PackedVector2Array([at-axis, at+side, at+axis*0.7, at-side]), Color(p.tint, fade * 0.87))
 				if fade > 0.63:
 					draw_line(at-axis*0.16, at+axis*0.7, Color(CORE, fade * 0.62), 0.85, true)
+			Ink.CASING:
+				var long_axis := Vector2.from_angle(p.angle+p.age*17.0)*4.1
+				var short_axis := long_axis.orthogonal()*0.34
+				draw_colored_polygon(PackedVector2Array([at-long_axis-short_axis,at+long_axis-short_axis,
+					at+long_axis+short_axis,at-long_axis+short_axis]),Color(ORANGE,fade*0.92))
+				draw_line(at-long_axis*0.28+short_axis,at+long_axis+short_axis,Color(CORE,fade*0.76),1.0,true)
 			Ink.SMOKE:
 				draw_circle(at, r * (1.2 + u * 2.5), Color(p.tint, fade * 0.14), true, -1, true)
 
@@ -420,6 +456,9 @@ func _draw_cannons(d: float) -> void:
 			Color(1, 1, 1, reveal * (0.81 + 0.19 * f)))
 		draw_circle(Vector2(pivot-1.0, 0), 3.0 + kick * 2.0 + ignition * 1.4,
 			Color(CORE, reveal * (0.49 + 0.47 * kick)), true, -1, true)
+		if infernal_active:
+			draw_circle(Vector2(pivot-4,0),12.0,Color(EMBER,reveal*0.24),true,-1,true)
+			draw_line(Vector2(pivot-15,0),Vector2(pivot+2,0),Color(EMBER,reveal*0.88),2.25,true)
 		if ignition > 0.03:
 			draw_ignition(Vector2(pivot * 0.28, -1.0), w, ignition * reveal)
 	draw_set_transform(Vector2.ZERO)
@@ -488,6 +527,8 @@ func _draw() -> void:
 	var at := to_local(last_position)
 	var facing: float = player.facing
 	_dash_comet()
+	if infernal_active:
+		_infernal_aura(at,facing)
 	burst_at(at, facing)
 	var center := at + Vector2(0,-15-hover_lift)
 	if skills.shield_left > 0.0:
@@ -559,7 +600,15 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 		&"ascuas":
 			_ember_rain(player_at + Vector2(19.0*d,-22.0-hover_lift),b,d,t)
 		&"recarga":
+			_infernal_ignition(a,t)
 			_reload_seal(player_at+Vector2(23.0*d,-24.0-hover_lift),t)
+		&"recarga_tiro":
+			var hot := 1.0-smoothstep(0.014,0.13,t)
+			if hot > 0.018:
+				var reach: float = [26.0,38.0,49.0][int(fx.weapon)]
+				flame_ribbon(a,a+Vector2(reach*0.42*d,-3.0),a+Vector2(reach*d,3.0),8.0,hot)
+				ray(a,a+Vector2(reach*0.78*d,1.0),hot,3.0,EMBER)
+				flare(a,17.0,hot,EMBER)
 		&"danza":
 			_crossfire(a,t)
 		&"ejecucion":
@@ -681,6 +730,39 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 
 # The shield reads as a volume: dark refracted edge, thin rim, curved meridians,
 # and moving edge caustics. A clear center preserves Alise's silhouette.
+func _infernal_ignition(at: Vector2, age: float) -> void:
+	var peak := 1.0-smoothstep(0.015,0.36,age)
+	if peak <= 0.025:
+		return
+	var feet := at+Vector2(0,39)
+	draw_set_transform(feet,0.0,Vector2(1.0,0.26))
+	var radius := lerpf(18.0,119.0,smoothstep(0.0,0.38,age))
+	arc(Vector2.ZERO,radius,0.0,TAU,EMBER,peak*0.91,5.6)
+	arc(Vector2.ZERO,radius-5.0,-0.42,3.65,ORANGE,peak*0.78,2.35)
+	draw_set_transform(Vector2.ZERO)
+	for i in range(3):
+		var s := float(i)-1.0
+		var node := feet+Vector2(s*17.0,0)
+		flame_ribbon(node,node+Vector2(s*13.0,-42.0),node+Vector2(s*27.0,-105.0+absf(s)*21.0),12.0,peak*0.81)
+	flare(feet+Vector2(0,-10),22.0,peak*(1.0-smoothstep(0.035,0.11,age)),EMBER)
+
+func _infernal_aura(at: Vector2, d: float) -> void:
+	# Flames flicker around the silhouette instead of washing out the body.
+	var charge := smoothstep(0.0,0.19,skills.reload_left)
+	for i in range(4):
+		var side := -1.0 if i%2 == 0 else 1.0
+		var roll := sin(ticks*12.0+float(i)*1.91)
+		var base := at+Vector2(side*(22.0+floorf(float(i)*0.5)*7.0),36.0-hover_lift)
+		var bend := base+Vector2(side*(8.0+roll*5.0)-5.0*d,-25.0)
+		var tip := base+Vector2(side*(8.0+roll*9.0)-15.0*d,-52.0-roll*8.0)
+		tapered_flame(base,bend,tip,8.0,Color(EMBER,charge*0.58))
+		flame_ribbon(base,bend,tip,3.2,charge*(0.46+0.14*roll))
+	var crouch_drop := 18.0 if player.is_crouching else 0.0
+	var hand := at+Vector2(25.0*d,-24.0+crouch_drop-hover_lift)
+	draw_circle(hand,12.0,Color(EMBER,charge*0.28),true,-1,true)
+	flare(hand,7.5+1.6*sin(ticks*11.0),charge*0.57,EMBER)
+	ground_wave(at+Vector2(0,44),40.0+2.0*sin(ticks*8.0),charge*0.49,1.6)
+
 func _reload_seal(hub: Vector2, age: float) -> void:
 	# Tapered assembly, a single full-panel flash within the glyph, then a closing seal.
 	var build := smoothstep(0.0,0.26,age)

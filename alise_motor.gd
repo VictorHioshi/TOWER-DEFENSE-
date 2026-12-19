@@ -68,12 +68,15 @@ func fire() -> void:
 	var bullet := preload("res://training_shot.gd").new()
 	bullet.direction = facing
 	bullet.kind = weapon
+	bullet.infernal_round = is_instance_valid(crimson_skills) and crimson_skills.reload_left > 0.0
 	bullet.skill_source = crimson_skills
 	get_parent().add_child(bullet)
 	var muzzle := global_position + Vector2(facing * (48.0 if weapon == 1 else 40.0), -25.0 + (CROUCH_MUZZLE_DROP if is_crouching else 0.0))
 	bullet.global_position = muzzle
 	if is_instance_valid(crimson_skills):
 		crimson_skills.normal_shot_fired(muzzle, facing)
+		if bullet.infernal_round:
+			crimson_skills.infernal_shot.emit(muzzle, facing, weapon)
 func start_crimson_dash() -> bool:
 	if is_crouching or dash_left > 0.0 or dash_cooldown > 0.0 or (not is_on_floor() and air_dashes <= 0):
 		return false

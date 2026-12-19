@@ -53,7 +53,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          for test in mobile_layout_check arena_hd_check controls_test crimson_hud_check crimson_art_check cannon_volley_check alise_burst_form_check alise_cast_pose_check crimson_skills_check; do
+          for test in mobile_layout_check arena_hd_check controls_test crimson_hud_check crimson_art_check cannon_volley_check alise_burst_form_check alise_cast_pose_check crimson_skills_check infernal_reload_check; do
             timeout 35s godot --headless --fixed-fps 60 --path . --script "res://$test.gd" 2>&1 | tee /tmp/godot-check.log || exit 1
             if grep -Eq 'SCRIPT ERROR|Parse Error|ERROR:|^FAIL:' /tmp/godot-check.log; then exit 1; fi
           done

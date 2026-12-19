@@ -4,6 +4,8 @@ var kind := 0
 var life := 0.65
 var damage_override := 0
 var crimson_enhanced := false
+var infernal_round := false
+var infernal_distance := 0.0
 var skill_source: Node
 var phantom_cannon := false
 var cannon_converge_distance := 128.0
@@ -34,6 +36,9 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 	else:
 		position.x += direction * (1500.0 if kind == 1 else 1150.0) * delta
+		if infernal_round:
+			infernal_distance += global_position.distance_to(previous)
+			queue_redraw()
 	for boss in get_tree().get_nodes_in_group("training_boss"):
 		var before: int = boss.hp
 		var damage: int = damage_override if damage_override > 0 else [12,6,28][kind]
@@ -66,6 +71,9 @@ func _draw() -> void:
 	if crimson_enhanced:
 		_draw_crimson_comet()
 		return
+	if infernal_round:
+		_draw_infernal_trail()
+		return
 	draw_line(Vector2.ZERO,Vector2(-direction*(28.0 if kind == 2 else 16.0),0),tint,5.0 if kind == 2 else 2.5,true)
 	draw_circle(Vector2.ZERO,3.0,tint)
 
@@ -86,3 +94,21 @@ func _draw_crimson_comet() -> void:
 		draw_polyline(PackedVector2Array([f*4.0+n*edge*0.35, -f*11.0+n*edge,
 			-f*40.0+n*edge*0.67]), Color(1.0,0.64,0.29,0.78), 1.55, true)
 	draw_circle(f*1.8, 3.7, Color("#fff6dc"), true, -1.0, true)
+
+
+func _draw_infernal_trail() -> void:
+	# Trail length is cosmetic and never reaches behind the actual muzzle.
+	var width: float = [4.1, 3.3, 6.1][kind]
+	var span: float = [73.0, 104.0, 88.0][kind]
+	var tail := minf(span, infernal_distance)
+	var f := Vector2(direction, 0.0)
+	var n := f.orthogonal()
+	var pulse := sin(infernal_distance * 0.10)
+	if tail > 3.0:
+		draw_line(-f*tail, f*5.0, Color(0.98,0.10,0.18,0.30), width*3.65, true)
+		draw_colored_polygon(PackedVector2Array([-f*tail, -f*(tail*0.52)+n*(width*(0.31+pulse*0.16)),
+			-f*9.0+n*width, f*7.0, -f*8.0-n*width*0.92, -f*(tail*0.55)-n*width*(0.45-pulse*0.11)]),
+			Color(1.0,0.25,0.13,0.88))
+		draw_line(-f*tail*0.78, f*5.0, Color("#ff9f35"), width*0.64, true)
+		draw_line(-f*tail*0.37, f*5.0, Color("#fff0b2"), width*0.31, true)
+	draw_circle(f*3.2,width*0.57,Color("#fff3d4"),true,-1,true)
