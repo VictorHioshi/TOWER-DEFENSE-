@@ -1,0 +1,48 @@
+# Alise: animaciones nuevas de Godot 4.4.1
+
+## Cambios por archivo
+
+| Archivo | Cambio |
+| --- | --- |
+| `assets/alise/<animación>/` | Una página de atlas RGBA por clip, con el JSON entregado y sidecar de importación Lossless con mipmaps. Los cels tienen 8 px de margen de atlas. Solo se exporta la calidad media. |
+| `assets/alise/alise_hd_sprite_frames.tres` | Recurso `SpriteFrames`: 9 animaciones, 8 cuadros por clip, FPS y bucles del JSON. Las poses independientes y muerte no repiten. |
+| `training.tscn` | `HDVisual/Body` (`AnimatedSprite2D`), `HDVisual/Muzzle` (`Marker2D`). Escala editable en `HDVisual.alise_screen_scale = 0.35`. |
+| `alise_hd_visual.gd` | Árbitro visual `enum + match`, anclaje inferior centrado, `flip_h`, dos tiros alternados, poses transitorias centralizadas y reproducción visual de la muerte. |
+| `rig.gd` | Los atlas anteriores no se retienen todos a la vez. Se mantiene el arte y composición especiales de agachado y Burst. |
+| `alise_motor.gd` | Pasa a la vista el estado ya resuelto, el disparo aceptado y el impacto recibido. No cambia colisión, velocidad, controles, cadencia ni daño. |
+| `training_shot.gd`, `combat_fx.gd` | El trazo y el fogonazo salen del cañón dibujado. El barrido lógico original se conserva: el desplazamiento del trazo se disipa durante los primeros 80 ms. Flash y números solo al confirmar daño, sin un segundo hitstop. La cámara conserva un solo controlador. |
+| `alise_motion_fx.gd` | Reutiliza seis ecos, siete marcas y 52 elementos de polvo/brasas; sin instanciar por efecto. Los efectos existentes de habilidades siguen usando sus propios límites. |
+| `alise_hd_integration_check.gd`, `.github/workflows/web.yml` | Prueba automática de los 72 cels, flips, saltos, disparo sin cambio de daño, dash/esquiva, buff, golpe y muerte. |
+
+## Estados
+
+| Estado | Animación | Condición visual |
+| --- | --- | --- |
+| Idle | `ataque_pistola`, cuadro 01 | En el suelo, sin movimiento ni acción; respiración ±1,5%, ciclo de 1,2 s, leve balanceo. |
+| Correr | `correr` (bucle 14 FPS nominal) | En el suelo, velocidad lateral >19. La fase sigue la distancia; escala ×1,35; ajuste limitado del pie de apoyo. |
+| Subida / punto alto / caída | `salto`, 01–02 / 03–04 / 05–06 | Velocidad vertical; umbral de ápice ±96 px/s. |
+| Aterrizaje | `salto`, 07–08 | Contacto con el suelo, durante 90 ms, sin bloquear un nuevo salto. |
+| Doble salto | `doble_salto` | Se consumió el segundo salto en el aire. |
+| Dash | `dash` | Mientras dura el dash normal. Burst conserva su dash propio. |
+| Esquiva | `esquiva` | Recuperación visual del dash terrestre sin dirección mantenida; no añade botón ni invulnerabilidad. |
+| Ataque | `ataque_pistola` ⇄ `ataque_pistola_b` | Cada disparo aceptado. Cambia a locomoción/salto al entrar a recuperación. Cadencia intacta. |
+| Golpe recibido | `salto`, cuadro 08 | Daño efectivamente recibido; flash blanco y retroceso solo del sprite. |
+| Muerte | `muerte` | Proyección independiente en el punto de caída: cámara lenta visual breve, conserva último cuadro y desvanece. Respawn inmediato del demo intacto. |
+| Habilidad | `habilidades_poses`, cel asignado | Al inicio de una habilidad en suelo y quieta; no corta locomoción, partículas, cut-in ni VFX. Retícula/Ejecución usan la anticipación ya existente; Recarga y Burst muestran la pose al activar. |
+| Agachada o Burst activo | Arte existente | Conserva agacharse/disparar bajo y el arte, levitación, armas y dash de Burst. |
+
+Las poses temporales de idle y golpe están en `PROVISIONAL`. La tabla del arma normal (coordenadas 0-based de la hoja media) está en `_muzzle_pixel`; el disparo A sale del cuadro 03, el B del 04 (en el 03 del B el cañón apunta en diagonal). No se añade una bala por cada dibujo: se conserva la cantidad de disparos del arma.
+
+## Pruebas
+
+1. Abre la raíz en Godot **4.4.1**, espera la importación y ejecuta `training.tscn` (F6) o el proyecto (F5).
+2. En PC, usa **flechas/A-D** para ir y volver; comprueba que los pies mantienen el mismo pivote al girar y pasar de idle a carrera. **Espacio** una y dos veces, **K** para dash; suelta dirección al final para ver la recuperación de esquiva. Comprueba también **S** para agacharse y **Q** para cambiar de arma.
+3. **J** para disparar dos veces y ver ambas poses; prueba mover/saltar durante recuperación. Conecta contra el Gólem para comprobar daño, flash y número; no aparece impacto al fallar. Usa los iconos laterales para las habilidades y **B** para Burst cuando tenga carga.
+4. En Android, pon el juego en horizontal y toca **Pantalla completa**. Repite las pruebas con joystick y botones. Para medición real en un dispositivo medio, abre una compilación de depuración con el monitor remoto y anota FPS, memoria de texturas y draw calls en idle, dash y mayor carga (Retícula/Burst).
+5. Smoke: `godot --headless --editor --import --path . --quit` y luego `godot --headless --fixed-fps 60 --path . --script res://alise_hd_integration_check.gd`.
+
+Alta retiene el doble de resolución por eje donde se suministró; media usa aproximadamente un cuarto de los píxeles por cel y resulta preferible para móvil. Salto y muerte solo se recibieron en media. Se mantuvo GL Compatibility y `canvas_items`; el pack usa Linear con mipmaps. El proyecto base no tenía MSAA 2D activo. No se activa globalmente ni se usa ASTC en la exportación web sin validar la GPU, para no agrandar costes o introducir incompatibilidad.
+
+### Medición local reproducible
+
+Compatibility (OpenGL por software), ventana 1280×576: 128,0 MB de texturas en reposo, 128,3 MB durante el dash, 128,2 MB durante Retícula y 132,5 MB durante muerte. Antes de cargar el arte anterior bajo demanda, el reposo marcaba 197,3 MB. Se observaron 214 / 234 / 307 / 241 llamadas de dibujo respectivamente. Son lecturas puntuales del motor en escritorio; no equivalen a un perfil de Android ni a FPS medidos en un teléfono.

@@ -4,13 +4,13 @@ const BURST_IDLE := preload("res://assets/characters/alise/sprites/alise_burst_i
 const BURST_DASH := preload("res://assets/characters/alise/sprites/alise_burst_dash_strip.png")
 const HOVER_CELS := preload("res://assets/characters/alise/sprites/alise_burst_hover_strip.png")
 const HOVER_MUZZLES := [Vector2(141.5, 61.0), Vector2(142.5, 61.5), Vector2(143.0, 61.0), Vector2(141.5, 58.0)]
-const SKILL_POSES := {
-	&"reticula": preload("res://assets/characters/alise/sprites/alise_cast_reticula_strip.png"),
-	&"ascuas": preload("res://assets/characters/alise/sprites/alise_cast_ascuas_strip.png"),
-	&"recarga": preload("res://assets/characters/alise/sprites/alise_cast_recarga_strip.png"),
-	&"danza": preload("res://assets/characters/alise/sprites/alise_cast_danza_strip.png"),
-	&"ejecucion": preload("res://assets/characters/alise/sprites/alise_cast_ejecucion_strip.png"),
-	&"escudo": preload("res://assets/characters/alise/sprites/alise_cast_escudo_strip.png")
+const SKILL_PATHS := {
+	&"reticula": "res://assets/characters/alise/sprites/alise_cast_reticula_strip.png",
+	&"ascuas": "res://assets/characters/alise/sprites/alise_cast_ascuas_strip.png",
+	&"recarga": "res://assets/characters/alise/sprites/alise_cast_recarga_strip.png",
+	&"danza": "res://assets/characters/alise/sprites/alise_cast_danza_strip.png",
+	&"ejecucion": "res://assets/characters/alise/sprites/alise_cast_ejecucion_strip.png",
+	&"escudo": "res://assets/characters/alise/sprites/alise_cast_escudo_strip.png"
 }
 const SKILL_TIMING := {
 	&"reticula": Vector3(0.25,0.69,0.83), &"ascuas": Vector3(0.15,0.43,0.58),
@@ -48,21 +48,52 @@ const ART_THIGH = preload("res://assets/characters/alise/thigh.svg")
 const ART_SHIN = preload("res://assets/characters/alise/shin.svg")
 const ART_BOOT = preload("res://assets/characters/alise/boot.svg")
 const ART_GUN = preload("res://assets/characters/alise/gun.svg")
-const ANIME = {
-	"idle": preload("res://assets/characters/alise/sprites/alise_idle_strip.png"),
-	"caminata": preload("res://assets/characters/alise/sprites/alise_caminata_strip.png"),
-	"carrera": preload("res://assets/characters/alise/sprites/alise_carrera_strip.png"),
-	"ataque": preload("res://assets/characters/alise/sprites/alise_ataque_strip.png"),
-	"salto": preload("res://assets/characters/alise/sprites/alise_salto_strip.png"),
-	"doble_salto": preload("res://assets/characters/alise/sprites/alise_doble_salto_strip.png"),
-	"dash": preload("res://assets/characters/alise/sprites/alise_dash_strip.png"),
-	"crouch": preload("res://assets/characters/alise/sprites/alise_crouch_strip.png"),
-	"crouch_attack": preload("res://assets/characters/alise/sprites/alise_crouch_attack_strip.png"),
-	"caminata_ataque": preload("res://assets/characters/alise/sprites/alise_caminata_ataque_strip.png"),
-	"carrera_ataque": preload("res://assets/characters/alise/sprites/alise_carrera_ataque_strip.png"),
-	"salto_ataque": preload("res://assets/characters/alise/sprites/alise_salto_ataque_strip.png"),
-	"doble_salto_ataque": preload("res://assets/characters/alise/sprites/alise_doble_salto_ataque_strip.png")
+const LEGACY_PATHS = {
+	"idle": "res://assets/characters/alise/sprites/alise_idle_strip.png",
+	"caminata": "res://assets/characters/alise/sprites/alise_caminata_strip.png",
+	"carrera": "res://assets/characters/alise/sprites/alise_carrera_strip.png",
+	"ataque": "res://assets/characters/alise/sprites/alise_ataque_strip.png",
+	"salto": "res://assets/characters/alise/sprites/alise_salto_strip.png",
+	"doble_salto": "res://assets/characters/alise/sprites/alise_doble_salto_strip.png",
+	"dash": "res://assets/characters/alise/sprites/alise_dash_strip.png",
+	"crouch": "res://assets/characters/alise/sprites/alise_crouch_strip.png",
+	"crouch_attack": "res://assets/characters/alise/sprites/alise_crouch_attack_strip.png",
+	"caminata_ataque": "res://assets/characters/alise/sprites/alise_caminata_ataque_strip.png",
+	"carrera_ataque": "res://assets/characters/alise/sprites/alise_carrera_ataque_strip.png",
+	"salto_ataque": "res://assets/characters/alise/sprites/alise_salto_ataque_strip.png",
+	"doble_salto_ataque": "res://assets/characters/alise/sprites/alise_doble_salto_ataque_strip.png"
 }
+# Load the old atlas only when the old composition is on screen (crouch or
+# Burst). The HD strip already covers base motion; holding both sets in VRAM
+# added more than 50 MiB before a single skill ran.
+var _legacy_draw_texture: Texture2D
+var _legacy_draw_path := ""
+
+var ANIME: Dictionary:
+	get:
+		return _load_reference_atlases(LEGACY_PATHS)
+
+var SKILL_POSES: Dictionary:
+	get:
+		return _load_reference_atlases(SKILL_PATHS)
+
+func _load_reference_atlases(paths: Dictionary) -> Dictionary:
+	var atlas := {}
+	for clip in paths:
+		atlas[clip] = load(paths[clip])
+	return atlas
+
+func _load_legacy_draw(path: String) -> Texture2D:
+	if _legacy_draw_path != path or _legacy_draw_texture == null:
+		_legacy_draw_texture = load(path) as Texture2D
+		_legacy_draw_path = path
+	return _legacy_draw_texture
+
+func _release_hidden_legacy_atlas() -> void:
+	if not visible:
+		_legacy_draw_texture = null
+		_legacy_draw_path = ""
+
 const COUNTS = {"idle": 4, "caminata": 8, "carrera": 12, "ataque": 12, "salto": 6, "doble_salto": 6, "dash": 6, "crouch": 3, "crouch_attack": 3, "caminata_ataque": 8, "carrera_ataque": 12, "salto_ataque": 6, "doble_salto_ataque": 6}
 # Foot contacts measured from the run atlas, in source pixels.
 const RUN_CONTACT_X := [126.5, 99.0, 71.0, 47.0, 0.0, 0.0, 126.5, 103.25, 75.0, 49.0, 0.0, 0.0]
@@ -123,6 +154,7 @@ var run_bob := 0.0
 @export var show_motion_debug := false
 var debug_label: Label
 func _ready() -> void:
+	visibility_changed.connect(_release_hidden_legacy_atlas)
 	burst_material = ShaderMaterial.new()
 	burst_material.shader = BURST_PALETTE
 	if is_instance_valid(burst_skills):
@@ -281,7 +313,7 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 	queue_redraw()
 
 func _on_skill_cast(id: StringName, _origin: Vector2, _target: Vector2, _direction: float) -> void:
-	if SKILL_POSES.has(id):
+	if SKILL_PATHS.has(id):
 		cast_clip = id
 		cast_age = 0.0
 
@@ -337,7 +369,7 @@ func body_atlas_for(clip: String) -> Texture2D:
 		return BURST_DASH
 	if is_hover_clip(clip):
 		return HOVER_CELS
-	return ANIME[clip]
+	return _load_legacy_draw(LEGACY_PATHS[clip])
 
 func atlas_cel_rect(texture: Texture2D, frame: int) -> Rect2:
 	# A fixed authored cel preserves each boot contact and muzzle anchor,
@@ -481,7 +513,7 @@ func _draw() -> void:
 	var hover_y := burst_hover_offset if sprite_state != "dash" else 0.0
 	var dest := Rect2(-88.0*art_scale + shift_x,50.0-160.0*art_scale-hover_y,176.0*art_scale,168.0*art_scale)
 	if uses_cast_sprite():
-		var pose_atlas: Texture2D = SKILL_POSES[cast_clip]
+		var pose_atlas := _load_legacy_draw(SKILL_PATHS[cast_clip])
 		_draw_recoil_pose(pose_atlas, dest, atlas_cel_rect(pose_atlas, cast_pose_frame()), Vector2.ZERO, 94.0, false)
 		return
 	var tex: Texture2D = body_atlas_for(sprite_state)

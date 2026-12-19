@@ -1,0 +1,14 @@
+{
+  "nombre": "salto",
+  "escala_relativa": 1.0,
+  "frames": 8,
+  "frame_w_alta": 552,
+  "frame_h_alta": 703,
+  "frame_w_media": 276,
+  "frame_h_media": 351,
+  "fps": 10,
+  "loop": false,
+  "mira_a": "derecha",
+  "pivote": "borde inferior = suelo",
+  "linea_suelo_alineada": false
+}

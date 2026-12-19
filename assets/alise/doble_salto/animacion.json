@@ -1,0 +1,14 @@
+{
+  "nombre": "doble_salto",
+  "escala_relativa": 1.0,
+  "frames": 8,
+  "frame_w_alta": 623,
+  "frame_h_alta": 690,
+  "frame_w_media": 311,
+  "frame_h_media": 345,
+  "fps": 12,
+  "loop": false,
+  "mira_a": "derecha",
+  "pivote": "borde inferior = suelo",
+  "linea_suelo_alineada": false
+}

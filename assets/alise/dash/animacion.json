@@ -1,0 +1,14 @@
+{
+  "nombre": "dash",
+  "escala_relativa": 1.0,
+  "frames": 8,
+  "frame_w_alta": 668,
+  "frame_h_alta": 598,
+  "frame_w_media": 334,
+  "frame_h_media": 299,
+  "fps": 16,
+  "loop": true,
+  "mira_a": "derecha",
+  "pivote": "borde inferior = suelo",
+  "linea_suelo_alineada": true
+}

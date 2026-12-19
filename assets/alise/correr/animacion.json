@@ -1,0 +1,14 @@
+{
+  "nombre": "correr",
+  "escala_relativa": 1.35,
+  "frames": 8,
+  "frame_w_alta": 384,
+  "frame_h_alta": 472,
+  "frame_w_media": 192,
+  "frame_h_media": 236,
+  "fps": 14,
+  "loop": true,
+  "mira_a": "derecha",
+  "pivote": "borde inferior = suelo",
+  "linea_suelo_alineada": true
+}

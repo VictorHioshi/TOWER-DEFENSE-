@@ -1,0 +1,14 @@
+{
+  "nombre": "ataque_pistola_b",
+  "escala_relativa": 1.0,
+  "frames": 8,
+  "frame_w_alta": 675,
+  "frame_h_alta": 678,
+  "frame_w_media": 337,
+  "frame_h_media": 339,
+  "fps": 14,
+  "loop": false,
+  "mira_a": "derecha",
+  "pivote": "borde inferior = suelo",
+  "linea_suelo_alineada": true
+}

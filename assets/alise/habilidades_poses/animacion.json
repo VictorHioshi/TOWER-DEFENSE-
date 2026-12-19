@@ -1,0 +1,14 @@
+{
+  "nombre": "habilidades_poses",
+  "escala_relativa": 1.0,
+  "frames": 8,
+  "frame_w_alta": 632,
+  "frame_h_alta": 707,
+  "frame_w_media": 316,
+  "frame_h_media": 353,
+  "fps": 8,
+  "loop": false,
+  "mira_a": "derecha",
+  "pivote": "borde inferior = suelo",
+  "linea_suelo_alineada": false
+}

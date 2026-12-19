@@ -10,6 +10,7 @@ const CROUCH_HEIGHT := 60.0
 const CROUCH_MUZZLE_DROP := 19.0
 const STAND_GROUND_CLEARANCE := 0.5
 var touch_axis := 0.0
+var intent_axis := 0.0
 var touch_jump := false
 var touch_dash := false
 var touch_attack := false
@@ -21,6 +22,7 @@ var shot_count := 0
 var health := 100
 var hurt_left := 0.0
 var combat_fx: Node2D
+@onready var hd_visual: Node2D = get_node_or_null("HDVisual")
 @onready var crimson_skills: Node = get_node_or_null("CrimsonSkills")
 @onready var body_collider: CollisionShape2D = $Collision
 var standing_capsule: CapsuleShape2D
@@ -47,6 +49,8 @@ func receive_hit(amount: int, source: Vector2 = Vector2.INF) -> void:
 	hurt_left = 0.8
 	if is_instance_valid(combat_fx) and combat_fx.is_inside_tree():
 		combat_fx.impact(global_position + Vector2(0,-26), -facing, 2, true)
+	if is_instance_valid(hd_visual):
+		hd_visual.notify_hurt(health == 0, source)
 	if health == 0:
 		health = 100
 		position = Vector2(400,500)
@@ -72,11 +76,17 @@ func fire() -> void:
 	bullet.skill_source = crimson_skills
 	get_parent().add_child(bullet)
 	var muzzle := global_position + Vector2(facing * (48.0 if weapon == 1 else 40.0), -25.0 + (CROUCH_MUZZLE_DROP if is_crouching else 0.0))
+	var visual_muzzle := muzzle
+	if is_instance_valid(hd_visual):
+		visual_muzzle = hd_visual.begin_shot(attack_combo, weapon, attack_duration, facing, muzzle)
 	bullet.global_position = muzzle
+	# The drawn trail leaves the authored gun. The swept physics lane stays
+	# exactly where it already was for enemy hits and collision tests.
+	bullet.visual_launch_offset = visual_muzzle - muzzle
 	if is_instance_valid(crimson_skills):
 		crimson_skills.normal_shot_fired(muzzle, facing)
 		if bullet.infernal_round:
-			crimson_skills.infernal_shot.emit(muzzle, facing, weapon)
+			crimson_skills.infernal_shot.emit(visual_muzzle, facing, weapon)
 func start_crimson_dash() -> bool:
 	if is_crouching or dash_left > 0.0 or dash_cooldown > 0.0 or (not is_on_floor() and air_dashes <= 0):
 		return false
@@ -136,6 +146,7 @@ func _physics_process(delta: float) -> void:
 		axis = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 	if absf(touch_axis) > 0.15:
 		axis = signf(touch_axis) * clampf((absf(touch_axis)-0.15)/0.85,0.0,1.0)
+	intent_axis = axis
 	var jump_pressed := touch_jump or Input.is_action_just_pressed("ui_accept")
 	var dash_pressed := touch_dash or Input.is_action_just_pressed("dash_pc")
 	touch_jump = false
@@ -206,8 +217,10 @@ func _physics_process(delta: float) -> void:
 			_set_motion(&"rise" if velocity.y < 0.0 else &"fall")
 	move_and_slide()
 	if is_instance_valid(combat_fx) and combat_fx.is_inside_tree():
-		combat_fx.dash_sample(global_position, facing, state == &"dash")
+		combat_fx.dash_sample(global_position, facing, state == &"dash" and (not is_instance_valid(hd_visual) or hd_visual.frames == null or crimson_skills.burst_left > 0.0))
 	$Rig.update_motion(delta, get_real_velocity().x, state == &"dash")
+	if is_instance_valid(hd_visual):
+		hd_visual.step(delta, get_real_velocity().x, velocity.y, is_on_floor(), state == &"dash", air_jump)
 
 func _set_motion(next: StringName) -> void:
 	if next != state:

@@ -35,6 +35,13 @@ func set_camera(value: Camera2D) -> void:
 func is_hitstopped() -> bool:
 	return hitstop_left > 0.0
 
+func shot_shake(direction: float, amount: float) -> void:
+	if shake_left > 0.08:
+		return # Don't replace stronger hit shake with base-fire recoil.
+	shake_left = maxf(shake_left, 0.075)
+	shake_strength = maxf(shake_strength, amount * 3.4)
+	shake_direction = direction
+
 func impact(world_at: Vector2, direction: float, kind: int, damage_to_player: bool = false) -> void:
 	confirmed_hits += 1
 	var heavy := kind == 2

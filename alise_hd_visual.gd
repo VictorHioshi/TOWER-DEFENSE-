@@ -1,0 +1,334 @@
+extends Node2D
+## One presentation state resolver. The motor still owns every action.
+
+enum Pose { IDLE, RUN, RISE, APEX, FALL, LAND, DOUBLE_JUMP, DASH, DODGE, ATTACK, HURT, DEATH, SKILL, LEGACY }
+const FRAMES_PATH := "res://assets/alise/alise_hd_sprite_frames.tres"
+const PROVISIONAL := {
+	Pose.IDLE: [&"ataque_pistola", 0],
+	Pose.HURT: [&"salto", 7],
+}
+const SKILLS := {
+	&"reticula": Vector2(1, 0.25), &"ascuas": Vector2(2, 0.24),
+	&"recarga": Vector2(4, 0.14), &"danza": Vector2(0, 0.13),
+	&"ejecucion": Vector2(5, 0.25), &"escudo": Vector2(3, 0.13),
+	&"burst": Vector2(7, 0.22), &"rafaga": Vector2(0, 0.12),
+}
+const DEFAULT_MUZZLE := Vector2(40.0, -25.0)
+const FOOT := Vector2(0.0, 50.0)
+const RUN_PLANT_X := [157.0, 66.0, 78.0, 42.0, 152.0, 66.0, 68.0, 41.0]
+const ATTACKS := [&"ataque_pistola", &"ataque_pistola_b"]
+
+@export_range(0.15, 0.60, 0.005) var alise_screen_scale := 0.35
+@onready var body: AnimatedSprite2D = $Body
+@onready var muzzle: Marker2D = $Muzzle
+@onready var motor = get_parent()
+@onready var kit = get_node("../CrimsonSkills")
+@onready var legacy = get_node("../Rig")
+
+var frames: SpriteFrames
+var motion_fx: Node2D
+var pose: Pose = Pose.IDLE
+var age := 0.0
+var seconds := 0.0
+var land_left := 0.0
+var dodge_left := 0.0
+var hurt_left := 0.0
+var shot_age := INF
+var shot_duration := 0.24
+var shot_weapon := 0
+var shooting_dir := 1.0
+var shot_clip: StringName = ATTACKS[0]
+var skill_id: StringName = &""
+var skill_left := 0.0
+var prev_grounded := false
+var prev_dash := false
+var prev_air_jump := true
+var initialized := false
+var death_sprite: AnimatedSprite2D
+var death_age := INF
+
+func _ready() -> void:
+	if not ResourceLoader.exists(FRAMES_PATH):
+		return
+	frames = load(FRAMES_PATH) as SpriteFrames
+	if frames == null:
+		return
+	body.sprite_frames = frames
+	body.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	body.centered = true
+	var glow := CanvasItemMaterial.new()
+	glow.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	material = glow # Only custom draw on this node; Body has its own blend/flash.
+	muzzle.position = DEFAULT_MUZZLE
+	kit.ability_fx.connect(_skill)
+	_play_frame(PROVISIONAL[Pose.IDLE][0], 0, false)
+	_install_world_presenters.call_deferred()
+
+func _install_world_presenters() -> void:
+	if not is_inside_tree():
+		return
+	var motion_path := "res://alise_motion_fx.gd"
+	if ResourceLoader.exists(motion_path):
+		motion_fx = load(motion_path).new()
+		motor.get_parent().add_child(motion_fx)
+	death_sprite = body.duplicate() as AnimatedSprite2D
+	death_sprite.visible = false
+	death_sprite.animation = &"muerte"
+	death_sprite.z_index = 1
+	motor.get_parent().add_child(death_sprite)
+
+func _exit_tree() -> void:
+	if is_instance_valid(motion_fx):
+		motion_fx.queue_free()
+	if is_instance_valid(death_sprite):
+		death_sprite.queue_free()
+
+func _skill(id: StringName, _at: Vector2, _target: Vector2, _direction: float) -> void:
+	if SKILLS.has(id):
+		skill_id = id
+		skill_left = SKILLS[id].y
+
+func has_hd_body() -> bool:
+	return frames != null and body.visible
+
+func _clip_scale(clip: StringName) -> float:
+	return alise_screen_scale * (1.35 if clip == &"correr" else 1.0)
+
+func _play_frame(clip: StringName, cell: int, left: bool) -> void:
+	if body.animation != clip:
+		body.animation = clip
+	body.set_frame_and_progress(clampi(cell, 0, frames.get_frame_count(clip)-1), 0.0)
+	body.flip_h = left
+	var tex := frames.get_frame_texture(clip, body.frame)
+	body.offset = Vector2(0.0, -tex.get_height() * 0.5)
+	body.scale = Vector2.ONE * _clip_scale(clip)
+	body.position = FOOT
+	body.skew = 0.0
+	body.rotation = 0.0
+
+func _shot_cell() -> int:
+	if shot_age >= shot_duration:
+		return 7
+	# Paint the already-extended arm on the accepted shot tick. No delayed
+	# projectile, extra rounds, or cooldown change for the new drawings.
+	var time := shot_age / shot_duration
+	if time < 0.37:
+		return 3 if shot_clip == ATTACKS[1] else clampi(2 + int(time * 8.2), 2, 4)
+	return clampi(5 + int((time - 0.37) * 5.0), 5, 7)
+
+func begin_shot(combo: int, kind: int, duration: float, direction: float, fallback: Vector2) -> Vector2:
+	if frames == null or kit.burst_left > 0.0 or motor.is_crouching:
+		return fallback
+	shot_clip = ATTACKS[(combo + 1) % 2]
+	shot_weapon = kind
+	shot_duration = duration
+	shot_age = 0.0
+	shooting_dir = direction
+	_play_frame(shot_clip, _shot_cell(), direction < 0.0)
+	_update_muzzle()
+	if is_instance_valid(motor.combat_fx):
+		motor.combat_fx.shot_shake(direction, [0.65, 0.45, 1.13][kind])
+	return muzzle.global_position
+
+func _update_muzzle() -> void:
+	var coord := _muzzle_pixel(shot_clip, body.frame)
+	var size := frames.get_frame_texture(shot_clip, body.frame).get_size()
+	var local := coord - Vector2(size.x * 0.5, size.y)
+	muzzle.position = body.transform * Vector2(local.x * shooting_dir, local.y)
+
+func _muzzle_pixel(clip: StringName, cell: int) -> Vector2:
+	# Authored against the delivered 50% cels. The marker is mirrored around
+	# x=0, not around a changing alpha bounding box.
+	const PISTOL := [Vector2(288,74), Vector2(289,63), Vector2(292,57), Vector2(285,15), Vector2(252,170), Vector2(241,213)]
+	const PISTOL_B := [Vector2(325,127), Vector2(332,128), Vector2(287,53), Vector2(323,36), Vector2(329,104), Vector2(160,259)]
+	return (PISTOL_B if clip == ATTACKS[1] else PISTOL)[clampi(cell-2, 0, 5)]
+
+func notify_hurt(fatal: bool, source: Vector2) -> void:
+	if frames == null:
+		return
+	hurt_left = 0.20 if not fatal else 0.0
+	shooting_dir = motor.facing if source == Vector2.INF else (1.0 if source.x >= motor.global_position.x else -1.0)
+	if fatal:
+		pose = Pose.DEATH
+		_begin_death()
+	else:
+		_present_hurt(0.0)
+		body.visible = true
+		legacy.visible = false
+		var vfx := get_node_or_null("/root/VFXManager")
+		if is_instance_valid(vfx):
+			vfx.flash_enemy(body)
+
+func _present_hurt(elapsed: float) -> void:
+	var tmp: Array = PROVISIONAL[Pose.HURT]
+	_play_frame(tmp[0], tmp[1], motor.facing < 0.0)
+	# Visual-only torso recoil. The collider is never moved.
+	body.skew = -shooting_dir * 0.13 * sin(PI * clampf(elapsed / 0.20, 0.0, 1.0))
+
+func _begin_death() -> void:
+	if not is_instance_valid(death_sprite):
+		return
+	death_age = 0.0
+	death_sprite.global_position = to_global(FOOT)
+	death_sprite.reset_physics_interpolation()
+	death_sprite.scale = Vector2.ONE * _clip_scale(&"muerte")
+	death_sprite.flip_h = motor.facing < 0.0
+	death_sprite.modulate = Color.WHITE
+	death_sprite.visible = true
+	_draw_death_frame(0)
+	if is_instance_valid(motion_fx):
+		motion_fx.death(death_sprite.position - FOOT, motor.facing)
+
+func _draw_death_frame(cell: int) -> void:
+	death_sprite.set_frame_and_progress(cell, 0.0)
+	death_sprite.offset = Vector2(0, -frames.get_frame_texture(&"muerte", cell).get_height() * 0.5)
+
+func _process(delta: float) -> void:
+	if death_age == INF or not is_instance_valid(death_sprite):
+		return
+	death_age += delta
+	var fps := frames.get_animation_speed(&"muerte")
+	var slow_age := minf(death_age, 0.25) * 0.56 + maxf(0, death_age - 0.25)
+	var last := frames.get_frame_count(&"muerte") - 1
+	_draw_death_frame(mini(last, int(slow_age * fps)))
+	# Hold the final cel without looping; fade after the existing instant respawn.
+	var fade_at := float(last + 1) / fps + 0.22
+	death_sprite.modulate.a = 1.0 - smoothstep(fade_at, fade_at + 0.27, death_age)
+	if death_sprite.modulate.a <= 0.0:
+		death_sprite.visible = false
+		death_age = INF
+
+func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_available: bool) -> void:
+	if frames == null:
+		return
+	seconds += dt
+	age += dt
+	hurt_left = maxf(hurt_left-dt, 0.0)
+	land_left = maxf(land_left-dt, 0.0)
+	dodge_left = maxf(dodge_left-dt, 0.0)
+	skill_left = maxf(skill_left-dt, 0.0)
+	var new_shot := shot_age == 0.0
+	if not new_shot:
+		shot_age += dt
+	var feet := to_global(FOOT)
+	if initialized:
+		if grounded and not prev_grounded:
+			land_left = 0.09
+			if is_instance_valid(motion_fx):
+				motion_fx.land(feet)
+		if dashing and not prev_dash and kit.burst_left <= 0.0 and is_instance_valid(motion_fx):
+			motion_fx.dash_start(feet - FOOT, motor.facing)
+		if prev_dash and not dashing and kit.burst_left <= 0.0:
+			dodge_left = 0.22 if grounded else 0.0
+			if is_instance_valid(motion_fx):
+				motion_fx.dash_end(feet - FOOT, motor.facing)
+				if dodge_left > 0.0 and absf(motor.intent_axis) < 0.15:
+					motion_fx.dodge(feet - FOOT, motor.facing)
+		if prev_air_jump and not jump_available and not grounded and is_instance_valid(motion_fx):
+			motion_fx.double_jump(feet - FOOT, motor.facing)
+	prev_grounded = grounded
+	prev_dash = dashing
+	prev_air_jump = jump_available
+	initialized = true
+	var next := _resolve(vx, vy, grounded, dashing, jump_available)
+	if next != pose:
+		pose = next
+		age = 0.0
+	body.visible = pose != Pose.LEGACY
+	legacy.visible = not body.visible
+	var left: bool = legacy.visual_facing < 0.0
+	match pose:
+		Pose.IDLE:
+			_play_frame(PROVISIONAL[Pose.IDLE][0], 0, left)
+			var breath := sin(seconds * TAU / 1.2)
+			body.scale.y *= 1.0 + 0.015 * breath
+			body.skew = breath * 0.008
+		Pose.RUN:
+			var count := frames.get_frame_count(&"correr")
+			var stride: float = legacy.gait.phase * count
+			_play_frame(&"correr", int(stride) % count, left)
+			# Small stance-only correction; cap it so frame changes cannot move the whole character.
+			var support: float = RUN_PLANT_X[body.frame]
+			var target_x := 26.0 - fposmod(stride, 4.0)*12.0
+			var shift := clampf(target_x - (support - 96.0)*body.scale.x, -8.0, 8.0)
+			body.position.x = -shift if left else shift
+		Pose.RISE:
+			_play_frame(&"salto", 0 if vy < -410.0 else 1, left)
+		Pose.APEX:
+			_play_frame(&"salto", 2 if vy < 0.0 else 3, left)
+		Pose.FALL:
+			_play_frame(&"salto", 4 if vy < 300.0 else 5, left)
+		Pose.LAND:
+			_play_frame(&"salto", 6 if land_left > 0.043 else 7, left)
+		Pose.DOUBLE_JUMP:
+			_play_frame(&"doble_salto", clampi(int(age * frames.get_animation_speed(&"doble_salto")), 0, 7), left)
+		Pose.DASH:
+			# Fit the authored 16 fps cycle to the existing dash envelope.
+			var progress := 1.0 - float(motor.dash_left) / float(motor.DASH_TIME)
+			_play_frame(&"dash", clampi(int(progress * 8.0), 0, 7), left)
+			_echo_dash()
+		Pose.DODGE:
+			# Presentation of recovery from existing neutral ground dash.
+			_play_frame(&"esquiva", clampi(int((age / 0.22) * 8.0), 0, 7), left)
+		Pose.ATTACK:
+			_play_frame(shot_clip, _shot_cell(), shooting_dir < 0.0)
+			var kick := 1.0 - smoothstep(0.012, 0.11, shot_age)
+			body.skew = -shooting_dir * kick * [0.047, 0.035, 0.075][shot_weapon]
+			_update_muzzle()
+		Pose.HURT:
+			_present_hurt(0.20 - hurt_left)
+		Pose.SKILL:
+			_play_frame(&"habilidades_poses", int(SKILLS[skill_id].x), left)
+		Pose.LEGACY:
+			pass
+	if new_shot:
+		shot_age = dt
+	queue_redraw()
+
+func _resolve(vx: float, vy: float, grounded: bool, dashing: bool, jump_available: bool) -> Pose:
+	if hurt_left > 0.0:
+		return Pose.HURT
+	if dashing:
+		return Pose.LEGACY if kit.burst_left > 0.0 else Pose.DASH
+	if skill_left > 0.0 and (skill_id == &"burst" or kit.burst_left <= 0.0) and grounded and absf(vx) < 38.0 and not motor.is_crouching:
+		return Pose.SKILL
+	if kit.burst_left > 0.0 or motor.is_crouching:
+		return Pose.LEGACY
+	if shot_age < shot_duration and motor.attack_left > 0.0:
+		var moving: bool = not grounded or absf(motor.intent_axis) >= 0.15
+		if _shot_cell() < 5 or not moving:
+			return Pose.ATTACK
+	if not grounded:
+		if not jump_available:
+			return Pose.DOUBLE_JUMP
+		if absf(vy) <= 96.0:
+			return Pose.APEX
+		return Pose.RISE if vy < 0.0 else Pose.FALL
+	if land_left > 0.0:
+		return Pose.LAND
+	if dodge_left > 0.0 and absf(motor.intent_axis) < 0.15:
+		return Pose.DODGE
+	return Pose.RUN if absf(vx) > 19.0 else Pose.IDLE
+
+func _echo_dash() -> void:
+	if not is_instance_valid(motion_fx):
+		return
+	var tex := frames.get_frame_texture(&"dash", body.frame) as AtlasTexture
+	if tex == null:
+		return
+	var size := tex.get_size() * body.scale
+	var mirror := Transform2D(Vector2(-1 if body.flip_h else 1, 0), Vector2.DOWN, body.global_position)
+	motion_fx.dash_sample(mirror, tex.atlas, tex.region, Rect2(Vector2(-size.x * 0.5, -size.y), size))
+
+func _draw() -> void:
+	if frames == null or pose != Pose.ATTACK or shot_age > 0.056:
+		return
+	var life := 1.0 - shot_age / 0.056
+	var at := muzzle.position
+	var dir := Vector2(shooting_dir, 0.0)
+	var power: float = [1.0, 0.8, 1.3][shot_weapon]
+	if kit.reload_left > 0.0:
+		power *= 1.25
+	draw_circle(at, 11.0*power*life, Color(1.0, 0.37, 0.13, life * 0.29), true, -1.0, true)
+	draw_colored_polygon(PackedVector2Array([at + Vector2(0, 5), at + dir * (27.0 * power), at - Vector2(0, 5), at - dir * 4.0]), Color(1, 0.75, 0.42, life))
+	draw_line(at, at + dir * 14.0*power, Color(1.0, 0.96, 0.79, life), 2.4, true)

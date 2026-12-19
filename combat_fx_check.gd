@@ -59,9 +59,10 @@ func verify() -> void:
 	alise.touch_axis = 1.0
 	alise.touch_dash = true
 	await ticks(4)
-	expect(alise.state == &"dash" and not fx.trail.is_empty(), "An actual dash did not create a trail.")
+	var motion = alise.get_node("HDVisual").motion_fx
+	expect(alise.state == &"dash" and is_instance_valid(motion) and motion.active_counts().x > 0 and fx.trail.is_empty(), "An actual dash did not draw one HD trail owner.")
 	await ticks(28)
-	expect(fx.trail.is_empty(), "Dash trail did not fade after the dash.")
+	expect(motion.active_counts().x == 0 and fx.trail.is_empty(), "Dash trail did not fade after the dash.")
 	expect(fx.confirmed_hits == 1, "Dash itself counted as an impact.")
 	alise.receive_hit(20)
 	alise.receive_hit(20)

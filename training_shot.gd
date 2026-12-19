@@ -2,6 +2,8 @@ extends Node2D
 var direction := 1.0
 var kind := 0
 var life := 0.65
+var visual_launch_offset := Vector2.ZERO
+var visual_age := 0.0
 var damage_override := 0
 var crimson_enhanced := false
 var infernal_round := false
@@ -27,6 +29,9 @@ func _physics_process(delta: float) -> void:
 	var fx := get_tree().get_first_node_in_group(&"aod_combat_fx")
 	if is_instance_valid(fx) and fx.is_hitstopped():
 		return
+	visual_age += delta
+	if visual_age <= 0.095 and not visual_launch_offset.is_zero_approx():
+		queue_redraw()
 	var previous := global_position
 	if _follows_nozzle:
 		cannon_travel += (1330.0 if phantom_cannon else 1150.0) * delta
@@ -54,12 +59,17 @@ func _physics_process(delta: float) -> void:
 					skill_source.register_damage(before - boss.hp)
 				if is_instance_valid(fx):
 					fx.impact(impact_at, direction, kind)
+				var presenter := get_node_or_null("/root/VFXManager")
+				if is_instance_valid(presenter):
+					presenter.flash_enemy(boss)
+					presenter.damage_number(impact_at + Vector2(0, -31), before - boss.hp, kind == 2)
 			queue_free()
 			return
 	life -= delta
 	if life <= 0.0:
 		queue_free()
 func _draw() -> void:
+	draw_set_transform(visual_launch_offset * (1.0-smoothstep(0.0, 0.08, visual_age)))
 	var tint := Color("#ffb45e") if kind == 2 else Color("#b7eaff")
 	if phantom_cannon:
 		var tail := _cannon_tangent
