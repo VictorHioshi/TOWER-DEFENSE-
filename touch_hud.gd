@@ -96,13 +96,19 @@ func _input(event: InputEvent) -> void:
 		queue_redraw()
 	elif event is InputEventScreenDrag and event.index == finger:
 		var local = make_input_local(event)
-		var offset: Vector2 = (local.position - origin).limit_length(R)
+		var raw: Vector2 = local.position - origin
+		var offset: Vector2 = raw.limit_length(R)
 		knob = origin + offset
 		var threshold := CROUCH_EXIT if motor.touch_crouch else CROUCH_ENTER
 		motor.touch_crouch = offset.y >= threshold and offset.y > absf(offset.x) * 1.1
-		motor.touch_axis = clampf(offset.x / R, -1.0, 1.0) if absf(offset.x) > 10.0 else 0.0
+		motor.touch_axis = horizontal_axis(raw.x)
 		queue_redraw()
 		get_viewport().set_input_as_handled()
+
+static func horizontal_axis(x: float) -> float:
+	# Full forward input depends on how far the finger moved sideways.
+	# A simultaneous slight vertical drag must not slow a side-scroller.
+	return clampf(x / R, -1.0, 1.0) if absf(x) > 10.0 else 0.0
 
 func _press_action(action: StringName, index: int) -> void:
 	match action:

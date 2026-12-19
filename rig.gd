@@ -112,6 +112,18 @@ const COUNTS = {"idle": 4, "caminata": 8, "carrera": 12, "ataque": 12, "salto": 
 # Foot contacts measured from the run atlas, in source pixels.
 const RUN_CONTACT_X := [126.5, 99.0, 71.0, 47.0, 0.0, 0.0, 126.5, 103.25, 75.0, 49.0, 0.0, 0.0]
 const RUN_ART_SCALE := 0.78
+# The two six-cel dash strips were painted larger than the run strip,
+# mainly on the stretched stride and final upright frames. Keep the
+# loading crouch and stylized extension, but calibrate each to the
+# run's ~94 px standing scale about the same belt axis and boot plane.
+const DASH_FIT: Array[Vector2] = [
+	Vector2(0.96, 1.00), Vector2(0.94, 0.970), Vector2(0.93, 0.925),
+	Vector2(0.84, 0.950), Vector2(0.92, 0.940), Vector2(0.93, 0.905),
+]
+const BURST_DASH_FIT: Array[Vector2] = [
+	Vector2(0.96, 0.995), Vector2(0.92, 0.970), Vector2(0.91, 0.930),
+	Vector2(0.85, 0.940), Vector2(0.91, 0.930), Vector2(0.92, 0.905),
+]
 const ATLAS_CEL := Vector2i(352, 336)
 const RUN_STEP_REACH := 28.0
 const RUN_STANCE_PHASE := 1.0 / 3.0
@@ -417,24 +429,30 @@ func atlas_cel_rect(texture: Texture2D, frame: int) -> Rect2:
 	var origin := Vector2i(frame % columns, row) * ATLAS_CEL
 	return Rect2(Vector2(origin), Vector2(ATLAS_CEL))
 
-func base_dash_echo() -> Dictionary:
-	if is_burst_form or sprite_state != "dash":
-		return {}
-	var texture: Texture2D = MOTION_ATLASES.dash
+func dash_visual_destination() -> Rect2:
+	var fit := BURST_DASH_FIT if is_burst_form else DASH_FIT
+	var scale_px: Vector2 = fit[clampi(sprite_frame, 0, fit.size() - 1)] * RUN_ART_SCALE
+	# Logical x=88 and y=160 are the unchanged world anchors. The rig
+	# applies facing outside this rect, so both sides use the same fit.
+	return Rect2(Vector2(-88.0 * scale_px.x, 50.0 - 160.0 * scale_px.y),
+		Vector2(176.0, 168.0) * scale_px)
+
+func _dash_echo_recipe(texture: Texture2D) -> Dictionary:
 	return {
 		"texture": texture,
 		"source": atlas_cel_rect(texture, sprite_frame),
-		"dest": Rect2(-88.0*RUN_ART_SCALE,50.0-160.0*RUN_ART_SCALE,176.0*RUN_ART_SCALE,168.0*RUN_ART_SCALE)
+		"dest": dash_visual_destination(),
 	}
+
+func base_dash_echo() -> Dictionary:
+	if is_burst_form or sprite_state != "dash":
+		return {}
+	return _dash_echo_recipe(MOTION_ATLASES.dash)
 
 func burst_dash_echo() -> Dictionary:
 	if not is_burst_form or sprite_state != "dash":
 		return {}
-	return {
-		"texture": BURST_DASH,
-		"source": atlas_cel_rect(BURST_DASH, sprite_frame),
-		"dest": Rect2(-88.0*RUN_ART_SCALE,50.0-160.0*RUN_ART_SCALE,176.0*RUN_ART_SCALE,168.0*RUN_ART_SCALE)
-	}
+	return _dash_echo_recipe(BURST_DASH)
 
 func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: float, color: Color) -> void:
 	var joint := origin + Vector2.DOWN.rotated(a)*l1
@@ -659,10 +677,15 @@ func _draw_muzzle_flash(at: Vector2, life: float) -> void:
 	draw_line(at, at + Vector2(width * 0.64, -1), Color(1.0, 0.97, 0.84, life), 2.8 * size, true)
 
 func _draw() -> void:
+	if sprite_state == "dash":
+		var dash_texture := body_atlas_for("dash")
+		draw_texture_rect_region(dash_texture, dash_visual_destination(),
+			atlas_cel_rect(dash_texture, sprite_frame))
+		return
 	var art_scale := RUN_ART_SCALE
 	var hovered := is_hover_clip(sprite_state)
 	var shift_x := run_foot_offset() if _is_run_clip() else (_handoff_x if _is_walk_clip() else 0.0)
-	var hover_y := burst_hover_offset if sprite_state != "dash" else 0.0
+	var hover_y := burst_hover_offset
 	var dest := Rect2(-88.0*art_scale + shift_x,50.0-160.0*art_scale-hover_y,176.0*art_scale,168.0*art_scale)
 	if uses_cast_sprite():
 		var pose_atlas := _load_legacy_draw(SKILL_PATHS[cast_clip])

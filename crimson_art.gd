@@ -37,6 +37,9 @@ const DURATIONS := {
 	&"escudo": 0.60, &"escudo_impact": 0.36, &"burst": 1.10,
 	&"rafaga": 0.51, &"embestida": 0.52, &"canon_tiro": 0.16
 }
+# Each palette separates the familiar three forms without a broad screen tint.
+const CANNON_IGNITION_COLORS := [Color("#ffad65"), Color("#fff1a0"), Color("#ff643f")]
+const CANNON_FLASH_TAIL := [0.085, 0.113, 0.150]
 var ticks := 0.0
 var last_position := Vector2.ZERO
 var motifs: Array[Dictionary] = []
@@ -172,10 +175,16 @@ func _effect(id: StringName, origin: Vector2, target: Vector2, direction: float)
 				_emit(barrel,10,cast_serial+i*13,Ink.SPARK,GOLD,Vector2(direction,-0.02),0.49,304.0,0.37)
 				_emit(barrel,3,cast_serial+i*19,Ink.SMOKE,ASH,Vector2(direction,-0.66),0.44,84.0,0.34)
 			motifs.back().muzzles = locked
+			motifs.back().form = skills.cannon_form()
 		&"canon_tiro":
+			var form: int = skills.cannon_form()
+			motifs.back().form = form
 			for i in range(2):
 				var at := a if i == 0 else b
-				_emit(at,4,cast_serial+i*11,Ink.SPARK,GOLD,Vector2(direction,0.20),0.48,188.0,0.23)
+				var spread: float = [0.54,0.19,0.77][form]
+				var speed: float = [175.0,238.0,197.0][form]
+				_emit(at,4 if form<2 else 5,cast_serial+i*11,Ink.SPARK,CANNON_IGNITION_COLORS[form],
+					Vector2(direction,0.11),spread,speed,0.22)
 				_emit(at,2,cast_serial+i*17,Ink.SMOKE,ASH,Vector2(direction,-0.54),0.42,73.0,0.23)
 		&"embestida":
 			skill_dash = true
@@ -478,14 +487,49 @@ func _draw_cannons(d: float) -> void:
 		burn_trailing_body(w, h, form, i, reveal, ignition)
 		draw_texture_rect(image, Rect2(x,-h*0.5,w*squeeze,h), false,
 			Color(1, 1, 1, reveal * (0.81 + 0.19 * f)))
-		draw_circle(Vector2(pivot-1.0, 0), 3.0 + local_kick * 2.0 + ignition * 1.4,
-			Color(CORE, reveal * (0.49 + 0.47 * local_kick)), true, -1, true)
+		_cannon_energy(form,x,w*squeeze,h,i,reveal,local_kick,ignition)
+		draw_circle(Vector2(pivot-1.0, 0), 2.25 + local_kick * 2.0 + ignition * 1.4,
+			Color(CORE, reveal * (0.31 + 0.52 * local_kick)), true, -1, true)
 		if infernal_active:
 			draw_circle(Vector2(pivot-4,0),12.0,Color(EMBER,reveal*0.24),true,-1,true)
 			draw_line(Vector2(pivot-15,0),Vector2(pivot+2,0),Color(EMBER,reveal*0.88),2.25,true)
 		if ignition > 0.03:
 			draw_ignition(Vector2(pivot * 0.28, -1.0), w, ignition * reveal)
 	draw_set_transform(Vector2.ZERO)
+
+# Compact illumination follows the barrel through its recoil/morph, not Alise's camera.
+func _cannon_energy(form: int, left: float, span: float, h: float, index: int, visible: float,
+		kick: float, ignition: float) -> void:
+	var tint: Color = CANNON_IGNITION_COLORS[form]
+	var phase := ticks * (2.20 if form==1 else 1.55)+float(index)*0.41
+	var flicker := 0.5+0.5*sin(phase*TAU)
+	var power := visible*clampf(0.38+0.33*kick+0.30*ignition,0.0,0.93)
+	match form:
+		0:
+			# Two tiny hearths pulse on the short pistol body in counterpoint.
+			for i in range(2):
+				var node := Vector2(left+span*(0.41+0.26*float(i)), -h*0.09)
+				var beat := flicker if i == 0 else 1.0-flicker
+				draw_circle(node,4.5+2.0*beat,Color(tint,power*0.22),true,-1,true)
+				_flame_triangle(node+Vector2(-2.8,0),node+Vector2(2.8,-2.8),node+Vector2(2.3,2.6),Color(CORE,power*(0.37+0.42*beat)))
+		1:
+			# Rifle: twin straight rails and one moving heat packet, clipped to their length.
+			var lo := left+span*0.37
+			var hi := left+span*0.88
+			for height in [-0.23,-0.075]:
+				var y: float = h*height
+				draw_line(Vector2(lo,y),Vector2(hi,y),Color(tint,power*0.39),1.4,true)
+				var p := lerpf(lo,hi,fposmod(phase+float(height),1.0))
+				draw_line(Vector2(maxf(lo,p-12.0),y),Vector2(minf(hi,p+5.0),y),Color(CORE,power*0.91),1.9,true)
+		2:
+			# Magnum: rotating weight around the large drum rather than a glowing rail.
+			var drum := Vector2(left+span*0.475,-h*0.054)
+			var radius := clampf(span*0.078,5.1,9.4)
+			draw_circle(drum,radius*0.78,Color(tint,power*0.40),true,-1,true)
+			for i in range(3):
+				var theta := phase*2.3+TAU*float(i)/3.0
+				arc(drum,radius,theta,theta+0.79,tint,power*0.93,1.7)
+			flare(drum,3.0+1.2*kick,power*0.61,tint)
 
 func burn_trailing_body(w: float, h: float, form: int, index: int, opacity: float, ignition: float) -> void:
 	# Short gold tongues for pistols, long jets for rifles, thick plumes for the Magnum.
@@ -688,10 +732,9 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 				var barrel := muzzles[i]
 				var muzzle_fade := 1.0 - smoothstep(0.008,0.135,t)
 				var jet := Vector2(d*lerpf(22.0,86.0,smoothstep(0.0,0.10,t)),0.0)
+				_draw_cannon_shot(barrel,d,int(fx.get("form",0)),t,true)
 				if muzzle_fade > 0.015:
-					flare(barrel,19.0+9.0*muzzle_fade,muzzle_fade,GOLD)
-					flame_ribbon(barrel,barrel+jet*0.47+Vector2(0,11.0),barrel+jet,12.0,muzzle_fade*0.92)
-					flame_ribbon(barrel,barrel+jet*0.62-Vector2(0,10.0),barrel+jet*0.89,7.2,muzzle_fade*0.83)
+					flame_ribbon(barrel,barrel+jet*0.47+Vector2(0,11.0),barrel+jet,9.0,muzzle_fade*0.82)
 				if t < 0.32:
 					var shell := 1.0-smoothstep(0.025,0.32,t)
 					draw_set_transform(barrel+Vector2(d*76.0*t,0),0.0,Vector2(0.30,1.0))
@@ -699,17 +742,9 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 					arc(Vector2.ZERO,18.0+110.0*t,-1.75,0.66,EMBER,shell*0.73,4.6)
 					draw_set_transform(Vector2.ZERO)
 		&"canon_tiro":
-			var life := 1.0-smoothstep(0.016,0.13,t)
-			if life <= 0.015:
-				return
+			var form: int = int(fx.get("form",0))
 			for i in range(2):
-				var nozzle := a if i == 0 else b
-				flare(nozzle,lerpf(10.0,21.0,life),life,GOLD)
-				var w := 11.0+life*13.0
-				var lance := PackedVector2Array([nozzle+Vector2(-2*d,0),nozzle+Vector2(5*d,-5*life),
-						nozzle+Vector2(w*d,3.0*fade),nozzle+Vector2(5*d,7*life)])
-				draw_colored_polygon(lance,Color(ORANGE,life*0.65))
-				ray(nozzle,nozzle+Vector2(w*0.72*d,2.2),life,2.15,GOLD)
+				_draw_cannon_shot(a if i==0 else b,d,form,t,false)
 		&"embestida":
 			var skill_active: bool = skill_dash and player.state == &"dash"
 			var tip: Vector2 = fx.to + Vector2(28.0*d,-10.0)
@@ -859,6 +894,38 @@ func _reload_seal(hub: Vector2, age: float) -> void:
 			var retreat := lerpf(16.0,6.0,build)
 			ray(socket+axis*retreat,socket+axis*3.0,fade*(0.40+0.33*charge),1.8,GOLD)
 	flare(hub,10.0+12.0*charge,charge*0.86,GOLD)
+
+func _draw_cannon_shot(at: Vector2, d: float, form: int, age: float, charged: bool) -> void:
+	var tail: float = CANNON_FLASH_TAIL[form]
+	var life := 1.0-smoothstep(0.012,tail+0.02*float(charged),age)
+	if life <= 0.018:
+		return
+	var amp := 1.28 if charged else 1.0
+	var tint: Color = CANNON_IGNITION_COLORS[form]
+	match form:
+		0:
+			# Pistol: short snap and two petal tips, not a beam.
+			flare(at,17.0*amp,life*0.9,tint)
+			for i in range(2):
+				var rise := (float(i)*2.0-1.0)*7.0
+				flame_ribbon(at,at+Vector2(8.0*d,rise),at+Vector2(24.0*d*amp,rise*0.65),4.0,life*0.76)
+		1:
+			# Rifle: thin lance with a split rail exit.
+			var tip := at+Vector2((35.0+8.0*(1.0-life))*d*amp,0)
+			ray(at,tip,life,2.8,tint)
+			flare(at,12.0*amp,life*0.84,tint)
+			for i in range(2):
+				var rise := (float(i)*2.0-1.0)*4.2
+				draw_line(at+Vector2(2.0*d,rise),tip+Vector2(-6.0*d,rise*0.48),Color(tint,life*0.79),1.1,true)
+		2:
+			# Magnum: heavy funnel and a narrow side-on pressure hoop.
+			var r := lerpf(8.0,21.0,1.0-life)*amp
+			var head := at+Vector2(d*(12.0+13.0*(1.0-life)),0)
+			flare(at,22.0*amp,life*0.86,tint)
+			flame_ribbon(at,at+Vector2(11.0*d,-6.0),head+Vector2(14.0*d,2.0),8.0*amp,life*0.75)
+			draw_set_transform(head,0.0,Vector2(0.43,1.0))
+			arc(Vector2.ZERO,r,-PI,PI,tint,life*0.81,2.1)
+			draw_set_transform(Vector2.ZERO)
 
 func _shield_fracture(contact: Vector2, d: float, age: float, progress: float) -> void:
 	var rim := 1.0-smoothstep(0.02,0.29,age)
