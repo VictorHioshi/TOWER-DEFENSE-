@@ -35,7 +35,7 @@ const NAMES: Array[String] = [
 ]
 const KEYS: Array[String] = ["1", "2", "3", "4", "5", "6", "B", "7", "8"]
 const DETAILS: Array[String] = [
-	"Retícula de Ataque Carmesí · Disparo dirigido hacia delante.",
+	"Retícula de Ataque Carmesí · Fija al enemigo y dispara una ráfaga de cuatro impactos.",
 	"Lluvia de Ascuas · Cuatro impactos en una zona.",
 	"Recarga Infernal · Acelera los disparos y acorta la recarga de habilidades ofensivas.",
 	"Danza de Disparos 360° · Dispara a los enemigos que te rodean.",

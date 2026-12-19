@@ -5,7 +5,12 @@ signal cannon_volley(a: Vector2, b: Vector2, direction: float)
 signal cannon_hit(at: Vector2, direction: float)
 signal shield_guarded(at: Vector2, direction: float)
 signal infernal_shot(muzzle: Vector2, direction: float, weapon: int)
+signal reticle_round(a: Vector2, b: Vector2, d: float, index: int, hit: bool)
 
+const RETICLE_BEATS := [0.25, 0.36, 0.47, 0.60]
+const RETICLE_DAMAGE := [7, 7, 7, 15]
+const RETICLE_REACH := 500.0
+const RETICLE_HEIGHT := 105.0
 const BURST_DURATION := 9.0
 const SHIELD_DURATION := 4.1
 const RELOAD_DURATION := 3.2
@@ -25,6 +30,11 @@ var shield_left := 0.0
 var reload_left := 0.0
 var _base_fire_lock := 0.0
 var _cannon_clock := 0.0
+var _reticle_target: WeakRef
+var _reticle_dir := 1.0
+var _reticle_index := -1
+var _reticle_elapsed := 0.0
+var _reticle_point := Vector2.ZERO
 var rafaga_nozzles := PackedVector2Array()
 var _cooldowns: Dictionary = {}
 var _pending: Array[Dictionary] = []
@@ -144,11 +154,14 @@ func try_cast(id: StringName) -> bool:
 	var origin := center
 	match id:
 		&"reticula":
-			origin = muzzle
-			var boss = _aimed_target(muzzle, direction, 500.0, 105.0)
-			at = boss.global_position + Vector2(0, -72) if boss != null else muzzle + Vector2(direction * 500, 0)
-			if boss != null:
-				_hurt(boss, 36, at, direction, 2)
+			_reticle_dir = direction
+			origin = _reticle_muzzle()
+			var picked: Node2D = _aimed_target(origin, direction, RETICLE_REACH, RETICLE_HEIGHT)
+			at = picked.global_position + Vector2(0, -72) if is_instance_valid(picked) else origin + Vector2(direction * RETICLE_REACH, 0)
+			_reticle_target = weakref(picked) if is_instance_valid(picked) else null
+			_reticle_index = 0
+			_reticle_elapsed = 0.0
+			_reticle_point = at
 		&"ascuas":
 			var boss = _aimed_target(center, direction, 535.0, 285.0)
 			at = boss.global_position if boss != null else Vector2(center.x + direction * 225.0, _floor_y(center.y + 50.0))
@@ -185,6 +198,60 @@ func try_cast(id: StringName) -> bool:
 			_dash_hit.clear()
 	ability_fx.emit(id, origin, at, direction)
 	return true
+
+func _reticle_muzzle() -> Vector2:
+	return motor.global_position + Vector2(_reticle_dir * (48.0 if motor.weapon == 1 else 40.0), -25.0 + (motor.CROUCH_MUZZLE_DROP if motor.is_crouching else 0.0))
+
+func _reticle_locked_body(from: Vector2) -> Node2D:
+	if _reticle_target == null:
+		return null
+	var body = _reticle_target.get_ref()
+	if not is_instance_valid(body) or not body.is_inside_tree() or body.hp <= 0:
+		return null
+	var difference: Vector2 = body.global_position + Vector2(0, -72) - from
+	var forward := difference.x * _reticle_dir
+	if forward < -20.0 or forward > RETICLE_REACH or absf(difference.y) > RETICLE_HEIGHT:
+		return null
+	return body
+
+func reticle_aim_point(fallback: Vector2) -> Vector2:
+	if _reticle_index < 0:
+		return fallback
+	var picked := _reticle_locked_body(_reticle_muzzle())
+	if is_instance_valid(picked):
+		return picked.global_position + Vector2(0,-72.0)
+	return _reticle_point
+
+func _step_reticle(delta: float) -> void:
+	if _reticle_index < 0:
+		return
+	_reticle_elapsed += delta
+	var due: float = RETICLE_BEATS[_reticle_index]
+	if _reticle_elapsed + 0.0001 < due:
+		return
+	var index := _reticle_index
+	var from := _reticle_muzzle()
+	var picked := _reticle_locked_body(from)
+	var target := picked.global_position + Vector2(0,-72.0) if is_instance_valid(picked) else _reticle_point
+	# A lock that was lost never fires through Alise or reacquires a different enemy.
+	if not is_instance_valid(picked) and (target.x - from.x) * _reticle_dir < 1.0:
+		target = from + Vector2(_reticle_dir*RETICLE_REACH,0.0)
+	var final := index == RETICLE_BEATS.size()-1
+	var actual := 0
+	if is_instance_valid(picked):
+		var before: int = picked.hp
+		if picked.accept_damage(RETICLE_DAMAGE[index]):
+			actual = before - int(picked.hp)
+			if actual > 0:
+				register_damage(actual)
+	if actual > 0:
+		if is_instance_valid(motor.combat_fx):
+			motor.combat_fx.precision_contact(picked, target, _reticle_dir, actual, index, final)
+	_reticle_point = target
+	_reticle_index = -1 if final else index+1
+	if final:
+		_reticle_target = null
+	reticle_round.emit(from, target, _reticle_dir, index, actual > 0)
 
 func _is_hitstopped() -> bool:
 	return is_instance_valid(motor.combat_fx) and motor.combat_fx.is_hitstopped()
@@ -249,6 +316,7 @@ func _physics_process(delta: float) -> void:
 	shield_left = maxf(0.0, shield_left - delta)
 	reload_left = maxf(0.0, reload_left - delta)
 	_base_fire_lock = maxf(0.0, _base_fire_lock - delta)
+	_step_reticle(delta)
 	for i in range(_pending.size() - 1, -1, -1):
 		var pulse := _pending[i]
 		pulse.left -= delta

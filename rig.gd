@@ -13,7 +13,7 @@ const SKILL_POSES := {
 	&"escudo": preload("res://assets/characters/alise/sprites/alise_cast_escudo_strip.png")
 }
 const SKILL_TIMING := {
-	&"reticula": Vector3(0.025,0.14,0.30), &"ascuas": Vector3(0.15,0.43,0.58),
+	&"reticula": Vector3(0.25,0.69,0.83), &"ascuas": Vector3(0.15,0.43,0.58),
 	&"recarga": Vector3(0.10,0.31,0.50), &"danza": Vector3(0.04,0.23,0.43),
 	&"ejecucion": Vector3(0.25,0.42,0.62), &"escudo": Vector3(0.04,0.23,0.42)
 }
@@ -31,6 +31,8 @@ var burst_hover_offset: float = 0.0
 var hover_clock := 0.0
 var cast_clip: StringName = &""
 var cast_age := 0.0
+var reticle_recoil_age := INF
+var reticle_round_index := -1
 const BURST_PALETTE := preload("res://assets/crimson/alise_burst_palette.gdshader")
 var burst_material: ShaderMaterial
 var is_burst_form := false
@@ -125,6 +127,8 @@ func _ready() -> void:
 	burst_material.shader = BURST_PALETTE
 	if is_instance_valid(burst_skills):
 		burst_skills.ability_fx.connect(_on_skill_cast)
+		if burst_skills.has_signal(&"reticle_round"):
+			burst_skills.connect(&"reticle_round", _on_reticle_round)
 	base_transform = transform
 	gait.stride_px = maxf(stride_px, 1.0)
 	if not show_motion_debug:
@@ -147,6 +151,7 @@ var pose := PackedFloat32Array([0,0,0,0,0,0,0,0])
 func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 	hover_clock += dt
 	cast_age += dt
+	reticle_recoil_age += dt
 	if has_cast() and cast_age >= SKILL_TIMING[cast_clip].z:
 		cast_clip = &""
 	crouch_visual_age = crouch_visual_age + dt if motor.is_crouching else 0.0
@@ -280,6 +285,26 @@ func _on_skill_cast(id: StringName, _origin: Vector2, _target: Vector2, _directi
 		cast_clip = id
 		cast_age = 0.0
 
+func _on_reticle_round(_origin: Vector2, _target: Vector2, _direction: float, index: int, _hit: bool) -> void:
+	# A miss still kicks the weapon. Other active skills retain their own cast
+	# silhouette; the short impulse can layer on them without restarting either.
+	reticle_round_index = index
+	reticle_recoil_age = 0.0
+
+func reticle_recoil_motion() -> Vector3:
+	if reticle_round_index < 0:
+		return Vector3.ZERO
+	var final := reticle_round_index >= 3
+	var duration := 0.115 if final else 0.079
+	if reticle_recoil_age >= duration:
+		return Vector3.ZERO
+	var level := 1.0 - smoothstep(0.011, duration, reticle_recoil_age)
+	var magnitude: float = 1.52 if final else [0.85, 1.0, 0.90][clampi(reticle_round_index, 0, 2)]
+	return Vector3(-13.0, -3.8, -8.6) * level * magnitude
+
+func has_cast_deformation() -> bool:
+	return has_cast() or reticle_recoil_age < 0.115
+
 func has_cast() -> bool:
 	return cast_clip != &""
 
@@ -378,6 +403,12 @@ func cast_motion() -> Vector3:
 	var windup: Vector3 = keys[0]
 	var release: Vector3 = keys[1]
 	var settle: Vector3 = keys[2]
+	if cast_clip == &"reticula":
+		if cast_age < timing.x:
+			return windup * smoothstep(0.0, timing.x * 0.76, cast_age)
+		if cast_age < timing.y:
+			return windup.lerp(Vector3(9.0, -1.2, 5.0), smoothstep(timing.x, timing.x + 0.054, cast_age))
+		return Vector3(9.0, -1.2, 5.0) * (1.0 - smoothstep(timing.y, timing.z, cast_age))
 	if cast_age < timing.x:
 		return windup * smoothstep(0.0, timing.x * 0.82, cast_age)
 	if cast_age < timing.y:
@@ -396,8 +427,9 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 		RECOIL_BACK[shot_visual_weapon] * kick * shoulder,
 		RECOIL_LIFT[shot_visual_weapon] * kick * shoulder * lever
 	)
-	if has_cast():
-		var action := cast_motion()
+	if has_cast_deformation():
+		var layering := 0.62 if has_cast() and cast_clip != &"reticula" else 1.0
+		var action := cast_motion() + reticle_recoil_motion() * layering
 		var arm := smoothstep(88.0, 151.0, local.x)
 		# The texture below the pelvis is unchanged, including planted feet.
 		result += Vector2(action.x + action.z * arm, action.y * (0.82 + 0.18 * arm)) * shoulder
@@ -406,7 +438,7 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vector2, pelvis_y: float = 94.0, use_shot: bool = true) -> void:
 	var kick := recoil_strength() if use_shot else 0.0
 	var logical_size := Vector2(176, 168)
-	if kick <= 0.0001 and not has_cast():
+	if kick <= 0.0001 and not has_cast_deformation():
 		draw_texture_rect_region(tex, dest, source)
 	else:
 		var tex_size := tex.get_size()
@@ -458,7 +490,7 @@ func _draw() -> void:
 		var phase_cel := int(hover_clock * (8.2 if walk_active else 5.1)) % 4
 		var index := phase_cel + (4 if ready_aim else 0)
 		var hover_source := atlas_cel_rect(tex, index)
-		if ready_aim or has_cast():
+		if ready_aim or has_cast_deformation():
 			_draw_recoil_pose(tex,dest,hover_source,HOVER_MUZZLES[phase_cel] if ready_aim else Vector2.ZERO)
 		else:
 			draw_texture_rect_region(tex,dest,hover_source)
@@ -470,7 +502,7 @@ func _draw() -> void:
 		_draw_recoil_pose(tex, dest, source, Vector2(142.30, 84.70) if sprite_frame == 0 else Vector2.ZERO, 111.0)
 	elif AIM_MUZZLES.has(sprite_state):
 		_draw_recoil_pose(tex, dest, source, AIM_MUZZLES[sprite_state][sprite_frame])
-	elif has_cast() and sprite_state != "dash":
+	elif has_cast_deformation() and sprite_state != "dash":
 		_draw_recoil_pose(tex,dest,source,Vector2.ZERO)
 	else:
 		draw_texture_rect_region(tex,dest,source)

@@ -36,8 +36,13 @@ func verify() -> void:
 		if node.get_script() == preload("res://training_shot.gd"):
 			node.queue_free()
 	await ticks(1)
-	expect(kit.try_cast(&"reticula") and ink.particles.size() > 10, "A real Retícula did not create particles.")
+	boss.global_position.x = player.global_position.x + 230.0
+	expect(kit.try_cast(&"reticula"), "Could not start the reticle lock.")
 	await ticks(10)
+	expect(ink.motifs.back().id == &"reticula", "Lock emitted a fake hit before firing.")
+	await ticks(9)
+	expect(ink.particles.size() >= 10 and ink.motifs.back().id == &"reticula_tiro" and ink.motifs.back().hit, "First confirmed round lacked ignition and impact.")
+	await ticks(30)
 	expect(kit.try_cast(&"ascuas"), "Ascuas could not cast in the live scene.")
 	var ash: Dictionary = ink.motifs.back()
 	expect(ash.id == &"ascuas" and ash.active_pulses == 0, "Ascuas particles started before the warning.")

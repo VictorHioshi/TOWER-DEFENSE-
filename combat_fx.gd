@@ -53,6 +53,21 @@ func impact(world_at: Vector2, direction: float, kind: int, damage_to_player: bo
 	impacts.append({"at": to_local(world_at), "life": 0.27, "color": color, "rays": velocities, "radius": 42.0 if heavy else 30.0})
 	queue_redraw()
 
+func precision_contact(enemy: CanvasItem, at: Vector2, direction: float, amount: int, index: int, final: bool) -> void:
+	if amount <= 0:
+		return
+	confirmed_hits += 1
+	var presenter := get_node_or_null("/root/VFXManager")
+	if is_instance_valid(presenter):
+		presenter.flash_enemy(enemy)
+		presenter.damage_number(at + Vector2((float(index)-1.4)*16.0, -76.0 - 9.0*index), amount, final)
+	# Only the confirmed final shot halts the fight. The three light rounds keep their rhythm.
+	if final:
+		hitstop_left = maxf(hitstop_left, 0.10)
+		shake_left = SHAKE_TIME
+		shake_strength = maxf(shake_strength, 10.2)
+		shake_direction = direction
+
 func dash_sample(world_at: Vector2, direction: float, dashing: bool) -> void:
 	if not dashing:
 		previous_dash_at = Vector2.INF

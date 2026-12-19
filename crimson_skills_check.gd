@@ -43,9 +43,10 @@ func verify() -> void:
 	expect(not kit.try_cast(&"burst") and not kit.try_cast(&"rafaga") and not kit.try_cast(&"embestida"), "Burst or its skills unlocked without sufficient charge.")
 	expect(not kit.try_cast(&"missing"), "Unknown skill accepted.")
 	by_player(315.0, 600)
-	expect(kit.try_cast(&"reticula") and boss.hp == 564 and kit.meter > 60.0, "Reticula did not hit its forward target or charge from damage.")
+	expect(kit.try_cast(&"reticula") and boss.hp == 600, "Retícula must lock before damaging the target.")
 	expect(not kit.try_cast(&"reticula"), "Repeated Reticula bypassed cooldown.")
-	await ticks(9)
+	await ticks(45)
+	expect(boss.hp == 564 and kit.meter > 60.0, "Four Retícula rounds did not preserve 36 damage and confirmed charge.")
 
 	by_player(370.0, 564)
 	expect(kit.try_cast(&"ascuas") and boss.hp == 564, "Ascuas must telegraph before damage.")

@@ -16,6 +16,7 @@ func run() -> void:
 		await physics_frame
 	var full: Dictionary = {}
 	var releases: Dictionary = {}
+	var reticle_peaks: Dictionary = {}
 	var foot := Vector2(104, 160)
 	var hand := Vector2(132, 56)
 	var ok := true
@@ -28,8 +29,13 @@ func run() -> void:
 		var anticipation := false
 		var recovery := false
 		var timing: Vector3 = rig.SKILL_TIMING[id]
-		for i in range(44):
+		for i in range(70 if id == &"reticula" else 44):
 			await physics_frame
+			if id == &"reticula" and rig.reticle_round_index >= 0:
+				var impulse: Vector3 = rig.reticle_recoil_motion()
+				if impulse.length() > 1.0:
+					var old_peak: float = reticle_peaks.get(rig.reticle_round_index, 0.0)
+					reticle_peaks[rig.reticle_round_index] = maxf(old_peak, impulse.length())
 			if rig.cast_clip == id and rig.uses_cast_sprite():
 				var frame: int = rig.cast_pose_frame()
 				seen[frame] = true
@@ -45,7 +51,9 @@ func run() -> void:
 	var unique_releases: Dictionary = {}
 	for gesture in releases.values():
 		unique_releases[gesture] = true
-	ok = ok and unique_releases.size() == 6
+	var last_peak: float = reticle_peaks.get(3, 0.0)
+	var reticle_ok := reticle_peaks.size() == 4 and last_peak > 1.30 * float(reticle_peaks.get(1, 1.0))
+	ok = ok and unique_releases.size() == 6 and reticle_ok
 	for i in range(112):
 		await physics_frame
 	player.touch_axis = 1.0
@@ -55,7 +63,7 @@ func run() -> void:
 	ok = skills.try_cast(&"reticula") and ok
 	var kept_stride := false
 	var moving_pose_seen := false
-	for i in range(19):
+	for i in range(41):
 		await physics_frame
 		if rig.sprite_state == "carrera" and rig.has_cast() and not rig.uses_cast_sprite() and not is_equal_approx(previous_phase, rig.gait.phase):
 			kept_stride = true
@@ -76,5 +84,5 @@ func run() -> void:
 		await physics_frame
 	var jump_live: bool = not player.is_on_floor() and player.velocity.y < 0.0
 	ok = ok and levitated and jump_live
-	print("Cast poses: ",full,", unique release gestures=", unique_releases.size(), ", moving legs stay active=",kept_stride, ", moving upper-body gestures=", moving_pose_seen,", visible hover without collider displacement=",levitated,", jump still responds=",jump_live)
+	print("Cast poses: ",full,", unique release gestures=", unique_releases.size(), ", reticle shot pulses=", reticle_peaks, ", moving legs stay active=",kept_stride, ", moving upper-body gestures=", moving_pose_seen,", visible hover without collider displacement=",levitated,", jump still responds=",jump_live)
 	quit(0 if ok else 1)

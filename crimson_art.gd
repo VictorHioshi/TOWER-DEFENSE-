@@ -32,7 +32,7 @@ class Particle:
 	var ink := Ink.SPARK
 	var tint := Color.WHITE
 const DURATIONS := {
-	&"reticula": 0.75, &"ascuas": 1.30,
+	&"reticula": 1.0, &"reticula_tiro": 0.24, &"ascuas": 1.30,
 	&"recarga": 0.82, &"recarga_tiro": 0.16, &"recarga_humo": 0.54, &"danza": 0.68, &"ejecucion": 0.89,
 	&"escudo": 0.60, &"escudo_impact": 0.36, &"burst": 1.10,
 	&"rafaga": 0.51, &"embestida": 0.52, &"canon_tiro": 0.16
@@ -71,6 +71,7 @@ func _ready() -> void:
 	skills.cannon_hit.connect(_cannon_contact)
 	skills.shield_guarded.connect(_shield_guarded)
 	skills.infernal_shot.connect(_infernal_shot)
+	skills.reticle_round.connect(_reticle_round)
 
 func _cannon_volley(first: Vector2, second: Vector2, direction: float) -> void:
 	cannon_beat = ticks
@@ -85,6 +86,22 @@ func _shield_guarded(at: Vector2, direction: float) -> void:
 	previous_shield = 0.0
 	var side := -1.0 if direction < 0.0 else 1.0
 	_effect(&"escudo_impact",at,at,side)
+
+func _reticle_round(muzzle: Vector2, impact: Vector2, direction: float, index: int, hit: bool) -> void:
+	_effect(&"reticula_tiro",muzzle,impact,direction)
+	var beat: Dictionary = motifs.back()
+	beat.index = index
+	beat.hit = hit
+	var ender := index == 3
+	_emit(to_local(muzzle),6 if ender else 4,cast_serial,Ink.SPARK,EMBER,Vector2(direction,-0.04),0.46,
+		235.0 if ender else 173.0,0.25)
+	if hit:
+		_emit(to_local(impact),12 if ender else 6,cast_serial+9,Ink.SHARD,GOLD,Vector2(-direction,-0.24),1.65,
+			211.0 if ender else 139.0,0.34)
+	for mark in motifs:
+		if mark.id == &"reticula":
+			mark.to = to_local(impact)
+			mark.last_shot = index
 
 func _infernal_shot(muzzle: Vector2, direction: float, weapon: int) -> void:
 	_effect(&"recarga_tiro",muzzle,muzzle,direction)
@@ -126,8 +143,9 @@ func _effect(id: StringName, origin: Vector2, target: Vector2, direction: float)
 	motifs.append({"id":id,"time":0.0,"life":DURATIONS[id],"from":a,"to":b,"dir":direction,"seed":cast_serial,"active_pulses":0})
 	match id:
 		&"reticula":
-			_emit(a, 6, cast_serial, Ink.SPARK, GOLD, Vector2(direction, -0.2), 0.48, 148.0, 0.28)
-			_emit(b, 14, cast_serial + 7, Ink.SHARD, EMBER, Vector2(-direction, -0.16), 2.4, 135.0, 0.47)
+			# Charge embers stay near Alise, never at an unconfirmed target.
+			motifs.back().last_shot = -1
+			_emit(a,12,cast_serial,Ink.CINDER,EMBER,Vector2(direction,-0.57),1.32,71.0,0.31)
 		&"recarga":
 			_emit(a + Vector2(21 * direction, -26), 6, cast_serial, Ink.SHARD, GOLD, Vector2(-direction, -0.4), 0.9, 94.0, 0.62)
 		&"recarga_humo":
@@ -546,57 +564,9 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 	var d: float = fx.dir
 	match fx.id:
 		&"reticula":
-			# Retícula hits immediately; contract the engraving toward contact, then dissolve it.
-			if t >= 0.38:
-				return
-			var lock := smoothstep(0.0, 0.12, t)
-			var circle_fade := 1.0-smoothstep(0.09,0.34,t)
-			var r := lerpf(62.0, 23.0, lock)
-			var bloom := sin(lock * PI) * 0.50
-			for i in range(4):
-				var heading := float(i) * PI * 0.5 + PI * 0.25
-				var v := Vector2.from_angle(heading)
-				arc(b, r + 9.0, heading - 0.30, heading + 0.30, EMBER, circle_fade * 0.83, 4.2)
-				arc(b, r, heading - 0.36, heading + 0.36, GOLD, circle_fade * 0.87, 1.65)
-				draw_line(b + v * (r - 7.0), b + v * (r - 17.0), Color(CORE, circle_fade), 2.0, true)
-			arc(b, r - 7.0, -PI, TAU, ORANGE, circle_fade * 0.34 + bloom, 1.4)
-			for i in range(12):
-				var direction := Vector2.from_angle(i*TAU/12.0)
-				var outer := r+17.0
-				var reach := 8.0 if i%3 == 0 else 3.5
-				draw_line(b+direction*(outer-reach),b+direction*outer,Color(GOLD,circle_fade*0.76),1.05,true)
-			# Four mechanical jaws close over the target; the diamond remains after the beam.
-			var squeeze := 1.0-smoothstep(0.04,0.14,t)
-			var clamp_r := 12.0+28.0*squeeze
-			for j in range(4):
-				var axis := Vector2.from_angle(j*PI*0.5)
-				var wing := axis.orthogonal()
-				var jaw := b+axis*clamp_r
-				aura_line(PackedVector2Array([jaw+wing*9+axis*6,jaw+wing*6,jaw-axis*4,
-					jaw-wing*6,jaw-wing*9+axis*6]),GLASS,circle_fade*0.83,1.65)
-			var imprint := smoothstep(0.09,0.16,t)*(1.0-smoothstep(0.18,0.36,t))
-			if imprint > 0.02:
-				var stamp := PackedVector2Array([b+Vector2(0,-12),b+Vector2(10,0),
-					b+Vector2(0,12),b+Vector2(-10,0),b+Vector2(0,-12)])
-				aura_line(stamp,GOLD,imprint,1.7)
-			var mark := 1.0-smoothstep(0.10,0.38,t)
-			draw_line(b-Vector2(9,0),b+Vector2(9,0),Color(CORE,mark),1.25,true)
-			draw_line(b-Vector2(0,9),b+Vector2(0,9),Color(CORE,mark),1.25,true)
-			if t < 0.19:
-				var hit := 1.0 - smoothstep(0.035, 0.19, t)
-				ray(a, b, hit, 3.7)
-				var travel := b-a
-				var side := travel.normalized().orthogonal()
-				for i in range(2):
-					var wing := -1.0 if i == 0 else 1.0
-					flame_ribbon(a+side*wing*9.0, a+travel*0.65+side*wing*17.0,
-						b+travel.normalized()*21.0, 4.0, hit*0.86)
-				flare(b, 21.0 + lock * 11.0, hit, GOLD)
-				var edge := lerpf(8.0,39.0,smoothstep(0.0,0.15,t))
-				for i in range(5):
-					var q := float(i)-2.0
-					var v := Vector2(d,q*0.27).normalized()
-					ray(b+v*edge*0.45,b+v*edge,hit*0.81,1.6,GOLD)
+			_reticle_mark(fx,t)
+		&"reticula_tiro":
+			_reticle_discharge(a,b,d,t,int(fx.index),bool(fx.hit))
 		&"ascuas":
 			_ember_rain(player_at + Vector2(19.0*d,-22.0-hover_lift),b,d,t)
 		&"recarga":
@@ -730,6 +700,56 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 
 # The shield reads as a volume: dark refracted edge, thin rim, curved meridians,
 # and moving edge caustics. A clear center preserves Alise's silhouette.
+func _reticle_mark(fx: Dictionary, age: float) -> void:
+	var beat: int = fx.last_shot
+	var aim: Vector2 = fx.to
+	if beat < 3:
+		aim = to_local(skills.reticle_aim_point(to_global(aim)))
+	var lock := smoothstep(0.0,0.25,age)
+	var fade := smoothstep(0.0,0.045,age)*(1.0-smoothstep(0.64,0.94,age))
+	if fade <= 0.018:
+		return
+	var r := lerpf(68.0,27.0,lock)
+	var spin := age*18.0/(1.0+age*3.0)
+	var muzzle := to_local(skills._reticle_muzzle())
+	var axis := (aim-muzzle).normalized()
+	var beam := fade*(0.63+lock*0.33)
+	if beat < 3:
+		draw_line(muzzle,aim,Color(EMBER,beam*0.42),3.0,true)
+		draw_line(muzzle,aim,Color(CORE,beam),0.85,true)
+	for i in range(4):
+		var angle := float(i)*PI*0.5+spin
+		arc(aim,r+9.0,angle-0.63,angle+0.07,EMBER,fade*0.94,4.5)
+		arc(aim,r,angle-0.44,angle+0.36,ORANGE,fade*0.94,1.65)
+		var spoke := Vector2.from_angle(float(i)*PI*0.5-spin)
+		var side := spoke.orthogonal()
+		var claw := aim+spoke*lerpf(47.0,16.0,lock)
+		aura_line(PackedVector2Array([claw+side*10+spoke*6,claw+side*6,claw-spoke*4,
+			claw-side*6,claw-side*10+spoke*6]),GLASS,fade*0.87,1.65)
+		var pip := aim+Vector2.from_angle(float(i)*PI*0.5+PI*0.25)*(r+15.0)
+		draw_circle(pip,3.1 if i > beat else 1.45,Color(GOLD if i==3 else CORE,fade*(0.82 if i>beat else 0.26)),true)
+	draw_line(aim-axis*8.0,aim+axis*8.0,Color(CORE,fade*0.82),1.1,true)
+	var normal := axis.orthogonal()
+	draw_line(aim-normal*8.0,aim+normal*8.0,Color(CORE,fade*0.82),1.1,true)
+
+func _reticle_discharge(from: Vector2, impact: Vector2, d: float, age: float, index: int, hit: bool) -> void:
+	var last := index == 3
+	var blaze := 1.0-smoothstep(0.027,0.115 if last else 0.082,age)
+	if blaze > 0.018:
+		var length := 50.0 if last else 29.0+float(index)*3.0
+		flare(from,26.0 if last else 17.0,blaze,EMBER)
+		flame_ribbon(from,from+Vector2(length*0.39*d,-4.0),from+Vector2(length*d,0),
+			12.0 if last else 8.0,blaze)
+	if not hit:
+		return
+	var shock := 1.0-smoothstep(0.02,0.22,age)
+	if shock <= 0.018:
+		return
+	var radius := lerpf(6.0,51.0 if last else 27.0,smoothstep(0.0,0.18,age))
+	arc(impact,radius,0.0,TAU,EMBER,shock*0.72,3.4 if last else 2.2)
+	arc(impact,radius*0.88,-0.77,1.50,GOLD,shock*0.92,1.7)
+	flare(impact,20.0 if last else 11.0,shock*0.82,GOLD)
+
 func _infernal_ignition(at: Vector2, age: float) -> void:
 	var peak := 1.0-smoothstep(0.015,0.36,age)
 	if peak <= 0.025:
