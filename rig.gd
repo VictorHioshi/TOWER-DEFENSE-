@@ -122,6 +122,9 @@ const WALK_HALF_CELS := 4
 const WALK_SUPPORT_CELS := 3
 const WALK_STANCE_PHASE := 0.375
 const WALK_STEP_REACH := 18.5
+# Longer visual steps at medium analog input, not a slower motor or
+# a slower playback rate detached from travel. Running keeps its phase.
+const WALK_STRIDE_BONUS := 0.34
 const RUN_CONTACT_X := [126.5, 99.0, 71.0, 47.0, 0.0, 0.0, 126.5, 103.25, 75.0, 49.0, 0.0, 0.0]
 const ArtFit := preload("res://alise_art_fit.gd")
 const RUN_ART_SCALE := 0.78 * ArtFit.SIZE
@@ -201,6 +204,9 @@ var _planted_run_half := -1
 var _planted_run_direction := 0.0
 var _planted_run_x := 0.0
 var _run_release_delta := 0.0
+var _walk_phase := 0.0
+var _walk_stride := 80.0
+var _walk_weight := 0.0
 var _planted_walk_half := -1
 var _planted_walk_direction := 0.0
 var _planted_walk_x := 0.0
@@ -350,8 +356,11 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 	else:
 		sprite_clock += dt
 	var count: int = COUNTS[sprite_state]
+	_update_walk_timing(dt, abs_vx, anim_speed_scale)
 	match sprite_state:
-		"caminata", "carrera", "caminata_ataque", "carrera_ataque":
+		"caminata", "caminata_ataque":
+			sprite_frame = mini(count-1, int(_walk_phase * count))
+		"carrera", "carrera_ataque":
 			sprite_frame = mini(count-1, int(gait.phase * count))
 		"dash":
 			sprite_frame = clampi(int((1.0-motor.dash_left/motor.DASH_TIME)*count),0,count-1)
@@ -571,6 +580,18 @@ func _nominal_run_foot_offset() -> float:
 	var land: float = RUN_STEP_REACH - (contacts[next] - 88.0) * RUN_ART_SCALE
 	return lerpf(release, land, smoothstep(RUN_STANCE_PHASE, 0.5, half_cycle))
 
+func _update_walk_timing(dt: float, abs_vx: float, speed_ratio: float) -> void:
+	var walking := _is_walk_clip()
+	# Rejoin the common phase on entry only. Switching hands to aim never
+	# resets the walking stride. Burst hover uses its own existing cycle.
+	if walking:
+		_walk_stride = gait.stride_px + stride_px * WALK_STRIDE_BONUS * smoothstep(0.15, 0.47, speed_ratio)
+		var travel := abs_vx * dt / maxf(global_transform.x.length(), 0.001)
+		_walk_phase = fposmod(_walk_phase + travel / maxf(_walk_stride, 1.0), 1.0)
+	else:
+		_walk_phase = gait.phase
+	_walk_weight = lerpf(_walk_weight, 1.0 if walking else 0.0, 1.0 - exp(-dt * 16.0))
+
 func _walk_contacts() -> Array:
 	return WALK_AIM_CONTACTS if sprite_state == "caminata_ataque" else WALK_CONTACTS
 
@@ -578,14 +599,14 @@ func _walk_contact_x() -> float:
 	return (_walk_contacts()[sprite_frame] - 88.0) * RUN_ART_SCALE
 
 func _nominal_walk_foot_offset() -> float:
-	var half_phase := fposmod(gait.phase, 0.5)
+	var half_phase := fposmod(_walk_phase, 0.5)
 	var half_cel := sprite_frame % WALK_HALF_CELS
 	if half_cel < WALK_SUPPORT_CELS:
-		return WALK_STEP_REACH - gait.stride_px * half_phase - _walk_contact_x()
+		return WALK_STEP_REACH - _walk_stride * half_phase - _walk_contact_x()
 	var contacts := _walk_contacts()
 	var previous := sprite_frame - half_cel + WALK_SUPPORT_CELS - 1
 	var next := (sprite_frame - half_cel + WALK_HALF_CELS) % COUNTS.caminata
-	var release: float = WALK_STEP_REACH - gait.stride_px * WALK_STANCE_PHASE - (contacts[previous] - 88.0) * RUN_ART_SCALE
+	var release: float = WALK_STEP_REACH - _walk_stride * WALK_STANCE_PHASE - (contacts[previous] - 88.0) * RUN_ART_SCALE
 	var land: float = WALK_STEP_REACH - (contacts[next] - 88.0) * RUN_ART_SCALE
 	return lerpf(release, land, smoothstep(WALK_STANCE_PHASE, 0.5, half_phase))
 
@@ -616,7 +637,7 @@ func walk_foot_offset() -> float:
 		return 0.0
 	if _planted_walk_half >= 0:
 		return to_local(Vector2(_planted_walk_x, global_position.y)).x - _walk_contact_x()
-	var release := smoothstep(WALK_STANCE_PHASE, 0.5, fposmod(gait.phase, 0.5))
+	var release := smoothstep(WALK_STANCE_PHASE, 0.5, fposmod(_walk_phase, 0.5))
 	return _nominal_walk_foot_offset() + _walk_release_delta * (1.0 - release)
 
 func _update_ground_silhouette(dt: float) -> void:
@@ -630,7 +651,8 @@ func _update_ground_silhouette(dt: float) -> void:
 	# from snapping the face sideways while a foot is holding the floor.
 	var target := clampf(_stance_shift * 0.32, -4.0, 4.0)
 	_torso_shift = lerpf(_torso_shift, target if grounded_gait else 0.0, 1.0 - exp(-dt * 19.0))
-	var bob_target := (0.5 - 0.5 * cos(gait.phase * TAU * 2.0)) * (2.15 if _is_run_clip() else 1.35)
+	var cadence: float = _walk_phase if _is_walk_clip() else gait.phase
+	var bob_target := (0.5 - 0.5 * cos(cadence * TAU * 2.0)) * (2.15 if _is_run_clip() else 0.82)
 	_torso_bob = lerpf(_torso_bob, bob_target if grounded_gait else 0.0, 1.0 - exp(-dt * 26.0))
 
 func gait_mesh_offset(local: Vector2) -> Vector2:
@@ -640,7 +662,11 @@ func gait_mesh_offset(local: Vector2) -> Vector2:
 	# ankle down retain the exact planted horizontal coordinate.
 	var upper := 1.0 - smoothstep(81.0, 149.0, local.y)
 	var ankle := smoothstep(136.0, 155.0, local.y)
-	return Vector2((_torso_shift - _stance_shift) / RUN_ART_SCALE * upper,
+	# Upright shoulders and a small forward weight transfer on landing;
+	# leave the knee/ankle plane and the running silhouette alone.
+	var shoulder := smoothstep(0.0, 54.0, 94.0 - local.y)
+	var step_weight := (0.68 * sin(_walk_phase * TAU * 2.0) - 2.15) * shoulder * _walk_weight if _is_walk_clip() else 0.0
+	return Vector2(((_torso_shift - _stance_shift) / RUN_ART_SCALE + step_weight) * upper,
 		-_torso_bob * upper + _walk_sole_lift * ankle)
 
 func attack_pose_cel() -> int:
@@ -700,8 +726,9 @@ func travel_deform_at(local: Vector2, pelvis_y: float = 94.0) -> Vector2:
 	var tip := upper * (1.0 - smoothstep(32.0, 105.0, local.x))
 	# Soft fabric lags behind the torso, and never bends the boot/contact
 	# row. The same warp is sampled by actual muzzle-flash coordinates.
+	var travel_gain := lerpf(1.0, 0.54, _walk_weight) if _is_walk_clip() else 1.0
 	return Vector2(4.8 * travel_lean * upper - 8.0 * cloth_lag * tip,
-		2.5 * absf(travel_lean) * upper + 3.5 * cloth_lag * tip)
+		2.5 * absf(travel_lean) * upper + 3.5 * cloth_lag * tip) * travel_gain
 
 func _fit_gait_head(local: Vector2) -> Vector2:
 	if not _is_walk_clip() and not _is_run_clip():

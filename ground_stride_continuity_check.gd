@@ -50,6 +50,11 @@ func case(direction: float, fire: bool) -> void:
 	var last_torso := INF
 	var count := 0
 	var snap_count := 0
+	var old_walk_cycles := 0.0
+	var walk_cycles := 0.0
+	var last_original_phase := 0.0
+	var last_walk_phase := 0.0
+	var tracked_walk := false
 	for i in range(155):
 		var speed := (0.50 + 0.055 * sin(i * 0.12)) if i < 86 else 1.0
 		player.touch_axis = speed * direction
@@ -65,8 +70,15 @@ func case(direction: float, fire: bool) -> void:
 		var cell: int = rig.sprite_frame
 		if walking:
 			seen_walk[cell] = true
+			if tracked_walk:
+				old_walk_cycles += fposmod(rig.gait.phase - last_original_phase, 1.0)
+				walk_cycles += fposmod(rig._walk_phase - last_walk_phase, 1.0)
+			last_original_phase = rig.gait.phase
+			last_walk_phase = rig._walk_phase
 		else:
 			seen_run[cell] = true
+			require(cell == int(rig.gait.phase * rig.COUNTS.carrera), "running no longer follows its original phase")
+		tracked_walk = walking
 		# The same vertex map used by the shipped atlas draw: top body
 		# moves continuously; at ankle height horizontal correction is zero.
 		var neck: Vector2 = rig.gait_mesh_offset(Vector2(92.0, 45.0))
@@ -91,7 +103,9 @@ func case(direction: float, fire: bool) -> void:
 		last_half = half
 		last_world = world
 	require(seen_walk.size() == 8 and seen_run.size() == 12, "not all authored cels were displayed")
+	require(walk_cycles > 1.0 and walk_cycles < old_walk_cycles * 0.85, "walk is not clearly slower than the old visual cadence")
 	require(count > 25 and peak_slip < 0.10 and peak_heel_error < 0.12, "walking heel slides or floats")
 	require(torso_step < 2.7 and snap_count > 100, "torso jumps horizontally during gait or at crossover")
 	print("direction ",direction," fire ",fire," contacts ",count,", peak heel slip ",peak_slip,
-		" px, peak torso step ",torso_step," px; ",seen_walk.size(),"/",seen_run.size()," walk/run cels.")
+		" px, peak torso step ",torso_step," px; ",seen_walk.size(),"/",seen_run.size()," walk/run cels; ",
+		snappedf(100.0 * (1.0 - walk_cycles / maxf(old_walk_cycles, 0.001)), 0.1), "% fewer walking steps.")
