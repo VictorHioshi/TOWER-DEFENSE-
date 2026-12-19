@@ -11,6 +11,18 @@ var touch_attack := false
 var weapon := 0
 var attack_duration := 0.32
 var shot_count := 0
+var health := 100
+var hurt_left := 0.0
+func receive_hit(amount: int) -> void:
+	if hurt_left > 0.0 or dash_left > 0.0:
+		return
+	health = maxi(0, health - amount)
+	hurt_left = 0.8
+	if health == 0:
+		health = 100
+		position = Vector2(400,500)
+		velocity = Vector2.ZERO
+		reset_physics_interpolation()
 const WEAPON_NAMES := ["DOBLE PISTOLA","RIFLE","MAGNUM"]
 const WEAPON_INTERVALS := [0.24,0.12,0.48]
 func switch_weapon() -> void:
@@ -43,6 +55,7 @@ var jump_buffer := 0.0
 var state: StringName = &"idle"
 
 func _physics_process(delta: float) -> void:
+	hurt_left = maxf(0.0, hurt_left - delta)
 	var axis := Input.get_axis("ui_left", "ui_right")
 	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_D):
 		axis = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))

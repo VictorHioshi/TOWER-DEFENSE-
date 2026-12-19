@@ -126,7 +126,7 @@ func _draw() -> void:
 	pistol(Vector2(-8,-25),pose[6]-aim_compensation,pose[7],true)
 	draw_colored_polygon(PackedVector2Array([Vector2(-13,-30),Vector2(13,-30),Vector2(10,10),Vector2(-10,10)]),cloth)
 	var neck := Vector2(0,-31)
-	var head_angle := -body_pitch*0.65
+	var head_angle := -body_pitch*0.85
 	draw_set_transform(Vector2(0,8+body_y)-Vector2(0,8).rotated(body_pitch)+neck.rotated(body_pitch)-neck.rotated(body_pitch+head_angle),body_pitch+head_angle)
 	draw_circle(Vector2(0,-42),13,skin)
 	draw_arc(Vector2(0,-44),13,PI,TAU,24,Color("#e6e0f4"),8,true)
@@ -189,11 +189,11 @@ func leg(hip: Vector2, upper: float, lower: float, cycle: float, color: Color) -
 			shoe_angle = -0.22 * (1.0-smoothstep(0.0,0.25,u))
 		elif u > 0.70:
 			shoe_angle = 0.28 * smoothstep(0.70,1.0,u)
-			pivot = 9.0
+			pivot = 9.0 * smoothstep(0.70,1.0,u)
 	else:
 		var u: float = (t-float(gait.stance_ratio))/(1.0-float(gait.stance_ratio))
 		shoe_angle = lerpf(0.28,-0.22,smoothstep(0.0,1.0,u))
-		pivot = 9.0 if shoe_angle > 0.0 else 0.0
+		pivot = 9.0 * (1.0-smoothstep(0.0,1.0,u))
 	var heel := foot + Vector2(-pivot,0).rotated(shoe_angle)
 	var toe := foot + Vector2(9.0-pivot,0).rotated(shoe_angle)
 	draw_line(heel,toe,color,6,true)

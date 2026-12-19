@@ -1,7 +1,8 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 [ext_resource type="Script" path="res://alise_motor.gd" id="1"]
 [ext_resource type="Script" path="res://rig.gd" id="2"]
 [ext_resource type="Script" path="res://touch_hud.gd" id="3"]
+[ext_resource type="Script" path="res://training_boss.gd" id="4"]
 [sub_resource type="CapsuleShape2D" id="Capsule"]
 radius = 22.0
 height = 100.0
@@ -26,6 +27,10 @@ script = ExtResource("2")
 position = Vector2(0, -80)
 zoom = Vector2(1.45, 1.45)
 position_smoothing_enabled = true
+
+[node name="Golem" type="Node2D" parent="."]
+position = Vector2(900,610)
+script = ExtResource("4")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 [node name="Touch" type="Node2D" parent="HUD"]
