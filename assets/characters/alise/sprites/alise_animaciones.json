@@ -132,5 +132,93 @@
       "tira": "alise_doble_salto_ataque_strip.png"
     }
   },
-  "fogonazo": "alise_fogonazo.png"
+  "fogonazo": "alise_fogonazo.png",
+  "apariencias_burst": {
+    "idle": {
+      "cuadros": 4,
+      "celda": [
+        352,
+        336
+      ],
+      "tira": "alise_burst_idle_strip.png"
+    },
+    "dash": {
+      "cuadros": 6,
+      "celda": [
+        352,
+        336
+      ],
+      "tira": "alise_burst_dash_strip.png"
+    },
+    "hover": {
+      "cuadros": 8,
+      "celda": [
+        352,
+        336
+      ],
+      "tira": "alise_burst_hover_strip.png",
+      "reposo": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "apuntando": [
+        4,
+        5,
+        6,
+        7
+      ]
+    }
+  },
+  "poses_de_habilidades": {
+    "reticula": {
+      "cuadros": 3,
+      "celda": [
+        352,
+        336
+      ],
+      "tira": "alise_cast_reticula_strip.png"
+    },
+    "ascuas": {
+      "cuadros": 3,
+      "celda": [
+        352,
+        336
+      ],
+      "tira": "alise_cast_ascuas_strip.png"
+    },
+    "recarga": {
+      "cuadros": 3,
+      "celda": [
+        352,
+        336
+      ],
+      "tira": "alise_cast_recarga_strip.png"
+    },
+    "danza": {
+      "cuadros": 3,
+      "celda": [
+        352,
+        336
+      ],
+      "tira": "alise_cast_danza_strip.png"
+    },
+    "ejecucion": {
+      "cuadros": 3,
+      "celda": [
+        352,
+        336
+      ],
+      "tira": "alise_cast_ejecucion_strip.png"
+    },
+    "escudo": {
+      "cuadros": 3,
+      "celda": [
+        352,
+        336
+      ],
+      "tira": "alise_cast_escudo_strip.png"
+    }
+  }
 }

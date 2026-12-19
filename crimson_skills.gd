@@ -1,10 +1,16 @@
 extends Node2D
 ## Local training-kit rules for Alise. Drawn effects are separate from confirmed damage.
 signal ability_fx(id: StringName, origin: Vector2, target: Vector2, direction: float)
+signal cannon_volley(a: Vector2, b: Vector2, direction: float)
+signal cannon_hit(at: Vector2, direction: float)
 
 const BURST_DURATION := 9.0
 const SHIELD_DURATION := 4.1
 const RELOAD_DURATION := 3.2
+const CANNON_COUNT := 2
+const CANNON_PASSIVE_DAMAGE := 3
+const CANNON_LIFETIME := 0.52
+const CANNON_CONVERGENCE := 128.0
 const COOLDOWNS := {
 	&"reticula": 4.8, &"ascuas": 7.5, &"recarga": 9.5, &"danza": 5.8,
 	&"ejecucion": 9.2, &"escudo": 11.0, &"burst": 13.0,
@@ -16,6 +22,7 @@ var burst_left := 0.0
 var shield_left := 0.0
 var reload_left := 0.0
 var _base_fire_lock := 0.0
+var _cannon_clock := 0.0
 var _cooldowns: Dictionary = {}
 var _pending: Array[Dictionary] = []
 var _dash_left := 0.0
@@ -40,6 +47,55 @@ func base_shot_started(interval: float) -> void:
 	# The shared lock prevents weapon switching from bypassing Recarga's cadence.
 	if reload_left > 0.0:
 		_base_fire_lock = maxf(_base_fire_lock, interval)
+
+func cannon_form() -> int:
+	return clampi(motor.weapon, 0, 2)
+
+func cannon_width(index: int) -> float:
+	var size: float = [82.0, 118.0, 96.0][cannon_form()]
+	return size - 6.0 if index == 0 else size + 8.0
+
+func cannon_height(index: int) -> float:
+	var ratio: float = [0.32, 0.26, 0.49][cannon_form()]
+	return cannon_width(index) * ratio
+
+func cannon_pose(index: int, direction: float) -> Transform2D:
+	var f := float(clampi(index, 0, CANNON_COUNT - 1))
+	var bob := sin(_cannon_clock * 5.3 + f * 2.2) * 5.0
+	var form := cannon_form()
+	var lift := 0.0
+	var rig := motor.get_node_or_null("Rig") as Node2D
+	if rig != null and motor.state != &"dash":
+		lift = float(rig.get("burst_hover_offset"))
+	var side := lerpf(-57.0, 45.0, f) + (4.0 if form == 1 else 0.0)
+	var at: Vector2 = motor.global_position + Vector2(side * direction, -72.0 - f * 29.0 + bob - lift * 0.72)
+	return Transform2D((-0.11 + 0.09 * f) * direction, Vector2(direction, 1.0), 0.0, at)
+
+func cannon_nozzle(index: int, direction: float) -> Vector2:
+	# Nozzle pivot matches the supplied artwork rather than the cannon's center.
+	return cannon_pose(index, direction) * Vector2(cannon_width(index) * 0.48, 0.0)
+
+func normal_shot_fired(muzzle: Vector2, direction: float) -> void:
+	if burst_left <= 0.0:
+		return
+	# These follow a confirmed ordinary shot. They never invoke fire() or a skill.
+	var a := cannon_nozzle(0, direction)
+	var b := cannon_nozzle(1, direction)
+	for index in range(CANNON_COUNT):
+		var shot := preload("res://training_shot.gd").new()
+		shot.direction = direction
+		shot.kind = 1
+		shot.damage_override = CANNON_PASSIVE_DAMAGE
+		shot.life = CANNON_LIFETIME
+		shot.phantom_cannon = true
+		shot.cannon_converge_distance = CANNON_CONVERGENCE
+		shot.skill_source = self
+		motor.get_parent().add_child(shot)
+		shot.configure_cannon_path(a if index == 0 else b, muzzle.y)
+	cannon_volley.emit(a, b, direction)
+
+func confirm_cannon_hit(at: Vector2, direction: float) -> void:
+	cannon_hit.emit(at, direction)
 
 func absorb_hit() -> bool:
 	if shield_left <= 0.0:
@@ -158,6 +214,7 @@ func _area_damage(at: Vector2, radius: float, vertical: float, damage: int, dire
 		_hurt(boss, damage + finisher_damage, hit_at, direction, 2 if finisher else 0)
 
 func _physics_process(delta: float) -> void:
+	_cannon_clock = fposmod(_cannon_clock + delta, TAU / 5.3)
 	if _is_hitstopped():
 		return
 	for id in _cooldowns.keys():

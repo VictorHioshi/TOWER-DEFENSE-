@@ -1,12 +1,29 @@
 extends Node2D
-## Compact, non-modal skill strip. It only handles keybinds and fresh presses inside cards.
+## Non-modal edge controls. Only visible cards receive pointer presses.
 
 const SLOT_COUNT := 9
 const BURST_SLOT := 6
-const ORIGIN := Vector2(30.0, 144.0)
-const SIZE := Vector2(128.0, 66.0)
-const STEP_X := 136.0
+const SKILL_SIZE := Vector2(72.0, 82.0)
+const SLOT_ORIGINS: Array[Vector2] = [
+	Vector2(24,142), Vector2(24,228), Vector2(24,314),
+	Vector2(1184,142), Vector2(1184,228), Vector2(1184,314),
+	Vector2(1087,21), Vector2(1001,102), Vector2(1090,102),
+]
+const BURST_SIZE := Vector2(169.0, 70.0)
 const BURST_DURATION := 9.0
+const ICON_ATLAS: Texture2D = preload("res://assets/crimson/alise_iconos.jpg")
+# 1344 × 756 original; each region includes the gold frame, not its sheet caption.
+const ICON_REGIONS: Array[Rect2i] = [
+	Rect2i(164, 344, 174, 174), # 05 Retícula
+	Rect2i(444, 344, 174, 174), # 06 Ascuas
+	Rect2i(725, 344, 174, 174), # 07 Recarga
+	Rect2i(1006, 344, 174, 174), # 08 Danza
+	Rect2i(725, 143, 174, 174), # 03 Ejecución
+	Rect2i(585, 545, 174, 174), # 10 Escudo
+	Rect2i(866, 545, 174, 174), # 11 Encarnación Carmesí
+	Rect2i(303, 545, 174, 174), # 09 Ráfaga
+	Rect2i(444, 143, 174, 174), # 02 Embestida
+]
 const IDS: Array[StringName] = [
 	&"reticula", &"ascuas", &"recarga", &"danza", &"ejecucion", &"escudo",
 	&"burst", &"rafaga", &"embestida"
@@ -27,7 +44,6 @@ const DETAILS: Array[String] = [
 	"Ráfaga de Cañones · Dispara dos proyectiles cargados durante Crimson Burst.",
 	"Embestida Carmesí · Carga ofensiva durante Crimson Burst; requiere un dash disponible."
 ]
-const IDLE_HINT := "HABILIDADES   •   Teclas 1–6, B y 7–8 o toca una ficha."
 const GOLD := Color("#e7ae78")
 const ROSE := Color("#f491aa")
 const CREAM := Color("#ffe9e5")
@@ -56,14 +72,22 @@ func _ready() -> void:
 	queue_redraw()
 
 func slot_rect(slot: int) -> Rect2:
-	return Rect2(ORIGIN + Vector2(float(slot) * STEP_X, 0.0), SIZE)
+	if slot < 0 or slot >= SLOT_COUNT:
+		return Rect2()
+	return Rect2(SLOT_ORIGINS[slot], BURST_SIZE if slot == BURST_SLOT else SKILL_SIZE)
+
+func is_slot_visible(slot: int) -> bool:
+	if slot < 0 or slot >= SLOT_COUNT:
+		return false
+	return slot <= BURST_SLOT or (is_instance_valid(skills) and skills.burst_left > 0.0)
+
+func skill_icon_region(slot: int) -> Rect2i:
+	return ICON_REGIONS[slot] if slot >= 0 and slot < SLOT_COUNT else Rect2i()
 
 func slot_at(point: Vector2) -> int:
-	if point.y < ORIGIN.y or point.y >= ORIGIN.y + SIZE.y or point.x < ORIGIN.x:
-		return -1
-	var slot := int((point.x - ORIGIN.x) / STEP_X)
-	if slot < SLOT_COUNT and slot_rect(slot).has_point(point):
-		return slot
+	for slot in SLOT_COUNT:
+		if is_slot_visible(slot) and slot_rect(slot).has_point(point):
+			return slot
 	return -1
 
 func _key_slot(key: Key) -> int:
@@ -187,24 +211,32 @@ func _draw() -> void:
 	if not is_instance_valid(skills):
 		return
 	var font := ThemeDB.fallback_font
-	for slot in range(SLOT_COUNT):
-		_draw_slot(slot, font)
+	for slot in SLOT_COUNT:
+		if is_slot_visible(slot):
+			_draw_slot(slot, font)
 
-	var active_info := hovered_slot
+	var active_info := hovered_slot if is_slot_visible(hovered_slot) else -1
 	if active_info < 0 and selection_left > 0.0:
 		active_info = last_slot
-	var line := IDLE_HINT
-	var hint_color := DIM
 	if active_info >= 0:
-		line = DETAILS[active_info]
-		if active_info == last_slot and selection_left > 0.0:
-			line += "   •   " + action_result
-			hint_color = CREAM if action_succeeded else GOLD
-	var hint_width := minf(font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 25.0, 1216.0)
-	var rail := Rect2(ORIGIN + Vector2(0.0, SIZE.y + 6.0), Vector2(hint_width, 24.0))
-	draw_rect(rail, DARK)
-	draw_rect(Rect2(rail.position, Vector2(2.0, rail.size.y)), BORDER)
-	draw_string(font, rail.position + Vector2(10.0, 17.0), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, hint_color)
+		_draw_detail(font, active_info)
+
+func _draw_detail(font: Font, slot: int) -> void:
+	# A temporary caption stays left of the boss HUD, never across the fight.
+	var parts := DETAILS[slot].split(" · ", true, 1)
+	var title := parts[0]
+	var description := parts[1] if parts.size() > 1 else ""
+	var feedback := ""
+	if slot == last_slot and selection_left > 0.0:
+		feedback = action_result
+	var font_width := maxf(font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x,
+		font.get_string_size(description, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x)
+	var rail := Rect2(24.0, 21.0, minf(maxf(font_width + 28.0, 184.0), 600.0), 53.0 if feedback.is_empty() else 72.0)
+	_draw_plate(rail, DARK, BORDER, 6.0, 1.0)
+	_draw_fit_text(font, rail.position + Vector2(12.0, 20.0), title, 16, rail.size.x - 24.0, CREAM)
+	_draw_fit_text(font, rail.position + Vector2(12.0, 40.0), description, 13, rail.size.x - 24.0, DIM)
+	if not feedback.is_empty():
+		_draw_fit_text(font, rail.position + Vector2(12.0, 59.0), feedback, 13, rail.size.x - 24.0, GOLD if action_succeeded else ROSE)
 
 func _draw_slot(slot: int, font: Font) -> void:
 	var rect := slot_rect(slot)
@@ -214,8 +246,38 @@ func _draw_slot(slot: int, font: Font) -> void:
 	var powered: bool = slot == BURST_SLOT and (skills.burst_left > 0.0 or not locked)
 	var accent := GOLD if slot >= BURST_SLOT else ROSE
 	var edge := accent if focused or powered else BORDER
-	var fill := INK.lightened(0.065) if focused else DARK
-	var d := 6.0
+	_draw_plate(rect, INK.lightened(0.065) if focused else DARK, edge, 7.0, 2.0 if focused or powered else 1.1)
+	var icon_tint := Color(0.58, 0.51, 0.54) if locked and not powered else Color.WHITE
+	var icon_size := 56.0 if slot == BURST_SLOT else 52.0
+	var icon := Rect2(rect.position + Vector2(7.0 if slot == BURST_SLOT else 10.0, 6.0), Vector2(icon_size, icon_size))
+	draw_texture_rect_region(ICON_ATLAS, icon, Rect2(skill_icon_region(slot)), icon_tint, false, true)
+	var key_box := Rect2(Vector2(rect.end.x - 16.0, rect.position.y + 4.0), Vector2(13.0, 14.0))
+	draw_rect(key_box, TRACK)
+	_draw_centered(font, key_box.position + Vector2(6.5, 10.5), KEYS[slot], 11, CREAM)
+
+	if slot == BURST_SLOT:
+		_draw_burst_status(rect, font, wait, powered)
+		return
+
+	var center_x := rect.get_center().x
+	_draw_centered(font, Vector2(center_x, rect.position.y + 68.0), NAMES[slot], 12, CREAM if not locked else DIM)
+	var status := _status(slot, wait)
+	if status.begins_with("ACTIV"):
+		status = status.replace("ACTIVO · ", "ACT. ").replace("ACTIVA · ", "ACT. ")
+	elif wait <= 0.0:
+		status = "·"
+	_draw_centered(font, Vector2(center_x, rect.position.y + 78.0), status, 10, accent if not locked else DIM)
+
+func _draw_burst_status(rect: Rect2, font: Font, wait: float, powered: bool) -> void:
+	var text_x := rect.position.x + 72.0
+	_draw_fit_text(font, Vector2(text_x, rect.position.y + 29.0), "Crimson Burst", 14, 90.0, CREAM)
+	_draw_fit_text(font, Vector2(text_x, rect.position.y + 47.0), _status(BURST_SLOT, wait), 12, 90.0, GOLD if powered else DIM)
+	var meter: float = skills.burst_left / BURST_DURATION if skills.burst_left > 0.0 else skills.meter * 0.01
+	var bar := Rect2(Vector2(text_x, rect.position.y + 55.0), Vector2(86.0, 5.0))
+	draw_rect(bar, TRACK)
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(meter, 0.0, 1.0), bar.size.y)), GOLD)
+
+func _draw_plate(rect: Rect2, fill: Color, edge: Color, d: float, width: float) -> void:
 	var shape := PackedVector2Array([
 		rect.position + Vector2(0, d), rect.position + Vector2(d, 0),
 		rect.position + Vector2(rect.size.x - d, 0), rect.position + Vector2(rect.size.x, d),
@@ -224,59 +286,14 @@ func _draw_slot(slot: int, font: Font) -> void:
 	])
 	draw_colored_polygon(shape, fill)
 	shape.append(shape[0])
-	draw_polyline(shape, edge, 1.3 if not focused else 2.0, true)
-	draw_line(rect.position + Vector2(8, 0), rect.position + Vector2(43, 0), Color(accent, 0.78), 2.0, true)
-	var key_box := Rect2(rect.position + Vector2(7.0, 7.0), Vector2(19.0, 17.0))
-	draw_rect(key_box, TRACK)
-	draw_string(font, key_box.position + Vector2(5.6, 12.5), KEYS[slot], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, CREAM)
-	_draw_glyph(slot, rect.position + Vector2(17.0, 43.0), accent if not locked or powered else DIM)
-	var name_color := CREAM if not locked or powered else DIM
-	var title_size := 14 if slot == BURST_SLOT else 16
-	draw_string(font, rect.position + Vector2(34.0, 29.0), NAMES[slot], HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, name_color)
-	draw_string(font, rect.position + Vector2(34.0, 48.0), _status(slot, wait), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, accent if not locked or powered else DIM)
-	if slot == BURST_SLOT:
-		var meter: float = skills.burst_left / BURST_DURATION if skills.burst_left > 0.0 else skills.meter * 0.01
-		var bar := Rect2(rect.position + Vector2(8.0, 55.0), Vector2(rect.size.x - 16.0, 4.0))
-		draw_rect(bar, TRACK)
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(meter, 0.0, 1.0), bar.size.y)), GOLD)
-	else:
-		draw_line(rect.position + Vector2(33.0, 56.0), rect.position + Vector2(rect.size.x - 9.0, 56.0), TRACK, 1.0)
+	draw_polyline(shape, edge, width, true)
 
-func _draw_glyph(slot: int, center: Vector2, color: Color) -> void:
-	match slot:
-		0:
-			draw_arc(center, 7, 0.0, TAU, 20, color, 1.3, true)
-			for axis in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
-				draw_line(center + axis * 5.0, center + axis * 10.0, color, 1.4, true)
-		1:
-			draw_colored_polygon(_translated(center, [Vector2(-7, 5), Vector2(-5, -1), Vector2(1, -9), Vector2(2, -3), Vector2(7, 1), Vector2(4, 7), Vector2(-1, 8)]), color)
-			draw_colored_polygon(_translated(center, [Vector2(-3, 5), Vector2(0, -1), Vector2(3, 4), Vector2(1, 7)]), INK)
-		2:
-			draw_arc(center, 7, -2.7, 2.2, 18, color, 1.6, true)
-			draw_colored_polygon(_translated(center, [Vector2(-8, 3), Vector2(-1, 8), Vector2(-8, 10)]), color)
-		3, 8:
-			for shift in [-4, 2]:
-				var tip := center + Vector2(float(shift) + 5.0, 0.0)
-				draw_polyline(PackedVector2Array([tip + Vector2(-5.0, -6.0), tip, tip + Vector2(-5.0, 6.0)]), color, 1.8, true)
-		4:
-			draw_colored_polygon(_translated(center, [Vector2(-8, 7), Vector2(1, -7), Vector2(8, -8), Vector2(7, -1), Vector2(-6, 9)]), color)
-			draw_line(center + Vector2(-7, 0), center + Vector2(1, 8), CREAM, 1.4, true)
-		5:
-			var points := _translated(center, [Vector2(-7, -7), Vector2(7, -7), Vector2(5, 3), Vector2(0, 9), Vector2(-5, 3), Vector2(-7, -7)])
-			draw_polyline(points, color, 1.6, true)
-			draw_line(center + Vector2(0, -4), center + Vector2(0, 5), color, 1.2, true)
-		6:
-			var star := _translated(center, [Vector2(0,-10), Vector2(2,-3), Vector2(9,0), Vector2(2,3),
-				Vector2(0,9), Vector2(-2,3), Vector2(-9,0), Vector2(-2,-3)])
-			draw_colored_polygon(star, color)
-			draw_circle(center, 2.4, CREAM, true)
-		7:
-			for y in [-5, 0, 5]:
-				var p := center + Vector2(float(y) * 0.42, y)
-				draw_line(p + Vector2(-6, 0), p + Vector2(6, 0), color, 1.7, true)
+func _draw_centered(font: Font, at: Vector2, label: String, size: int, color: Color) -> void:
+	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	draw_string(font, at - Vector2(width * 0.5, 0.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
-func _translated(center: Vector2, points: Array) -> PackedVector2Array:
-	var transformed := PackedVector2Array()
-	for point in points:
-		transformed.append(center + point)
-	return transformed
+func _draw_fit_text(font: Font, at: Vector2, label: String, preferred_size: int, width: float, color: Color) -> void:
+	var fit := preferred_size
+	while fit > 10 and font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fit).x > width:
+		fit -= 1
+	draw_string(font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, fit, color)

@@ -1,4 +1,4 @@
-[gd_scene load_steps=13 format=3]
+[gd_scene load_steps=14 format=3]
 [ext_resource type="Script" path="res://alise_motor.gd" id="1"]
 [ext_resource type="Script" path="res://rig.gd" id="2"]
 [ext_resource type="Script" path="res://touch_hud.gd" id="3"]
@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://crimson_skills.gd" id="8_crimson"]
 [ext_resource type="Script" path="res://crimson_art.gd" id="9_crimson_art"]
 [ext_resource type="Script" path="res://crimson_skills_hud.gd" id="10_crimson_hud"]
+[ext_resource type="Script" path="res://crimson_burst_intro.gd" id="11_cutin"]
 [sub_resource type="CapsuleShape2D" id="Capsule"]
 radius = 22.0
 height = 100.0
@@ -69,3 +70,6 @@ script = ExtResource("3")
 
 [node name="CrimsonHUD" type="Node2D" parent="HUD"]
 script = ExtResource("10_crimson_hud")
+
+[node name="CrimsonIntro" type="Node2D" parent="HUD"]
+script = ExtResource("11_cutin")

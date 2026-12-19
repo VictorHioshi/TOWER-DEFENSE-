@@ -1,81 +1,354 @@
 extends Node2D
 ## Presentation only: damage and cooldowns live in CrimsonSkills.
-const CANNON := preload("res://assets/crimson/canon_fantasma.png")
+const CANNONS := [
+	preload("res://assets/crimson/canon_fantasma.png"),
+	preload("res://assets/crimson/canon_fusil.svg"),
+	preload("res://assets/crimson/canon_magnum.svg"),
+]
 const EMBER := Color("#e72942")
 const ORANGE := Color("#ff862c")
 const GOLD := Color("#ffd274")
 const CORE := Color("#fff0ca")
+const ASH := Color("#82586b")
+const GLASS := Color("#ffc4a9")
+const MAX_PARTICLES := 144
+const MAX_MOTIFS := 15
+const BURST_RELEASE := 0.22
+const DASH_WAKE_LIMIT := 8
+const DASH_WAKE_LIFE := 0.29
+enum Ink { SPARK, CINDER, SHARD, SMOKE }
+class Particle:
+	var at := Vector2.ZERO
+	var velocity := Vector2.ZERO
+	var gravity := 0.0
+	var age := 0.0
+	var life := 0.25
+	var radius := 1.0
+	var angle := 0.0
+	var spin := 0.0
+	var ink := Ink.SPARK
+	var tint := Color.WHITE
 const DURATIONS := {
-	&"reticula": 0.75, &"ascuas": 1.10, &"ascuas_impact": 0.34,
-	&"recarga": 0.82, &"danza": 0.68, &"ejecucion": 0.89, &"ejecucion_impact": 0.50,
+	&"reticula": 0.75, &"ascuas": 1.10,
+	&"recarga": 0.82, &"danza": 0.68, &"ejecucion": 0.89,
 	&"escudo": 0.60, &"escudo_impact": 0.36, &"burst": 1.10,
-	&"rafaga": 0.51, &"embestida": 0.52
+	&"rafaga": 0.51, &"embestida": 0.52, &"canon_tiro": 0.16
 }
 var ticks := 0.0
 var last_position := Vector2.ZERO
 var motifs: Array[Dictionary] = []
-var had_shield := false
+var particles: Array[Particle] = []
+var previous_shield := 0.0
+var hover_lift := 0.0
+var cast_serial := 0
+var ambient_age := 0.0
+var dash_sample := Vector2.INF
+var dash_wake: Array[Dictionary] = []
+var wake_sample := Vector2.INF
+var skill_dash := false
+var had_ink := false
 var entry := 0.0
+var cannon_beat := -1.0
+var cannon_generation := 0
+var drawn_cannon_form := -1
+var morph_age := 1.0
+const MORPH_TIME := 0.18
+const CANNON_KICK := 0.115
 @onready var player: Node2D = $"../Alise"
 @onready var skills: Node = $"../Alise/CrimsonSkills"
+@onready var rig: Node2D = $"../Alise/Rig"
 
 func _ready() -> void:
 	z_index = 2
 	last_position = player.global_position
 	skills.ability_fx.connect(_effect)
+	skills.cannon_volley.connect(_cannon_volley)
+	skills.cannon_hit.connect(_cannon_contact)
+
+func _cannon_volley(first: Vector2, second: Vector2, direction: float) -> void:
+	cannon_beat = ticks
+	_effect(&"canon_tiro", first, second, direction)
+
+func _cannon_contact(at: Vector2, direction: float) -> void:
+	cast_serial += 1
+	_emit(to_local(at), 4, cast_serial, Ink.CINDER, GOLD, Vector2(-direction,-0.24), 0.68, 86.0, 0.22)
+	queue_redraw()
+
+func cannon_kick() -> float:
+	if cannon_beat < 0.0:
+		return 0.0
+	return 1.0-smoothstep(0.0,CANNON_KICK,ticks-cannon_beat)
 
 func _effect(id: StringName, origin: Vector2, target: Vector2, direction: float) -> void:
 	if not DURATIONS.has(id):
 		return
-	if motifs.size() >= 15:
+	if motifs.size() >= MAX_MOTIFS:
 		motifs.pop_front()
-	motifs.append({"id":id,"time":0.0,"life":DURATIONS[id],"from":to_local(origin),"to":to_local(target),"dir":direction})
+	cast_serial += 1
+	var a := to_local(origin)
+	var b := to_local(target)
+	motifs.append({"id":id,"time":0.0,"life":DURATIONS[id],"from":a,"to":b,"dir":direction,"seed":cast_serial,"active_pulses":0})
+	match id:
+		&"reticula":
+			_emit(a, 6, cast_serial, Ink.SPARK, GOLD, Vector2(direction, -0.2), 0.48, 148.0, 0.28)
+			_emit(b, 14, cast_serial + 7, Ink.SHARD, EMBER, Vector2(-direction, -0.16), 2.4, 135.0, 0.47)
+		&"recarga":
+			_emit(a + Vector2(21 * direction, -26), 6, cast_serial, Ink.SHARD, GOLD, Vector2(-direction, -0.4), 0.9, 94.0, 0.62)
+		&"danza":
+			_emit(a, 20, cast_serial, Ink.SPARK, ORANGE, Vector2.RIGHT, PI, 200.0, 0.46)
+		&"escudo":
+			# The shell can absorb a hit in the same physics tick it opens.
+			previous_shield = skills.shield_left
+			_emit(a + Vector2(0, -18-hover_lift), 9, cast_serial, Ink.CINDER, GLASS, Vector2.UP, 1.1, 100.0, 0.56)
+		&"escudo_impact":
+			motifs.back().to = a + Vector2(0,-14-hover_lift)
+			_emit(motifs.back().to, 14, cast_serial, Ink.SHARD, GLASS, Vector2.UP, 2.2, 164.0, 0.53)
+		&"burst":
+			_emit(a + Vector2(17 * direction, -25), 8, cast_serial, Ink.CINDER, GOLD, Vector2.UP, 1.32, 54.0, 0.46)
+		&"rafaga":
+			for i in range(2):
+				_emit(a + Vector2(10 * direction, -9 + 16 * i), 10, cast_serial + i * 13, Ink.SPARK, GOLD,
+					Vector2(direction, -0.09), 0.36, 304.0, 0.35)
+		&"canon_tiro":
+			for i in range(2):
+				var at := a if i == 0 else b
+				_emit(at,4,cast_serial+i*11,Ink.SPARK,GOLD,Vector2(direction,0.20),0.48,188.0,0.23)
+				_emit(at,2,cast_serial+i*17,Ink.SMOKE,ASH,Vector2(direction,-0.54),0.42,73.0,0.23)
+		&"embestida":
+			skill_dash = true
+			motifs.back().to = a
+			dash_sample = Vector2.INF
+			_emit(a + Vector2(0, 33), 11, cast_serial, Ink.SMOKE, EMBER, Vector2(-direction, -0.30), 0.85, 122.0, 0.52)
 	queue_redraw()
 
 func _process(dt: float) -> void:
 	ticks += dt
 	var paused: bool = is_instance_valid(player.combat_fx) and player.combat_fx.is_hitstopped()
 	var step: float = 0.0 if paused else dt
+	if step > 0.0:
+		for i in range(particles.size() - 1, -1, -1):
+			particles[i].age += step
+			if particles[i].age >= particles[i].life:
+				particles.remove_at(i)
 	for i in range(motifs.size() - 1, -1, -1):
-		motifs[i].time += step
-		if motifs[i].time >= motifs[i].life:
+		var fx := motifs[i]
+		fx.time += step
+		_pulses(fx)
+		if fx.time >= fx.life:
 			motifs.remove_at(i)
-	var shielding: bool = skills.shield_left > 0.0
-	if had_shield and not shielding:
-		_effect(&"escudo_impact", player.global_position, player.global_position, 1.0)
-	had_shield = shielding
+	var lift: Variant = rig.get("burst_hover_offset")
+	hover_lift = float(lift) if lift != null and player.state != &"dash" else 0.0
+	var shield: float = skills.shield_left
+	if previous_shield > 0.085 and shield <= 0.0:
+		_effect(&"escudo_impact", player.global_position, player.global_position, player.facing)
+	previous_shield = shield
 	var active: bool = skills.burst_left > 0.0
-	entry = move_toward(entry, 1.0 if active else 0.0, dt * (4.5 if active else 7.0))
+	_update_cannon_form(active, step)
+	var released := active
+	for fx in motifs:
+		if fx.id == &"burst" and fx.time < BURST_RELEASE:
+			released = false
+			break
+	entry = move_toward(entry, 1.0 if released else 0.0, dt * (4.5 if released else 7.0))
 	if is_instance_valid(player):
 		last_position = player.global_position
-	queue_redraw()
+	if released and step > 0.0:
+		ambient_age += step
+		if ambient_age >= 0.11:
+			ambient_age = fmod(ambient_age, 0.11)
+			var at := to_local(last_position) + Vector2(-player.facing * 9.0, 42.0)
+			_emit(at, 2, int(ticks * 60.0), Ink.CINDER, GOLD, Vector2(-player.facing * 0.3, -1), 0.72, 84.0, 0.63)
+	else:
+		ambient_age = 0.0
+	if not paused and player.state == &"dash":
+		for fx in motifs:
+			if skill_dash and fx.id == &"embestida" and fx.time < 0.25:
+				fx.to = to_local(last_position)
+				var here := to_local(last_position) + Vector2(0, 33)
+				if dash_sample == Vector2.INF or here.distance_squared_to(dash_sample) >= 23.0 * 23.0:
+					dash_sample = here
+					_emit(here, 3, int(ticks * 60), Ink.CINDER, ORANGE,
+						Vector2(-player.facing, -0.28), 0.53, 146.0, 0.51)
+				break
+	_update_dash_wake(step, active)
+	var active_ink := not dash_wake.is_empty() or not particles.is_empty() or not motifs.is_empty() or entry > 0.0 or shield > 0.0
+	if active_ink or had_ink:
+		queue_redraw()
+	had_ink = active_ink
+
+func _update_dash_wake(step: float, active: bool) -> void:
+	if step <= 0.0:
+		return
+	for i in range(dash_wake.size()-1,-1,-1):
+		dash_wake[i].age += step
+		if dash_wake[i].age >= DASH_WAKE_LIFE:
+			dash_wake.remove_at(i)
+	if not active or player.state != &"dash" or skill_dash:
+		wake_sample = Vector2.INF
+		if player.dash_left <= 0.0:
+			skill_dash = false
+		return
+	var at := last_position
+	if wake_sample != Vector2.INF and wake_sample.distance_squared_to(at) < 31.0 * 31.0:
+		return
+	var dir: float = player.facing
+	var echo: Dictionary = {}
+	if rig.has_method("burst_dash_echo"):
+		echo = rig.call("burst_dash_echo")
+	if dash_wake.size() >= DASH_WAKE_LIMIT:
+		dash_wake.pop_front()
+	dash_wake.append({"at":at, "age":0.0, "dir":dir, "pose":rig.global_transform, "echo":echo})
+	wake_sample = at
+	_emit(to_local(at) + Vector2(-32.0*dir, 5.0), 3, int(ticks * 60.0), Ink.CINDER,
+		GOLD, Vector2(-dir,-0.24), 0.62, 173.0, 0.43)
+
+func _dash_comet() -> void:
+	# Samples stay where the player was rather than following the camera or a
+	# new facing direction; the tails curl out behind their recorded dash.
+	for fx in dash_wake:
+		var u: float = fx.age / DASH_WAKE_LIFE
+		var fade := 1.0-smoothstep(0.0,1.0,u)
+		var d: float = fx.dir
+		var head := to_local(fx.at) + Vector2((-29.0-u*28.0)*d,-10.0-u*4.0)
+		var length := lerpf(132.0,209.0,u)
+		for i in range(3):
+			var f := float(i)
+			var tip := head + Vector2((-f*10.0)*d, (f-1.0)*17.0)
+			var l := length * (1.0-f*0.14)
+			var sweep := (-1.0 if i == 0 else 1.0) * (5.0+f*10.0+u*21.0)
+			var w := (10.0-f*1.9)*fade
+			if w < 0.1:
+				continue
+			var spine := PackedVector2Array([tip, tip+Vector2(-l*0.21*d,sweep*0.12),
+				tip+Vector2(-l*0.53*d,sweep*0.67),tip+Vector2(-l*0.81*d,sweep*0.83),
+				tip+Vector2(-l*d,sweep*1.42)])
+			draw_polyline(spine,Color(EMBER,fade*0.21),w*3.1,true)
+			draw_polyline(spine,Color(ORANGE,fade*0.34),w*1.65,true)
+			if u < 0.59:
+				draw_polyline(spine,Color(GOLD,fade*0.68),maxf(1.0,w*0.39),true)
+				draw_polyline(PackedVector2Array([spine[0],spine[1],spine[2]]),Color(CORE,fade*0.66),maxf(0.7,w*0.16),true)
+		var echo: Dictionary = fx.echo
+		# Wait for separation from the live body before showing the echo.
+		var separation: float = last_position.distance_squared_to(fx.at)
+		if u > 0.15 and u < 0.77 and separation > 36.0*36.0 and not echo.is_empty():
+			var pose: Transform2D = global_transform.affine_inverse()*fx.pose
+			draw_set_transform_matrix(pose)
+			draw_texture_rect_region(echo.texture, echo.dest, echo.source, Color(1.0,0.46,0.36, fade*0.26))
+			draw_set_transform(Vector2.ZERO)
+
+func _pulses(fx: Dictionary) -> void:
+	var beat: int = fx.active_pulses
+	var at: Vector2 = fx.to
+	var seed: int = fx.seed
+	if fx.id == &"ascuas":
+		while beat < 4 and fx.time >= 0.34 + beat * 0.17:
+			var x: float = [-46.0, 31.0, -18.0, 52.0][beat]
+			var ground := at + Vector2(x, -3)
+			_emit(ground, 12, seed + beat * 9, Ink.CINDER, ORANGE, Vector2.UP, 1.23, 134.0, 0.53)
+			_emit(ground, 5, seed + beat * 9 + 4, Ink.SMOKE, ASH, Vector2.UP, 0.9, 59.0, 0.55)
+			beat += 1
+	elif fx.id == &"ejecucion" and beat == 0 and fx.time >= 0.25:
+		var ground := Vector2(at.x, _floor_y(at.y + 48.0) - 2.0)
+		_emit(ground, 21, seed, Ink.SHARD, ORANGE, Vector2.UP, 1.0, 240.0, 0.70)
+		_emit(ground, 9, seed + 5, Ink.SMOKE, ASH, Vector2.UP, 1.2, 75.0, 0.71)
+		beat = 1
+	elif fx.id == &"burst" and beat == 0 and fx.time >= BURST_RELEASE:
+		var here := to_local(player.global_position)
+		_emit(here + Vector2(0, 41), 23, seed, Ink.CINDER, GOLD, Vector2.UP, 1.08, 250.0, 0.80)
+		_emit(here + Vector2(0, -27), 16, seed + 3, Ink.SHARD, EMBER, Vector2.UP, 2.0, 180.0, 0.52)
+		beat = 1
+	fx.active_pulses = beat
+
+func _floor_y(fallback: float) -> float:
+	var boss := get_tree().get_first_node_in_group(&"training_boss") as Node2D
+	return to_local(boss.global_position).y if is_instance_valid(boss) else fallback
+
+func _variation(i: int, seed: int) -> float:
+	return fposmod(sin(float(i * 73 + seed * 19) * 0.33371) * 345.936, 1.0)
+
+func _emit(at: Vector2, count: int, seed: int, ink: int, tint: Color, axis: Vector2, spread: float, speed: float, life: float) -> void:
+	var aim := axis.angle()
+	for i in range(count):
+		if particles.size() >= MAX_PARTICLES:
+			particles.pop_front()
+		var q := _variation(i, seed)
+		var w := _variation(i + 33, seed + 13)
+		var angle := aim + lerpf(-spread, spread, (i + q) / float(count))
+		var particle := Particle.new()
+		particle.at = at + Vector2(q * 12.0 - 6.0, w * 9.0 - 5.0)
+		particle.velocity = Vector2.from_angle(angle) * lerpf(speed * 0.35, speed, w)
+		particle.gravity = 270.0 if ink == Ink.SHARD else (108.0 if ink == Ink.CINDER else 28.0)
+		particle.life = life * lerpf(0.62, 1.0, q)
+		particle.radius = lerpf(2.0, 4.9, w) if ink == Ink.SMOKE else lerpf(0.7, 2.8, q)
+		particle.angle = angle
+		particle.spin = lerpf(-9.0, 9.0, q)
+		particle.tint = tint.lerp(GOLD, w * 0.45) if ink != Ink.SMOKE else tint
+		particle.ink = ink
+		particles.append(particle)
+
+func _particle_ink() -> void:
+	for p in particles:
+		var u := p.age / p.life
+		var fade := 1.0 - smoothstep(0.19, 1.0, u)
+		var at := p.at + p.velocity * p.age * (1.0 - 0.26 * u) + Vector2(0, p.gravity * p.age * p.age * 0.5)
+		var r := p.radius
+		match p.ink:
+			Ink.SPARK:
+				var axis := p.velocity.normalized()
+				draw_line(at - axis * r * (3.0 + 6.0 * fade), at, Color(p.tint, fade * 0.72), maxf(0.8, r * fade), true)
+				if fade > 0.58:
+					draw_circle(at, r * 0.55, Color(CORE, fade * 0.84), true, -1, true)
+			Ink.CINDER:
+				var strength := fade * 0.94
+				var burn := p.tint.lerp(EMBER, clampf(u*0.62, 0.0, 1.0))
+				draw_circle(at, r * (1.0 + u * 0.45), Color(burn, strength * 0.28), true, -1, true)
+				draw_circle(at, maxf(0.5, r * fade * 0.56), Color(CORE.lerp(burn, u), strength), true, -1, true)
+			Ink.SHARD:
+				var axis := Vector2.from_angle(p.angle + p.age * p.spin) * (r * 2.6)
+				var side := axis.orthogonal() * 0.32
+				draw_colored_polygon(PackedVector2Array([at-axis, at+side, at+axis*0.7, at-side]), Color(p.tint, fade * 0.87))
+				if fade > 0.63:
+					draw_line(at-axis*0.16, at+axis*0.7, Color(CORE, fade * 0.62), 0.85, true)
+			Ink.SMOKE:
+				draw_circle(at, r * (1.2 + u * 2.5), Color(p.tint, fade * 0.14), true, -1, true)
 
 func aura_line(points: PackedVector2Array, tint: Color, opacity: float, width: float) -> void:
 	draw_polyline(points, Color(tint, opacity * 0.20), width * 3.0, true)
 	draw_polyline(points, Color(tint, opacity), width, true)
 
 func arc(at: Vector2, radius: float, a: float, b: float, tint: Color, opacity: float, width: float) -> void:
-	draw_arc(at,maxf(radius,1.0),a,b,32,Color(tint,opacity),width,true)
+	if opacity <= 0.001:
+		return
+	# Short decorative segments do not need a complete circle's tessellation.
+	var segments := clampi(ceili(absf(b-a)*radius*0.21), 7, 40)
+	draw_arc(at,maxf(radius,1.0),a,b,segments,Color(tint,opacity),width,true)
 
 func ray(a: Vector2,b: Vector2,gain: float,width: float,tint: Color=ORANGE) -> void:
+	if gain <= 0.001:
+		return
 	draw_line(a,b,Color(EMBER,gain * 0.27),width * 3.4,true)
 	draw_line(a,b,Color(tint,gain * 0.80),width * 1.6,true)
 	draw_line(a,b,Color(CORE,gain),width * 0.45,true)
 
-func star(at: Vector2,r: float,opacity: float) -> void:
-	draw_circle(at,r * 0.75,Color(ORANGE,opacity * 0.17),true,-1,true)
-	draw_circle(at,maxf(1.0,r * 0.22),Color(CORE,opacity),true,-1,true)
-	for i in range(4):
-		var d := Vector2.from_angle(float(i)*PI*0.5)
-		draw_line(at + d * 2,at + d * r,Color(GOLD,opacity*0.83),1.8,true)
-
 func burst_at(at: Vector2,d: float) -> void:
 	if entry <= 0.0:
+		if skills.burst_left > 0.0 and cannon_kick() > 0.0:
+			_draw_cannons(d)
 		return
 	var feet := at + Vector2(0,44)
 	var moving: float = absf(player.velocity.x) / 390.0
 	var speed := clampf(moving,0.0,1.75)
-	var hair := at+Vector2(-18*d,-27)
+	var hair := at+Vector2(-18*d,-27-hover_lift)
+	var suspension := smoothstep(0.0,16.0,hover_lift)
+	if suspension > 0.0 and player.is_on_floor():
+		draw_set_transform(feet + Vector2(0,2),0.0,Vector2(1.0,0.19))
+		draw_circle(Vector2.ZERO,36.0+suspension*6.0,Color(0.10,0.035,0.08,suspension*entry*0.56),true,-1,true)
+		draw_circle(Vector2.ZERO,28.0,Color(EMBER,suspension*entry*0.15),true,-1,true)
+		draw_set_transform(Vector2.ZERO)
+		for i in range(5):
+			var u := fposmod(ticks*1.5 + float(i)*0.2,1.0)
+			var spark := feet + Vector2(sin(ticks*2.0+i*2.2)*22.0, -6.0-u*(hover_lift+9.0))
+			draw_circle(spark,1.45,Color(GOLD,suspension*entry*sin(u*PI)*0.68),true,-1,true)
 	# Subtle afterglow behind the hair, two deliberately asymmetric flame paths.
 	for i in range(6):
 		var offset := float(i)
@@ -93,14 +366,108 @@ func burst_at(at: Vector2,d: float) -> void:
 		var u := fposmod(ticks * (0.75+float(i%4)*0.1) + float(i)*0.147,1.0)
 		var px := feet + Vector2(sin(float(i)*3.1+ticks*2.0)*46.0 - speed*u*26.0*d,-u*118.0)
 		draw_circle(px,1.3+float(i%3)*0.42,Color(GOLD,entry*sin(u*PI)*0.82),true,-1,true)
+	_draw_cannons(d)
+
+func _update_cannon_form(active: bool, delta: float) -> void:
+	if not active:
+		drawn_cannon_form = -1
+		morph_age = MORPH_TIME
+		return
+	var form: int = skills.cannon_form()
+	if drawn_cannon_form >= 0 and form != drawn_cannon_form:
+		morph_age = 0.0
+		cannon_generation += 1
+		cast_serial += 1
+		for i in range(2):
+			var dir: float = player.facing
+			var pose: Transform2D = skills.cannon_pose(i, dir)
+			_emit(to_local(pose.origin), 8, cast_serial + i * 13, Ink.CINDER, ORANGE,
+				Vector2(-dir * 0.25, -1.0), 1.5, 106.0, 0.31)
+	drawn_cannon_form = form
+	morph_age = minf(MORPH_TIME, morph_age + delta)
+
+func _draw_cannons(d: float) -> void:
+	var kick := cannon_kick()
+	var reveal := maxf(entry,kick * 0.90)
+	var inverse := global_transform.affine_inverse()
+	var form: int = skills.cannon_form()
+	var image: Texture2D = CANNONS[form]
+	var ignition := 1.0 - smoothstep(0.0, MORPH_TIME, morph_age)
 	for i in range(2):
 		var f := float(i)
-		var bob := sin(ticks*5.3+f*2.2)*5.0
-		var at_cannon := at+Vector2(lerpf(-57.0,45.0,f)*d,-72.0-f*25.0+bob)
-		var w := 90.0 if i==1 else 76.0
-		var h: float = w * float(CANNON.get_height())/float(CANNON.get_width())
-		draw_set_transform(at_cannon,(-0.11+0.09*f)*d,Vector2(d,1.0))
-		draw_texture_rect(CANNON,Rect2(-w*0.5,-h*0.5,w,h),false,Color(1,1,1,entry*(0.80+0.20*f)))
+		var pose: Transform2D = inverse * skills.cannon_pose(i,d)
+		var w: float = skills.cannon_width(i)
+		var h: float = skills.cannon_height(i)
+		# The muzzle pivot is invariant while the body compresses behind it.
+		var squeeze := 1.0 - kick * (0.115 + f * 0.02)
+		var pivot := w * 0.48
+		var x := pivot + (-w*0.5-pivot) * squeeze
+		draw_set_transform_matrix(pose)
+		burn_trailing_body(w, h, form, i, reveal, ignition)
+		draw_texture_rect(image, Rect2(x,-h*0.5,w*squeeze,h), false,
+			Color(1, 1, 1, reveal * (0.81 + 0.19 * f)))
+		draw_circle(Vector2(pivot-1.0, 0), 3.0 + kick * 2.0 + ignition * 1.4,
+			Color(CORE, reveal * (0.49 + 0.47 * kick)), true, -1, true)
+		if ignition > 0.03:
+			draw_ignition(Vector2(pivot * 0.28, -1.0), w, ignition * reveal)
+	draw_set_transform(Vector2.ZERO)
+
+func burn_trailing_body(w: float, h: float, form: int, index: int, opacity: float, ignition: float) -> void:
+	# Short gold tongues for pistols, long jets for rifles, thick plumes for the Magnum.
+	var length: float = [21.0, 38.0, 30.0][form]
+	var growth: float = [20.0, 16.0, 32.0][form]
+	var form_width: float = [1.0, 0.78, 1.38][form]
+	for i in range(4):
+		var f := float(i) / 3.0
+		var flicker := sin(ticks * (10.3 + f * 3.0) + i * 2.09 + index * 1.9)
+		var start := Vector2(w * (0.35 - f * 0.24), -h * 0.36)
+		var trail := length * (0.66 + f * 0.34) + ignition * 11.0
+		var rise := growth * (0.51 + f * 0.61) + flicker * 3.5
+		var bend := Vector2(-trail * 0.46, -rise * 0.51)
+		var tip := start + Vector2(-trail, -rise)
+		tapered_flame(start, start+bend, tip+Vector2(-3.0,-3.0), 9.0 * form_width,
+			Color(EMBER, opacity * (0.61 + 0.20 * ignition)))
+		flame_ribbon(start, start+bend, tip, (4.0+2.0*f)*form_width, opacity * 0.76)
+		if i%2 == 0:
+			var u := fposmod(ticks * 1.9 + f + index * 0.4, 1.0)
+			var spark := start.lerp(tip + Vector2(-11,-6), u)
+			draw_circle(spark, 1.5 - u*0.64, Color(GOLD, opacity * sin(u*PI)), true, -1, true)
+
+func draw_ignition(center: Vector2, width: float, fade: float) -> void:
+	var spread := lerpf(width * 0.46, width * 0.19, fade)
+	draw_line(center-Vector2(spread, 0), center+Vector2(spread, 0), Color(ORANGE,fade*0.68),3.0,true)
+	draw_circle(center, 3.8 + 5.0 * fade, Color(CORE,fade*0.74),true,-1,true)
+
+# A tapered two-tone flame, not a uniformly thick line.
+func flame_ribbon(start: Vector2, bend: Vector2, tip: Vector2, width: float, alpha: float) -> void:
+	if alpha <= 0.015 or start.is_equal_approx(tip):
+		return
+	tapered_flame(start,bend,tip,width,Color(ORANGE,alpha*0.84))
+	tapered_flame(start,bend,bend.lerp(tip,0.83),width*0.39,Color(GOLD,alpha*0.92))
+	draw_line(start,bend,Color(CORE,alpha*0.71),maxf(0.7,width*0.19),true)
+
+func tapered_flame(start: Vector2, bend: Vector2, tip: Vector2, width: float, tint: Color) -> void:
+	var normal := (tip-start).normalized().orthogonal() * width
+	var low := start-normal*0.35
+	var high := start+normal*0.42
+	var waist_low := bend-normal*0.57
+	var waist_high := bend+normal*0.83
+	# Skewed ribbons are independent triangles so tight turns can't cross a polygon.
+	_flame_triangle(low,high,waist_high,tint)
+	_flame_triangle(low,waist_high,waist_low,tint)
+	_flame_triangle(waist_low,waist_high,tip,tint)
+
+func _flame_triangle(a: Vector2, b: Vector2, c: Vector2, tint: Color) -> void:
+	if absf((b-a).cross(c-a)) > 0.07:
+		draw_colored_polygon(PackedVector2Array([a,b,c]),tint)
+
+func ground_wave(at: Vector2, radius: float, gain: float, thickness: float) -> void:
+	if gain <= 0.02:
+		return
+	draw_set_transform(at,0.0,Vector2(1,0.27))
+	arc(Vector2.ZERO,radius,0,TAU,EMBER,gain*0.54,thickness*2.9)
+	arc(Vector2.ZERO,radius,0,TAU,GOLD,gain*0.79,thickness)
+	arc(Vector2.ZERO,radius*0.67,-0.2,2.35,CORE,gain*0.52,1.2)
 	draw_set_transform(Vector2.ZERO)
 
 func _draw() -> void:
@@ -108,109 +475,341 @@ func _draw() -> void:
 		return
 	var at := to_local(last_position)
 	var facing: float = player.facing
+	_dash_comet()
 	burst_at(at, facing)
-	var center := at + Vector2(0,-15)
+	var center := at + Vector2(0,-15-hover_lift)
 	if skills.shield_left > 0.0:
 		draw_circle(center,56,Color(ORANGE,0.10),true,-1,true)
 		arc(center,61,0,TAU,GOLD,0.56,2.4)
 		arc(center,65,ticks*2.5,ticks*2.5+1.9,ORANGE,0.85,2.2)
 		arc(center,67,-ticks*2.4,-ticks*2.4+1.38,EMBER,0.65,3.1)
+		_guard_cells(center, ticks * 1.1)
 	for fx in motifs:
 		draw_effect(fx,at)
+	_particle_ink()
 
-func draw_effect(fx: Dictionary,player_at: Vector2) -> void:
+func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 	var t: float = fx.time
-	var k: float = clampf(t/fx.life,0,1)
+	var k: float = clampf(t / fx.life, 0.0, 1.0)
 	var fade: float = 1.0-k
 	var a: Vector2 = fx.from
 	var b: Vector2 = fx.to
 	var d: float = fx.dir
 	match fx.id:
 		&"reticula":
-			var r := lerpf(88.0,29.0,smoothstep(0.0,0.34,t))
-			arc(b,r,0,TAU,GOLD,0.88*fade,2.1)
-			arc(b,r+10.0,t*5,t*5+TAU*0.80,EMBER,fade,3.6)
+			# Retícula hits immediately; contract the engraving toward contact, then dissolve it.
+			if t >= 0.38:
+				return
+			var lock := smoothstep(0.0, 0.12, t)
+			var circle_fade := 1.0-smoothstep(0.09,0.34,t)
+			var r := lerpf(62.0, 23.0, lock)
+			var bloom := sin(lock * PI) * 0.50
 			for i in range(4):
-				var v := Vector2.from_angle(float(i)*PI*0.5)
-				draw_line(b+v*(r-11.0),b+v*(r+12.0),Color(CORE,fade),1.65,true)
-			if t < 0.21:
-				ray(a,b,1.0-smoothstep(0.045,0.21,t),5.5)
-				star(b,26,1.0-smoothstep(0.05,0.23,t))
-		&"ascuas":
-			for i in range(8):
-				var ii := float(i)
-				var hit_time := 0.34 + floorf(ii*0.5)*0.17
-				var q := clampf((t - hit_time + 0.30)/0.30,0.0,1.0)
-				var x := (ii-3.5)*24.0
-				var ground := b + Vector2(x,0)
-				var p := ground + Vector2((1-q)*-60.0,-(1-q)*230.0)
-				if q>0.0 and q<1.0:
-					ray(p,p+Vector2(-15,-48),0.77,2.8,GOLD)
-					star(p,9.0,0.85)
-				elif q>=1.0 and t < hit_time + 0.26:
-					splinters(ground,clampf((t-hit_time)/0.26,0.0,1.0),0.45)
-			draw_set_transform(b,0,Vector2(1.0,0.27))
-			arc(Vector2.ZERO,108,0,TAU,EMBER,maxf(0.0,0.8-k),2)
-			draw_set_transform(Vector2.ZERO)
-		&"ascuas_impact", &"ejecucion_impact":
-			splinters(b,k,0.6 if fx.id == &"ascuas_impact" else 1.15)
-		&"recarga":
-			for i in range(3):
-				var p := player_at+Vector2(0,-12-float(i)*12)
-				draw_set_transform(p,0,Vector2(1.0,0.42))
-				arc(Vector2.ZERO,34+10*k,t*10+i*2,t*10+i*2+3.7,GOLD,fade,3)
-			draw_set_transform(Vector2.ZERO)
-			star(player_at+Vector2(23*d,-26),20.0+22.0*k,fade)
-		&"danza":
-			arc(a,lerpf(26.0,110.0,k),t*8,t*8+TAU*0.94,GOLD,fade,3.6)
+				var heading := float(i) * PI * 0.5 + PI * 0.25
+				var v := Vector2.from_angle(heading)
+				arc(b, r + 9.0, heading - 0.30, heading + 0.30, EMBER, circle_fade * 0.83, 4.2)
+				arc(b, r, heading - 0.36, heading + 0.36, GOLD, circle_fade * 0.87, 1.65)
+				draw_line(b + v * (r - 7.0), b + v * (r - 17.0), Color(CORE, circle_fade), 2.0, true)
+			arc(b, r - 7.0, -PI, TAU, ORANGE, circle_fade * 0.34 + bloom, 1.4)
 			for i in range(12):
-				var v := Vector2.from_angle(float(i)*TAU/12.0+t*4.0)
-				ray(a+v*(22.0+k*58.0),a+v*(36.0+k*117.0),fade,3.0)
-			star(a,34,fade)
+				var direction := Vector2.from_angle(i*TAU/12.0)
+				var outer := r+17.0
+				var reach := 8.0 if i%3 == 0 else 3.5
+				draw_line(b+direction*(outer-reach),b+direction*outer,Color(GOLD,circle_fade*0.76),1.05,true)
+			var mark := 1.0-smoothstep(0.10,0.38,t)
+			draw_line(b-Vector2(9,0),b+Vector2(9,0),Color(CORE,mark),1.25,true)
+			draw_line(b-Vector2(0,9),b+Vector2(0,9),Color(CORE,mark),1.25,true)
+			if t < 0.19:
+				var hit := 1.0 - smoothstep(0.035, 0.19, t)
+				ray(a, b, hit, 3.7)
+				var travel := b-a
+				var side := travel.normalized().orthogonal()
+				for i in range(2):
+					var wing := -1.0 if i == 0 else 1.0
+					flame_ribbon(a+side*wing*9.0, a+travel*0.65+side*wing*17.0,
+						b+travel.normalized()*21.0, 4.0, hit*0.86)
+				flare(b, 21.0 + lock * 11.0, hit, GOLD)
+				var edge := lerpf(8.0,39.0,smoothstep(0.0,0.15,t))
+				for i in range(5):
+					var q := float(i)-2.0
+					var v := Vector2(d,q*0.27).normalized()
+					ray(b+v*edge*0.45,b+v*edge,hit*0.81,1.6,GOLD)
+		&"ascuas":
+			var prepare := (1.0-smoothstep(0.17,0.34,t)) * smoothstep(0.0,0.09,t)
+			var hand := player_at + Vector2(19.0*d,-22.0-hover_lift)
+			for i in range(3):
+				if prepare <= 0.001:
+					break
+				var sweep := -PI * 0.5 + (float(i)-1.0)*0.51
+				var v := Vector2.from_angle(sweep)
+				ray(hand+v*12.0,hand+v*41.0,prepare*0.74,1.8,GOLD)
+			for i in range(4):
+				var hit_time := 0.34 + float(i) * 0.17
+				var local := t - hit_time
+				var x: float = [-46.0, 31.0, -18.0, 52.0][i]
+				var ground := b + Vector2(x,0)
+				if local < 0.0 and local >= -0.29:
+					var q := clampf(1.0 + local / 0.29, 0.0, 1.0)
+					var fall := q * q
+					var point := ground + Vector2(d * (1.0-fall) * (46.0 + float(i%2) * 31), -(1.0-fall) * 231.0)
+					var tail := point + Vector2(d * 21.0, -54.0)
+					var gain := lerpf(0.34, 0.88, q)
+					flame_ribbon(point, point.lerp(tail,0.61)+Vector2(5.0*d,-3.0), tail, 6.0, gain)
+					flare(point, 10.0 + q * 6.0, gain, ORANGE)
+				elif local >= 0.0 and local < 0.26:
+					var ash := clampf(local / 0.26, 0.0, 1.0)
+					draw_set_transform(ground, 0.0, Vector2(1.0, 0.24))
+					arc(Vector2.ZERO, 11.0 + ash * 37.0, -PI, TAU, ORANGE, (1-ash) * 0.61, 2.2)
+					draw_set_transform(Vector2.ZERO)
+					ground_wave(ground,11.0+ash*53.0,(1-ash)*0.75,2.0)
+					var plume := (1.0-smoothstep(0.08,0.73,ash))
+					# Each small impact blooms sideways at contact, then builds a pointed vertical plume.
+					if plume > 0.027:
+						flare(ground + Vector2(0,-4), 17.0 * plume + 5.0, plume*0.91, GOLD)
+						for j in range(3):
+							var side := float(j)-1.0
+							var flare_height := (41.0-12.0*absf(side))*plume
+							var end := ground+Vector2(side*27.0,-flare_height)
+							flame_ribbon(ground, ground.lerp(end,0.56)+Vector2(side*8.0,4.0), end, 7.0, plume*0.88)
+			draw_set_transform(b,0,Vector2(1.0,0.23))
+			arc(Vector2.ZERO,108,0,TAU,EMBER,maxf(0.0,0.79-k),2)
+			draw_set_transform(Vector2.ZERO)
+		&"recarga":
+			var hub := player_at + Vector2(23.0*d,-24.0-hover_lift)
+			for i in range(9):
+				var f := float(i)/9.0
+				var u := fmod(k * 1.9 + f, 1.0)
+				var angle := f * TAU + t * 5.7
+				var v := Vector2.from_angle(angle)
+				var previous := Vector2.from_angle(angle - 0.40)
+				var radius := lerpf(67.0, 5.0, u)
+				var color := GOLD if i%3 == 0 else ORANGE
+				var glow := pow(sin(u*PI), 2.0) * fade
+				ray(hub + previous*Vector2(radius+11.0,(radius+11.0)*0.59), hub+v*Vector2(radius,radius*0.59), glow, 1.55,color)
+			var mark_spin := t * 4.9
+			arc(hub,27.0,mark_spin,mark_spin+TAU,EMBER,fade*0.46,1.15)
+			for ring in range(3):
+				var shape := float(ring)
+				for side in range(3):
+					var rotate := mark_spin * (1.0 if ring%2 == 0 else -1.64) + side*TAU/3.0 + shape*0.67
+					arc(hub, 15.0+shape*14.0,rotate,rotate+0.73,GOLD if ring == 0 else ORANGE,
+						fade*(0.79-shape*0.16),2.25-shape*0.34)
+			for i in range(6):
+				var v := Vector2.from_angle(mark_spin+i*TAU/6.0)
+				var point := hub+v*24.0
+				var wing := v.orthogonal()*2.1
+				draw_colored_polygon(PackedVector2Array([point+v*4.9,point+wing,point-v*1.5,point-wing]),Color(GOLD,fade*0.75))
+			if t > 0.27 and t < 0.49:
+				var seal := sin((t-0.27)/0.22*PI)
+				flare(hub, 20.0, seal*0.86, GOLD)
+				var rim := PackedVector2Array()
+				for i in range(7):
+					rim.append(hub+Vector2.from_angle(i*TAU/6.0+mark_spin)*lerpf(31.0,19.0,seal))
+				aura_line(rim,GOLD,seal*0.70,1.8)
+				for i in range(6):
+					var v := Vector2.from_angle(i*TAU/6.0+mark_spin)
+					flare(hub+v*19.0,4.7,seal*0.59,ORANGE)
+		&"danza":
+			var spin := t * 5.5
+			var radius := lerpf(23.0, 121.0, k)
+			for i in range(4):
+				var base_angle := spin + float(i) * PI * 0.5
+				var points := PackedVector2Array()
+				for j in range(8):
+					var f := float(j)/7.0
+					var v := Vector2.from_angle(base_angle + f * 1.09)
+					points.append(a + v*Vector2(radius*(0.61+f*0.39),(radius*(0.61+f*0.39))*0.76))
+				aura_line(points, ORANGE if i%2 else GOLD, fade*0.80, 3.6)
+			for pass_id in range(2):
+				var ribbon := PackedVector2Array()
+				for j in range(19):
+					var f := j / 18.0
+					var theta := (1.0 if pass_id == 0 else -1.0)*spin + f*2.9 + pass_id*PI
+					var v := Vector2.from_angle(theta)
+					var r := radius*(0.27+f*0.91)
+					ribbon.append(a+Vector2(v.x*r,v.y*r*0.58))
+				aura_line(ribbon,EMBER if pass_id==0 else GOLD, fade*0.71,1.85)
+				flame_ribbon(ribbon[11],ribbon[15],ribbon[18],6.2,fade*0.85)
+			for i in range(12):
+				var q := float(i)/12.0
+				var angle := q*TAU + spin*0.48
+				var v := Vector2.from_angle(angle)
+				var from := a + v*(25.0+k*72.0)
+				ray(from, from+v*lerpf(22.0,37.0,k), fade*(0.55+0.45*float(i%2)), 2.2)
+			var peak := 1.0 - smoothstep(0.045, 0.33, t)
+			draw_set_transform(a,0.0,Vector2(1.0,0.46))
+			arc(Vector2.ZERO,22.0+106.0*smoothstep(0.0,0.29,t),0.0,TAU,CORE,peak*0.55,1.9)
+			draw_set_transform(Vector2.ZERO)
+			flare(a, 24.0, peak*0.70, GOLD)
 		&"ejecucion":
-			var floor_at := Vector2(b.x, to_local($"../Golem".global_position).y)
+			var floor_at := Vector2(b.x, _floor_y(b.y + 48.0))
 			draw_set_transform(floor_at,0,Vector2(1.0,0.25))
-			arc(Vector2.ZERO,84,0,TAU,EMBER,fade,3.6)
-			arc(Vector2.ZERO,84,t*3.0,t*3.0+PI,GOLD,fade,3.0)
+			arc(Vector2.ZERO,84,0,TAU,EMBER,fade,3.1)
+			arc(Vector2.ZERO,84,t*3.0,t*3.0+PI,GOLD,fade,2.5)
 			draw_set_transform(Vector2.ZERO)
 			if t < 0.25:
-				ray(a,b,fade,2.0,EMBER)
+				var focus := smoothstep(0.0,0.25,t)
+				ray(a,b,(1.0-focus)*0.67,2.0,EMBER)
+				arc(b, lerpf(39.0, 12.0, focus), 0, TAU, GOLD, 0.65, 1.45)
 			else:
-				splinters(floor_at,clampf((t-0.25)/0.64,0,1),1.10)
+				var after := clampf((t-0.25)/0.57,0.0,1.0)
+				_cracks(floor_at, after, fx.seed)
+				var fracture := 1.0-smoothstep(0.04,0.39,after)
+				if fracture > 0.03:
+					for i in range(2):
+						var side := -1.0 if i == 0 else 1.0
+						var split := PackedVector2Array([floor_at,
+							floor_at+Vector2(side*24.0,-5.0),floor_at+Vector2(side*52.0,4.0),
+							floor_at+Vector2(side*85.0,-3.0)])
+						aura_line(split,CORE,fracture*0.83,2.35)
+				ground_wave(floor_at,28.0+after*135.0,fracture,2.65)
+				if after < 0.53:
+					var peak := 1.0 - after/0.53
+					var spine := floor_at + Vector2(2,-45.0-peak*63.0)
+					flame_ribbon(floor_at, floor_at.lerp(spine,0.52)+Vector2(-9,1),spine, 18.0, peak)
+					flame_ribbon(floor_at-Vector2(13,0), floor_at+Vector2(-24,-25*peak),
+						spine+Vector2(-20,24),9.0,peak*0.77)
+					flame_ribbon(floor_at+Vector2(18,2), floor_at+Vector2(27,-24*peak),
+						spine+Vector2(24,32),8.5,peak*0.76)
+					flare(floor_at + Vector2(0,-2), 25.0, peak, GOLD)
+					for i in range(2):
+						var side := -1.0 if i == 0 else 1.0
+						var foot := floor_at+Vector2(side*(23.0+after*29.0),2.0)
+						var tip := foot+Vector2(side*19.0,-(30.0+i*15.0)*peak)
+						ray(foot,tip,peak*0.64,3.1,ORANGE)
+						draw_colored_polygon(PackedVector2Array([foot-Vector2(7,0),tip,foot+Vector2(8,0)]),Color(EMBER,peak*0.34))
 		&"escudo", &"escudo_impact":
-			arc(player_at+Vector2(0,-12),lerpf(43,85,k),0,TAU,GOLD,fade,3.5)
-			splinters(player_at+Vector2(0,-12),k,0.49)
+			var broke: bool = fx.id == &"escudo_impact"
+			var hub := b if broke else player_at + Vector2(0,-14-hover_lift)
+			for i in range(5):
+				var angle := float(i) * TAU / 5.0 + t * (1.1 if not broke else -1.8)
+				var radius := lerpf(64.0 if broke else 37.0, 111.0 if broke else 68.0, k)
+				arc(hub, radius, angle, angle + (0.52 if broke else 0.87), GOLD, fade*0.87, 2.4)
+				if not broke:
+					arc(hub, radius + 5.0, angle - 0.08, angle + 0.43, EMBER, fade*0.62, 2.0)
+			if not broke:
+				var ignition := sin(clampf(k*1.85,0.0,1.0)*PI)
+				ground_wave(hub + Vector2(0,56),34.0+k*57.0,ignition*0.72,1.9)
+				for i in range(3):
+					var f := float(i)-1.0
+					var base := hub+Vector2(f*31.0,52.0)
+					flame_ribbon(base,base+Vector2(f*9.0,-14.0),base+Vector2(f*16.0,-34.0),7.4,ignition*0.84)
+			if broke:
+				var shatter := 1.0-smoothstep(0.03,0.28,t)
+				flare(hub, 27.0, shatter*0.59, GLASS)
+				for i in range(7):
+					var direction := Vector2.from_angle(i*TAU/7.0+t*0.87)
+					var edge := hub+direction*(56.0+67.0*k)
+					var wing := direction.orthogonal()*5.0*fade
+					if fade > 0.035:
+						draw_colored_polygon(PackedVector2Array([edge+direction*12.0,edge+wing,
+							edge-direction*5.0,edge-wing]), Color(GLASS,fade*0.72))
 		&"burst":
-			star(player_at+Vector2(0,-29),lerpf(42,104,k),fade*0.62)
-			splinters(player_at+Vector2(0,48),k,1.25)
+			_burst_release(player_at, t, d)
 		&"rafaga":
 			for i in range(2):
 				var f := float(i)
 				var from := a+Vector2(0,-9.0+16.0*f)
-				var cannon := player_at + Vector2(lerpf(-21.0,88.0,f)*d,-72.0-25.0*f)
-				var finish := from + Vector2(460*d*minf(1.0,0.24+k*2.5),0)
-				if t < 0.16 and entry > 0.0:
-					star(cannon,27,fade)
-					ray(cannon,from+Vector2(53*d,0),fade*(1.0-smoothstep(0.07,0.16,t)),5.5,GOLD)
-				ray(from,finish,fade,lerpf(9.0,2.0,k),GOLD)
-				star(from,19,fade)
+				var cannon := to_local(skills.cannon_nozzle(i,d))
+				if t < 0.13:
+					var muzzle_fade := 1.0 - smoothstep(0.015, 0.13, t)
+					flare(cannon, 22.0, muzzle_fade, GOLD)
+					ray(cannon, from + Vector2(31*d,0), muzzle_fade * 0.67, 4.25, GOLD)
+					var jet := Vector2(d*lerpf(25.0,103.0,smoothstep(0.0,0.10,t)),0.0)
+					flame_ribbon(cannon,cannon+jet*0.52+Vector2(0,8),cannon+jet,10.0,muzzle_fade*0.91)
+					flame_ribbon(cannon,cannon+jet*0.61-Vector2(0,7),cannon+jet*0.91,6.1,muzzle_fade*0.83)
+				var radius := lerpf(8.0,31.0,k)
+				draw_set_transform(from, 0.0, Vector2(0.34,1.0))
+				arc(Vector2.ZERO,radius,0,TAU,EMBER,fade*fade*0.64,2.3)
+				draw_set_transform(Vector2.ZERO)
+		&"canon_tiro":
+			var life := 1.0-smoothstep(0.016,0.13,t)
+			if life <= 0.015:
+				return
+			for i in range(2):
+				var nozzle := a if i == 0 else b
+				flare(nozzle,lerpf(10.0,21.0,life),life,GOLD)
+				var w := 11.0+life*13.0
+				var lance := PackedVector2Array([nozzle+Vector2(-2*d,0),nozzle+Vector2(5*d,-5*life),
+						nozzle+Vector2(w*d,3.0*fade),nozzle+Vector2(5*d,7*life)])
+				draw_colored_polygon(lance,Color(ORANGE,life*0.65))
+				ray(nozzle,nozzle+Vector2(w*0.72*d,2.2),life,2.15,GOLD)
 		&"embestida":
-			var tip := player_at+Vector2(24*d,-8)
-			for i in range(5):
-				var ice := float(i)*8.0
-				var p := tip+Vector2(-14.0*ice/8.0*d,ice-15.0)
-				var trail := PackedVector2Array([p,p+Vector2(-57*d,-11+ice*0.4),p+Vector2(-121*d,ice*0.6-11)])
-				aura_line(trail, GOLD if i%2 == 0 else EMBER,fade*0.80,3.8)
-			star(tip,25,fade)
+			var skill_active: bool = skill_dash and player.state == &"dash"
+			var tip: Vector2 = fx.to + Vector2(28.0*d,-10.0)
+			var motor_fade := fade * (1.0 if skill_active else 0.23)
+			for i in range(4):
+				var band := float(i)
+				var p := tip + Vector2(d*(11.0-band*14.0),band*11.0-15.0)
+				var trail := PackedVector2Array([p,p+Vector2(-40*d,-12+band*4),p+Vector2(-98*d,band*7-10),p+Vector2(-144*d,band*7-16)])
+				aura_line(trail, GOLD if i%2==0 else EMBER,motor_fade*0.79,3.2)
+				flame_ribbon(trail[0],trail[1],trail[3],8.0-band,motor_fade*0.78)
+			if skill_active:
+				flare(tip, 19.0, motor_fade*0.60, GOLD)
 
-func splinters(at: Vector2,k: float,r: float) -> void:
-	var fall := (1.0-k)*r
-	draw_circle(at,20.0*fall,Color(ORANGE,0.27*fall),true,-1,true)
+func _guard_cells(center: Vector2, phase: float) -> void:
+	# A moving patch of honeycomb inside the shield, rather than an opaque disc.
+	for i in range(5):
+		var u := float(i)*TAU/5.0+phase
+		var v := Vector2.from_angle(u)
+		var cell_at := center+Vector2(v.x*39.0,v.y*43.0)
+		var glow := 0.21+0.17*sin(u*2.0+phase)
+		var cell := PackedVector2Array()
+		for j in range(7):
+			cell.append(cell_at+Vector2.from_angle(j*TAU/6.0+PI/6.0)*12.0)
+		draw_polyline(cell,Color(GLASS,glow),1.05,true)
+
+func _cracks(at: Vector2, age: float, seed: int) -> void:
+	var fade := 1.0 - smoothstep(0.19,1.0,age)
 	for i in range(9):
-		var ii := float(i)
-		var x := (ii-4.0)*13.0*r*(0.6+k)
-		var h := sin(k*PI*0.9)*r*(47.0+float(i%4)*17.0)
-		var p := at+Vector2(x,-h)
-		ray(at+Vector2(x*0.44,-k*6),p,fall*0.82,4.0*(1.0-k)+0.9)
-		if k>0.20:
-			star(p,maxf(3.0,8.0*fall),fall)
+		var theta := float(i) * TAU / 9.0
+		var v := Vector2.from_angle(theta)
+		var r := lerpf(43.0, 78.0, _variation(i,seed))
+		var sweep := (0.52+0.48*smoothstep(0.0,0.67,age)) * r
+		var points := PackedVector2Array([at+v*5.0,at+Vector2(v.x*18.0-5.0,v.y*5.0),
+			at+Vector2(v.x*sweep*0.64+6.0,v.y*sweep*0.16),at+Vector2(v.x*sweep,v.y*sweep*0.24)])
+		aura_line(points, ORANGE.lerp(EMBER,age), fade*0.81, 1.7)
+		var middle := points[2]
+		draw_line(middle,middle+Vector2(v.x*13.0-8.0,v.y*7.0),Color(ORANGE,fade*0.46),1.3,true)
+
+func _burst_release(at: Vector2, t: float, d: float) -> void:
+	var hand := at + Vector2(19.0*d,-19.0)
+	var eyes := at + Vector2(13.0*d,-43.0)
+	if t < BURST_RELEASE:
+		var charge := smoothstep(0.0,BURST_RELEASE,t)
+		for i in range(7):
+			var f := float(i)/7.0
+			var angle := f*TAU+t*8.0
+			var r := lerpf(42.0,4.0,charge)
+			var v := Vector2.from_angle(angle)
+			var following := Vector2.from_angle(angle-0.48)
+			ray(hand+following*r*1.31, hand+v*r, charge*0.65+0.15, 1.5, GOLD)
+		flare(hand, lerpf(3.0, 19.0,charge), charge*0.90, GOLD)
+		flare(eyes, 9.0, smoothstep(0.42,0.94,charge)*0.85, CORE)
+		return
+	var expansion := clampf((t-BURST_RELEASE)/0.71,0.0,1.0)
+	var ease_out := 1.0-pow(1.0-expansion,2.3)
+	var fade := 1.0-smoothstep(0.1,1.0,expansion)
+	var center := at + Vector2(0,-21.0)
+	var radius := lerpf(14.0, 121.0, ease_out)
+	for i in range(7):
+		var heading := float(i) * TAU/7.0 + t*2.0
+		arc(center, radius, heading, heading+0.58, ORANGE,fade*0.94,3.4)
+		arc(center, radius-5.0, heading+0.07, heading+0.49, GOLD,fade*0.90,1.70)
+		if expansion < 0.62:
+			var v := Vector2.from_angle(heading + 0.15)
+			ray(center+v*radius*0.69,center+v*radius*1.13,fade*0.63,2.35,GOLD)
+	flare(eyes, 15.0, 1.0-smoothstep(0.025,0.17, t-BURST_RELEASE), CORE)
+	if expansion <= 0.31:
+		flare(center, lerpf(17.0,47.0,expansion), (1.0-expansion/0.31)*0.76,GOLD)
+
+func flare(at: Vector2, r: float, gain: float, tint: Color) -> void:
+	if gain <= 0.0 or r <= 0.02:
+		return
+	draw_circle(at,r*0.85,Color(tint,gain*0.17),true,-1,true)
+	draw_circle(at,r*0.39,Color(tint,gain*0.39),true,-1,true)
+	var points := PackedVector2Array([
+		at+Vector2(-r,0),at+Vector2(-r*0.19,-r*0.14),at+Vector2(0,-r*0.65),at+Vector2(r*0.19,-r*0.14),
+		at+Vector2(r,0),at+Vector2(r*0.19,r*0.14),at+Vector2(0,r*0.65),at+Vector2(-r*0.19,r*0.14)
+	])
+	draw_colored_polygon(points,Color(CORE.lerp(tint,0.18),gain))

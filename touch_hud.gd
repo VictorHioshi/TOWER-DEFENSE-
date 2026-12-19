@@ -1,91 +1,199 @@
 extends Node2D
+## Floating movement and four non-overlapping right-hand controls.
 @onready var motor = get_node("../../Alise")
-var finger := -1
-var origin := Vector2(150,570)
-var knob := Vector2(150,570)
+
+const REST_ORIGIN := Vector2(150.0, 570.0)
 const R := 76.0
 const CROUCH_ENTER := 41.0
 const CROUCH_EXIT := 29.0
-const JUMP := Vector2(1160,535)
-const SWITCH := Vector2(990,360)
-const WEAPON_RECTS := [Rect2(30,65,175,58),Rect2(215,65,175,58),Rect2(400,65,175,58)]
+const JOYSTICK_ZONE := Rect2(0.0, 400.0, 430.0, 320.0)
+const ACTIONS: Array[StringName] = [&"arma", &"ataque", &"salto", &"dash"]
+const LABELS: Array[String] = ["ARMA", "ATAQUE", "SALTO", "DASH"]
+const KEY_HINTS: Array[String] = ["Q", "J", "␣", "K"]
+const CONTROL_RECTS: Array[Rect2] = [
+	Rect2(1044.0, 420.0, 80.0, 78.0),
+	Rect2(1153.0, 412.0, 98.0, 98.0),
+	Rect2(1158.0, 531.0, 82.0, 82.0),
+	Rect2(1063.0, 591.0, 80.0, 78.0),
+]
+const WEAPON_LABELS: Array[String] = ["Pistolas", "Rifle", "Magnum"]
+const PALE := Color("#f8e3d4")
+const GOLD := Color("#e8b17b")
+const PINK := Color("#f0a0a4")
+const OUTLINE := Color("#a96970")
+const PLATE := Color(0.082, 0.037, 0.063, 0.90)
+const HIGHLIGHT := Color("#592b3e")
+const JOYSTICK_PLATE := Color(0.074, 0.040, 0.063, 0.56)
+
+var finger := -1
 var attack_finger := -1
-func _process(_dt: float) -> void:
+var origin := REST_ORIGIN
+var knob := REST_ORIGIN
+var recent_action: StringName
+var highlight_left := 0.0
+var last_weapon := -1
+var last_posture := false
+
+func action_rect(action: StringName) -> Rect2:
+	var index := ACTIONS.find(action)
+	return CONTROL_RECTS[index] if index >= 0 else Rect2()
+
+func _process(dt: float) -> void:
 	if attack_finger >= 0:
 		motor.touch_attack = true
-	queue_redraw()
-const ATTACK := Vector2(1160,360)
-const DASH := Vector2(990,610)
-func _ready() -> void:
-	queue_redraw()
+	if highlight_left > 0.0:
+		highlight_left = maxf(0.0, highlight_left - dt)
+		if highlight_left <= 0.0:
+			queue_redraw()
+	if last_weapon != motor.weapon or last_posture != motor.is_crouching:
+		last_weapon = motor.weapon
+		last_posture = motor.is_crouching
+		queue_redraw()
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
+		var local = make_input_local(event)
 		if event.pressed:
-			for i in range(3):
-				if WEAPON_RECTS[i].has_point(event.position):
-					motor.weapon = i
-					motor.attack_left = 0.0
+			for index in ACTIONS.size():
+				if CONTROL_RECTS[index].has_point(local.position):
+					_press_action(ACTIONS[index], event.index)
+					get_viewport().set_input_as_handled()
 					return
-			if event.position.distance_to(SWITCH) <= 65.0:
-				motor.switch_weapon()
-			elif event.position.distance_to(ATTACK) <= 70.0:
-				attack_finger = event.index
-				motor.touch_attack = true
-			elif event.position.distance_to(JUMP) <= 76.0:
-				motor.touch_jump = true
-			elif event.position.distance_to(DASH) <= 72.0:
-				motor.touch_dash = true
-			elif event.position.x < 480.0 and event.position.y > 300.0 and finger == -1:
+			if JOYSTICK_ZONE.has_point(local.position) and finger == -1:
 				finger = event.index
-				origin = event.position
+				origin = local.position
 				knob = origin
 				motor.touch_axis = 0.0
 				motor.touch_crouch = false
+				get_viewport().set_input_as_handled()
 		elif event.index == attack_finger:
 			attack_finger = -1
+			get_viewport().set_input_as_handled()
 		elif event.index == finger:
-			finger = -1
-			motor.touch_axis = 0.0
-			motor.touch_crouch = false
-			origin = Vector2(150,570)
-			knob = origin
+			_clear_joystick()
+			get_viewport().set_input_as_handled()
 		queue_redraw()
 	elif event is InputEventScreenDrag and event.index == finger:
-		var offset: Vector2 = (event.position-origin).limit_length(R)
+		var local = make_input_local(event)
+		var offset: Vector2 = (local.position - origin).limit_length(R)
 		knob = origin + offset
 		var threshold := CROUCH_EXIT if motor.touch_crouch else CROUCH_ENTER
 		motor.touch_crouch = offset.y >= threshold and offset.y > absf(offset.x) * 1.1
-		motor.touch_axis = clampf(offset.x/R,-1.0,1.0) if absf(offset.x)>10.0 else 0.0
+		motor.touch_axis = clampf(offset.x / R, -1.0, 1.0) if absf(offset.x) > 10.0 else 0.0
 		queue_redraw()
+		get_viewport().set_input_as_handled()
+
+func _press_action(action: StringName, index: int) -> void:
+	match action:
+		&"arma":
+			motor.switch_weapon()
+		&"ataque":
+			if attack_finger < 0:
+				attack_finger = index
+			motor.touch_attack = true
+		&"salto":
+			motor.touch_jump = true
+		&"dash":
+			motor.touch_dash = true
+	recent_action = action
+	highlight_left = 0.20
+	queue_redraw()
+
+func _clear_joystick() -> void:
+	finger = -1
+	motor.touch_axis = 0.0
+	motor.touch_crouch = false
+	origin = REST_ORIGIN
+	knob = REST_ORIGIN
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(motor):
-		finger = -1
+		_clear_joystick()
 		attack_finger = -1
-		motor.touch_axis = 0.0
-		motor.touch_crouch = false
-		origin = Vector2(150,570)
-		knob = origin
+		motor.touch_attack = false
 		queue_redraw()
+
 func _draw() -> void:
-	draw_circle(origin,R,Color(0.12,0.16,0.24,0.65))
-	draw_arc(origin,R,0,TAU,64,Color(0.7,0.8,1.0,0.8),3,true)
-	draw_circle(knob,30,Color(0.65,0.75,0.95,0.85))
+	if not is_instance_valid(motor):
+		return
 	var font := ThemeDB.fallback_font
-	var crouch_hint := "AGACHADA" if motor.is_crouching else "↓ AGACHAR"
-	var hint_width := font.get_string_size(crouch_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-	draw_string(font, Vector2(origin.x - hint_width * 0.5, minf(origin.y + R + 23.0, 702.0)), crouch_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ffe0a8") if motor.is_crouching else Color("#cfddf1"))
-	for i in range(3):
-		var rect: Rect2 = WEAPON_RECTS[i]
-		draw_rect(rect,Color(0.23,0.45,0.7,0.95) if motor.weapon == i else Color(0.12,0.16,0.24,0.9))
-		draw_rect(rect,Color(0.8,0.9,1.0),false,2.0)
-		var name_text: String = ["PISTOLAS","RIFLE","MAGNUM"][i]
-		draw_string(font,rect.position+Vector2(12,36),name_text,HORIZONTAL_ALIGNMENT_LEFT,-1,23,Color.WHITE)
-	draw_string(font,Vector2(30,45),motor.WEAPON_NAMES[motor.weapon],HORIZONTAL_ALIGNMENT_LEFT,-1,26,Color.WHITE)
-	for item in [[JUMP,72.0,"SALTO"],[DASH,68.0,"DASH"],[ATTACK,65.0,"ATAQUE"],[SWITCH,60.0,"ARMA"]]:
-		var pos: Vector2 = item[0]
-		var radius: float = item[1]
-		var label: String = item[2]
-		draw_circle(pos,radius,Color(0.15,0.23,0.4,0.85))
-		draw_arc(pos,radius,0,TAU,64,Color(0.7,0.85,1.0),3,true)
-		var size := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,24)
-		draw_string(font,pos+Vector2(-size.x/2,8),label,HORIZONTAL_ALIGNMENT_LEFT,-1,24,Color.WHITE)
+	_draw_joystick(font)
+	for i in ACTIONS.size():
+		_draw_action(i, font)
+
+func _draw_joystick(font: Font) -> void:
+	var crouched: bool = motor.is_crouching
+	var accent := GOLD if crouched else PINK
+	draw_circle(origin, R, JOYSTICK_PLATE, true)
+	draw_arc(origin, R, 0.0, TAU, 64, Color(OUTLINE, 0.75), 1.7, true)
+	draw_arc(origin, R - 6.0, 0.22, PI - 0.22, 34, Color(accent, 0.62), 1.7, true)
+	var arrow := origin + Vector2(0, R - 13.0)
+	draw_polyline(PackedVector2Array([arrow + Vector2(-7,-4), arrow + Vector2(0,3), arrow + Vector2(7,-4)]), Color(accent,0.76), 2.0, true)
+	draw_circle(knob, 27.0, Color("#492936"), true)
+	draw_arc(knob, 26.0, 0.0, TAU, 36, Color(accent, 0.86), 1.9, true)
+	draw_circle(knob, 6.0, Color(accent, 0.8), true)
+	var caption := "AGACHADA" if crouched else "↓ AGACHAR"
+	_centered(font, Vector2(origin.x, minf(origin.y + R + 20.0, 702.0)), caption, 13, accent)
+
+func _draw_action(index: int, font: Font) -> void:
+	var rect := CONTROL_RECTS[index]
+	var action := ACTIONS[index]
+	var primary := action == &"ataque"
+	var selected := (action == recent_action and highlight_left > 0.0) or (primary and attack_finger >= 0)
+	var accent := GOLD if primary or action == &"arma" else PINK
+	var edge := accent if selected or primary else OUTLINE
+	var fill := HIGHLIGHT if selected else PLATE
+	var off := 13.0 if primary else 11.0
+	var pos := rect.position
+	var right := rect.end.x
+	var bottom := rect.end.y
+	var frame := PackedVector2Array([
+		Vector2(pos.x + off, pos.y), Vector2(right - off, pos.y),
+		Vector2(right, pos.y + off), Vector2(right, bottom - off),
+		Vector2(right - off, bottom), Vector2(pos.x + off, bottom),
+		Vector2(pos.x, bottom - off), Vector2(pos.x, pos.y + off)
+	])
+	draw_colored_polygon(frame, fill)
+	frame.append(frame[0])
+	draw_polyline(frame, edge, 2.1 if primary or selected else 1.3, true)
+	draw_line(pos + Vector2(off + 2.0, 4.0), pos + Vector2(rect.size.x - off - 2.0, 4.0), Color(accent, 0.42), 1.0, true)
+	var key_at := Vector2(right - 22.0, pos.y + 7.0)
+	draw_rect(Rect2(key_at, Vector2(15.0, 15.0)), Color("#50303e"))
+	_centered(font, key_at + Vector2(7.5, 11.3), KEY_HINTS[index], 10, PALE)
+	var center := rect.get_center()
+	var icon_y := -10.0 if action == &"arma" else -7.0
+	_draw_glyph(action, center + Vector2(0.0, icon_y), accent)
+	var title_y := bottom - (22.0 if action == &"arma" else 14.0)
+	_centered(font, Vector2(center.x, title_y), LABELS[index], 16 if primary else 13, PALE)
+	if action == &"arma":
+		_centered(font, Vector2(center.x, bottom - 8.0), WEAPON_LABELS[motor.weapon], 12, GOLD)
+
+func _draw_glyph(action: StringName, p: Vector2, tone: Color) -> void:
+	match action:
+		&"arma":
+			draw_colored_polygon(PackedVector2Array([
+				p + Vector2(-17,-8), p + Vector2(16,-8), p + Vector2(16,-1), p + Vector2(-1,0),
+				p + Vector2(-4,11), p + Vector2(-12,11), p + Vector2(-10,0), p + Vector2(-17,0)
+			]), tone)
+			draw_line(p + Vector2(-10,-5), p + Vector2(11,-5), PALE, 1.4, true)
+		&"ataque":
+			draw_arc(p, 17.0, 0.0, TAU, 44, tone, 2.6, true)
+			for direction in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+				draw_line(p + direction * 10.0, p + direction * 23.0, tone, 2.1, true)
+			draw_circle(p, 4.0, PALE, true)
+		&"salto":
+			draw_colored_polygon(PackedVector2Array([
+				p + Vector2(0,-16), p + Vector2(14,-2), p + Vector2(5,-2), p + Vector2(5,12),
+				p + Vector2(-5,12), p + Vector2(-5,-2), p + Vector2(-14,-2)
+			]), tone)
+			draw_line(p + Vector2(-9,15), p + Vector2(9,15), Color(tone, 0.5), 1.6, true)
+		&"dash":
+			for shift in [-9.0, 2.0]:
+				var q := p + Vector2(shift, 0.0)
+				var points := PackedVector2Array([q + Vector2(-5,-10), q + Vector2(5,0), q + Vector2(-5,10)])
+				draw_polyline(points, tone, 2.8, true)
+			draw_line(p + Vector2(-11,13), p + Vector2(13,13), Color(tone, 0.5), 1.6, true)
+
+func _centered(font: Font, center: Vector2, label: String, size: int, color: Color) -> void:
+	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	draw_string(font, center - Vector2(width * 0.5, 0.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)

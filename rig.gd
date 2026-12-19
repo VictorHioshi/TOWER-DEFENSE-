@@ -1,5 +1,36 @@
 extends Node2D
 # Articulated visual prototype; locomotion remains authoritative.
+const BURST_IDLE := preload("res://assets/characters/alise/sprites/alise_burst_idle_strip.png")
+const BURST_DASH := preload("res://assets/characters/alise/sprites/alise_burst_dash_strip.png")
+const HOVER_CELS := preload("res://assets/characters/alise/sprites/alise_burst_hover_strip.png")
+const HOVER_MUZZLES := [Vector2(141.5, 61.0), Vector2(142.5, 61.5), Vector2(143.0, 61.0), Vector2(141.5, 58.0)]
+const SKILL_POSES := {
+	&"reticula": preload("res://assets/characters/alise/sprites/alise_cast_reticula_strip.png"),
+	&"ascuas": preload("res://assets/characters/alise/sprites/alise_cast_ascuas_strip.png"),
+	&"recarga": preload("res://assets/characters/alise/sprites/alise_cast_recarga_strip.png"),
+	&"danza": preload("res://assets/characters/alise/sprites/alise_cast_danza_strip.png"),
+	&"ejecucion": preload("res://assets/characters/alise/sprites/alise_cast_ejecucion_strip.png"),
+	&"escudo": preload("res://assets/characters/alise/sprites/alise_cast_escudo_strip.png")
+}
+const SKILL_TIMING := {
+	&"reticula": Vector3(0.025,0.14,0.30), &"ascuas": Vector3(0.15,0.43,0.58),
+	&"recarga": Vector3(0.10,0.31,0.50), &"danza": Vector3(0.04,0.23,0.43),
+	&"ejecucion": Vector3(0.21,0.39,0.58), &"escudo": Vector3(0.04,0.23,0.42)
+}
+const SKILL_GESTURES := {
+	&"reticula": Vector2(4.0,-0.7), &"ascuas": Vector2(-1.8,-4.8),
+	&"recarga": Vector2(-3.2,1.8), &"danza": Vector2(3.6,-2.7),
+	&"ejecucion": Vector2(5.2,2.8), &"escudo": Vector2(3.7,-1.1)
+}
+var burst_hover_offset: float = 0.0
+var hover_clock := 0.0
+var cast_clip: StringName = &""
+var cast_age := 0.0
+const BURST_PALETTE := preload("res://assets/crimson/alise_burst_palette.gdshader")
+var burst_material: ShaderMaterial
+var is_burst_form := false
+@onready var burst_skills: Node = get_node_or_null("../CrimsonSkills")
+
 const ART_TORSO = preload("res://assets/characters/alise/torso.svg")
 const ART_HEAD = preload("res://assets/characters/alise/head.svg")
 const ART_HAIR = preload("res://assets/characters/alise/hair.svg")
@@ -84,6 +115,10 @@ var run_bob := 0.0
 @export var show_motion_debug := false
 var debug_label: Label
 func _ready() -> void:
+	burst_material = ShaderMaterial.new()
+	burst_material.shader = BURST_PALETTE
+	if is_instance_valid(burst_skills):
+		burst_skills.ability_fx.connect(_on_skill_cast)
 	base_transform = transform
 	gait.stride_px = maxf(stride_px, 1.0)
 	if not show_motion_debug:
@@ -104,6 +139,10 @@ var last_air_jump := true
 var pose := PackedFloat32Array([0,0,0,0,0,0,0,0])
 @onready var motor = get_parent()
 func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
+	hover_clock += dt
+	cast_age += dt
+	if has_cast() and cast_age >= SKILL_TIMING[cast_clip].z:
+		cast_clip = &""
 	crouch_visual_age = crouch_visual_age + dt if motor.is_crouching else 0.0
 	cloth_time += dt
 	if motor.shot_count != shot_visual_count:
@@ -227,7 +266,59 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 			sprite_frame = int(sprite_clock * 5.0) % count
 		_:
 			sprite_frame = mini(count-1,int(sprite_clock*10.0))
+	_update_burst_attire(dt)
 	queue_redraw()
+
+func _on_skill_cast(id: StringName, _origin: Vector2, _target: Vector2, _direction: float) -> void:
+	if SKILL_POSES.has(id):
+		cast_clip = id
+		cast_age = 0.0
+
+func has_cast() -> bool:
+	return cast_clip != &""
+
+func uses_cast_sprite() -> bool:
+	# Motion wins: don't replace moving or aerial legs with a stationary pose.
+	return has_cast() and sprite_state == "idle"
+
+func cast_pose_frame() -> int:
+	if not has_cast():
+		return -1
+	var timing: Vector3 = SKILL_TIMING[cast_clip]
+	return 0 if cast_age < timing.x else (1 if cast_age < timing.y else 2)
+
+func is_hover_clip(clip: String) -> bool:
+	return is_burst_form and clip in ["idle", "caminata", "carrera", "ataque", "caminata_ataque", "carrera_ataque"]
+
+func _update_burst_attire(dt: float) -> void:
+	is_burst_form = is_instance_valid(burst_skills) and burst_skills.burst_left > 0.0
+	var needs_hover := is_hover_clip(sprite_state)
+	var in_aim := sprite_state == "ataque" or sprite_state.ends_with("_ataque")
+	var target := (17.5 if in_aim else 21.0) + sin(hover_clock*3.9)*3.1 if needs_hover else 0.0
+	burst_hover_offset = move_toward(burst_hover_offset, target, dt*(99.0 if needs_hover else 195.0))
+	var has_redrawn_cel := (needs_hover and not uses_cast_sprite()) or sprite_state == "dash"
+	var desired: Material = burst_material if is_burst_form and not has_redrawn_cel else null
+	if material != desired:
+		material = desired
+
+func body_atlas_for(clip: String) -> Texture2D:
+	if is_burst_form and clip == "dash":
+		return BURST_DASH
+	if is_hover_clip(clip):
+		return HOVER_CELS
+	return ANIME[clip]
+
+func burst_dash_echo() -> Dictionary:
+	if not is_burst_form or sprite_state != "dash":
+		return {}
+	var w := float(BURST_DASH.get_width()) / float(COUNTS.dash)
+	var h := float(BURST_DASH.get_height())
+	return {
+		"texture": BURST_DASH,
+		"source": Rect2(sprite_frame*w,0,w,h),
+		"dest": Rect2(-88.0*RUN_ART_SCALE,50.0-160.0*RUN_ART_SCALE,176.0*RUN_ART_SCALE,168.0*RUN_ART_SCALE)
+	}
+
 func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: float, color: Color) -> void:
 	var joint := origin + Vector2.DOWN.rotated(a)*l1
 	var tip := joint + Vector2.DOWN.rotated(a+b)*l2
@@ -271,15 +362,21 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 	# gun, and ease toward the head so it doesn't flick.
 	var shoulder := above_hip * lerpf(1.0, 0.55, smoothstep(36.0, 58.0, pelvis_y - local.y))
 	var lever := 0.32 + 0.68 * local.x / 176.0
-	return local - Vector2(
+	var result := local - Vector2(
 		RECOIL_BACK[shot_visual_weapon] * kick * shoulder,
 		RECOIL_LIFT[shot_visual_weapon] * kick * shoulder * lever
 	)
+	if has_cast() and not uses_cast_sprite():
+		var t: Vector3 = SKILL_TIMING[cast_clip]
+		var curve := smoothstep(0.0, maxf(t.x, 0.04),cast_age) * (1.0-smoothstep(t.y,t.z,cast_age))
+		var change: Vector2 = SKILL_GESTURES[cast_clip]
+		result += change * curve * shoulder
+	return result
 
 func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vector2, pelvis_y: float = 94.0) -> void:
 	var kick := recoil_strength()
 	var logical_size := Vector2(176, 168)
-	if kick <= 0.0001:
+	if kick <= 0.0001 and not has_cast():
 		draw_texture_rect_region(tex, dest, source)
 	else:
 		var tex_size := tex.get_size()
@@ -316,20 +413,39 @@ func _draw_muzzle_flash(at: Vector2, life: float) -> void:
 	draw_line(at, at + Vector2(width * 0.64, -1), Color(1.0, 0.97, 0.84, life), 2.8 * size, true)
 
 func _draw() -> void:
-	var tex: Texture2D = ANIME[sprite_state]
+	var art_scale := RUN_ART_SCALE
+	var hovered := is_hover_clip(sprite_state)
+	var shift_x := run_foot_offset() if not hovered and sprite_state in ["carrera", "carrera_ataque"] else 0.0
+	var hover_y := burst_hover_offset if sprite_state != "dash" else 0.0
+	var dest := Rect2(-88.0*art_scale + shift_x,50.0-160.0*art_scale-hover_y,176.0*art_scale,168.0*art_scale)
+	if uses_cast_sprite():
+		var pose_atlas: Texture2D = SKILL_POSES[cast_clip]
+		var pose_width := float(pose_atlas.get_width())/3.0
+		draw_texture_rect_region(pose_atlas,dest,Rect2(float(cast_pose_frame())*pose_width,0,pose_width,float(pose_atlas.get_height())))
+		return
+	var tex: Texture2D = body_atlas_for(sprite_state)
+	if hovered:
+		var ready_aim := sprite_state == "ataque" or sprite_state.ends_with("_ataque")
+		var phase_cel := int(hover_clock * (8.2 if walk_active else 5.1)) % 4
+		var index := phase_cel + (4 if ready_aim else 0)
+		var w := float(tex.get_width())/8.0
+		var hover_source := Rect2(float(index)*w,0,w,float(tex.get_height()))
+		if ready_aim or has_cast():
+			_draw_recoil_pose(tex,dest,hover_source,HOVER_MUZZLES[phase_cel] if ready_aim else Vector2.ZERO)
+		else:
+			draw_texture_rect_region(tex,dest,hover_source)
+		return
 	var cell_w := float(tex.get_width()) / float(COUNTS[sprite_state])
 	var cell_h := float(tex.get_height())
 	var source := Rect2(sprite_frame * cell_w, 0, cell_w, cell_h)
-	# Shared cell origin: center of legs, eight source pixels below feet.
-	var art_scale := RUN_ART_SCALE
-	var shift_x := run_foot_offset() if sprite_state in ["carrera", "carrera_ataque"] else 0.0
-	var dest := Rect2(-88.0*art_scale + shift_x,50.0-160.0*art_scale,176.0*art_scale,168.0*art_scale)
 	if sprite_state == "ataque":
 		_draw_recoil_pose(tex, dest, source, SHOT_MUZZLES[sprite_frame])
 	elif sprite_state == "crouch_attack":
 		_draw_recoil_pose(tex, dest, source, Vector2(142.30, 84.70) if sprite_frame == 0 else Vector2.ZERO, 111.0)
 	elif AIM_MUZZLES.has(sprite_state):
 		_draw_recoil_pose(tex, dest, source, AIM_MUZZLES[sprite_state][sprite_frame])
+	elif has_cast() and sprite_state != "dash":
+		_draw_recoil_pose(tex,dest,source,Vector2.ZERO)
 	else:
 		draw_texture_rect_region(tex,dest,source)
 
