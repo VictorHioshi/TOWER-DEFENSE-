@@ -32,22 +32,31 @@ func run() -> void:
 		check(false, "missing SpriteFrames pack")
 		quit(1)
 		return
+	var full_pack := load("res://assets/alise/alise_hd_sprite_frames.tres") as SpriteFrames
 	for i in ids.size():
-		check(v.frames.get_frame_count(ids[i]) == 8 and v.frames.get_animation_speed(ids[i]) == fps[i], "atlas frame count/FPS for %s" % ids[i])
-		var sample = v.frames.get_frame_texture(ids[i], 0)
+		check(full_pack.get_frame_count(ids[i]) == 8 and full_pack.get_animation_speed(ids[i]) == fps[i], "atlas frame count/FPS for %s" % ids[i])
+		var sample = full_pack.get_frame_texture(ids[i], 0)
 		check(sample.atlas.get_image().has_mipmaps(), "no imported mipmaps for %s" % ids[i])
+	check(not v.frames.has_animation(&"correr") and not v.frames.has_animation(&"dash"), "unused locomotion textures not pinned by active profile")
 	check(not v.frames.get_animation_loop(&"muerte") and not v.frames.get_animation_loop(&"habilidades_poses"), "one-shot resources must not loop")
-	for clip in [&"correr", &"ataque_pistola", &"ataque_pistola_b"]:
+	for clip in [&"ataque_pistola", &"ataque_pistola_b"]:
 		check(v._source_density(clip).y >= 1.49, "key clip ships higher-density source: %s" % clip)
 	check(v.pose == v.Pose.IDLE and v.body.visible and not p.get_node("Rig").visible, "placeholder idle and one rendered body")
 	check(is_equal_approx(v.body.offset.y, -v.frames.get_frame_texture(v.body.animation, v.body.frame).get_height() * 0.5) and v.body.position.y == 50.0, "fixed centered feet")
 
 	p.touch_axis = 1.0
 	await ticks(10)
-	check(v.pose == v.Pose.RUN and is_equal_approx(v.body.scale.y * v._source_density(&"correr").y, v.alise_screen_scale*1.35), "run retarget scale")
+	var rig = p.get_node("Rig")
+	check(v.pose == v.Pose.RUN and rig.visible and not v.body.visible, "original grounded locomotion owns presentation")
+	var run_frames := {}
+	for _i in 39:
+		await ticks(1)
+		if rig.sprite_state == "carrera":
+			run_frames[rig.sprite_frame] = true
+	check(run_frames.size()==12 and is_equal_approx(p.velocity.x, 390.0), "all twelve original run cels at full pace")
 	p.touch_jump = true
 	await ticks(57, v)
-	for state in [v.Pose.RISE, v.Pose.APEX, v.Pose.FALL, v.Pose.LAND]:
+	for state in [v.Pose.RISE, v.Pose.APEX, v.Pose.FALL]:
 		check(visited.has(state), "jump omitted state %s" % state)
 	p.touch_axis = 0.0
 	await ticks(15)
@@ -55,13 +64,13 @@ func run() -> void:
 	await ticks(13)
 	p.touch_jump = true
 	await ticks(4)
-	check(v.pose == v.Pose.DOUBLE_JUMP and not p.air_jump, "accepted double jump does not select second clip")
+	check(v.pose == v.Pose.DOUBLE_JUMP and rig.sprite_state == "doble_salto" and rig.visible and not p.air_jump, "accepted double jump uses original airborne composite")
 	await ticks(60)
 	p.touch_dash = true
 	await ticks(5)
 	check(v.pose == v.Pose.DASH and v.motion_fx.active_counts().x > 0, "afterimages from new dash")
 	await ticks(10)
-	check(v.pose == v.Pose.DODGE and p.dash_left == 0.0, "neutral dash uses cosmetic recovery; no new dodge input")
+	check(v.pose != v.Pose.DODGE and p.dash_left == 0.0, "no stationary dodge pose while still sliding")
 	await ticks(20)
 
 	p.facing = 1.0
@@ -98,5 +107,5 @@ func run() -> void:
 	check(v.death_sprite.visible and v.death_sprite.frame == 7 and not v.death_sprite.is_playing(), "death holds final static cel")
 	await ticks(28)
 	check(not v.death_sprite.visible, "death fades and returns to pool")
-	print("Alise HD: 9×8 cells; mipmaps; four jump phases; base shots and damage; dodge/afterimages; skill pose; hurt; death.")
+	print("Alise HD: full asset pack preserved; original 12-cel gait, jump and dash; stationary HD muzzle and damage; skill pose, hurt and death.")
 	quit(1 if failed else 0)

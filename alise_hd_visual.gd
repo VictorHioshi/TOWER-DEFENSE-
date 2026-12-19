@@ -2,7 +2,7 @@ extends Node2D
 ## One presentation state resolver. The motor still owns every action.
 
 enum Pose { IDLE, RUN, RISE, APEX, FALL, LAND, DOUBLE_JUMP, DASH, DODGE, ATTACK, HURT, DEATH, SKILL, LEGACY }
-const FRAMES_PATH := "res://assets/alise/alise_hd_sprite_frames.tres"
+const FRAMES_PATH := "res://assets/alise/alise_active_sprite_frames.tres"
 const PROVISIONAL := {
 	Pose.IDLE: [&"ataque_pistola", 0],
 	Pose.HURT: [&"salto", 7],
@@ -15,9 +15,8 @@ const SKILLS := {
 }
 const DEFAULT_MUZZLE := Vector2(40.0, -25.0)
 const FOOT := Vector2(0.0, 50.0)
-const MEDIA_SIZE := {&"correr": Vector2(192,236), &"ataque_pistola": Vector2(298,319), &"ataque_pistola_b": Vector2(337,339)}
+const MEDIA_SIZE := {&"ataque_pistola": Vector2(298,319), &"ataque_pistola_b": Vector2(337,339)}
 const BASE_SHADOW_POS := Vector2(0.0, 610.0)
-const RUN_PLANT_X := [157.0, 66.0, 78.0, 42.0, 152.0, 66.0, 68.0, 41.0]
 const ATTACKS := [&"ataque_pistola", &"ataque_pistola_b"]
 
 @export_range(0.15, 0.60, 0.005) var alise_screen_scale := 0.35
@@ -32,12 +31,12 @@ var motion_fx: Node2D
 var pose: Pose = Pose.IDLE
 var age := 0.0
 var seconds := 0.0
-var land_left := 0.0
 var dodge_left := 0.0
 var hurt_left := 0.0
 var shot_age := INF
 var shot_duration := 0.24
 var shot_weapon := 0
+var hd_stationary_shot := false
 var shooting_dir := 1.0
 var shot_clip: StringName = ATTACKS[0]
 var skill_id: StringName = &""
@@ -114,7 +113,9 @@ func has_hd_body() -> bool:
 	return frames != null and body.visible
 
 func _clip_scale(clip: StringName) -> float:
-	return alise_screen_scale * (1.35 if clip == &"correr" else 1.0) / _source_density(clip).y
+	# Keep the standing HD pack at the original locomotion body height.
+	var height_match := 0.86 if clip in ATTACKS else 1.0
+	return alise_screen_scale * height_match / _source_density(clip).y
 
 func _source_density(clip: StringName) -> Vector2:
 	if not MEDIA_SIZE.has(clip):
@@ -144,7 +145,10 @@ func _shot_cell() -> int:
 	return clampi(5 + int((time - 0.37) * 5.0), 5, 7)
 
 func begin_shot(combo: int, kind: int, duration: float, direction: float, fallback: Vector2) -> Vector2:
-	if frames == null or kit.burst_left > 0.0 or motor.is_crouching:
+	hd_stationary_shot = frames != null and kit.burst_left <= 0.0 and not motor.is_crouching \
+		and not _moving(motor.velocity.x, motor.is_on_floor())
+	if not hd_stationary_shot:
+		shot_age = INF
 		return fallback
 	shot_clip = ATTACKS[(combo + 1) % 2]
 	shot_weapon = kind
@@ -179,12 +183,14 @@ func notify_hurt(fatal: bool, source: Vector2) -> void:
 		pose = Pose.DEATH
 		_begin_death()
 	else:
-		_present_hurt(0.0)
-		body.visible = true
-		legacy.visible = false
+		var keep_stride := _moving(motor.velocity.x, motor.is_on_floor())
+		if not keep_stride:
+			_present_hurt(0.0)
+			body.visible = true
+			legacy.visible = false
 		var vfx := get_node_or_null("/root/VFXManager")
 		if is_instance_valid(vfx):
-			vfx.flash_enemy(body)
+			vfx.flash_enemy(legacy if keep_stride else body)
 
 func _present_hurt(elapsed: float) -> void:
 	var tmp: Array = PROVISIONAL[Pose.HURT]
@@ -231,7 +237,6 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 	seconds += dt
 	age += dt
 	hurt_left = maxf(hurt_left-dt, 0.0)
-	land_left = maxf(land_left-dt, 0.0)
 	dodge_left = maxf(dodge_left-dt, 0.0)
 	skill_left = maxf(skill_left-dt, 0.0)
 	var new_shot := shot_age == 0.0
@@ -248,13 +253,12 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 		contact_shadow.modulate.a = lerpf(0.90, 0.13, height)
 	if initialized:
 		if grounded and not prev_grounded:
-			land_left = 0.09
 			if is_instance_valid(motion_fx):
 				motion_fx.land(feet)
 		if dashing and not prev_dash and kit.burst_left <= 0.0 and is_instance_valid(motion_fx):
 			motion_fx.dash_start(feet - FOOT, motor.facing)
 		if prev_dash and not dashing and kit.burst_left <= 0.0:
-			dodge_left = 0.22 if grounded else 0.0
+			dodge_left = 0.13 if grounded else 0.0
 			if is_instance_valid(motion_fx):
 				motion_fx.dash_end(feet - FOOT, motor.facing)
 				if dodge_left > 0.0 and absf(motor.intent_axis) < 0.15:
@@ -265,11 +269,15 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 	prev_dash = dashing
 	prev_air_jump = jump_available
 	initialized = true
+	if _moving(vx, grounded):
+		# Do not resume an old stationary gun pose if the player taps right
+		# and releases it before that shot's cooldown expires.
+		hd_stationary_shot = false
 	var next := _resolve(vx, vy, grounded, dashing, jump_available)
 	if next != pose:
 		pose = next
 		age = 0.0
-	body.visible = pose != Pose.LEGACY
+	body.visible = pose in [Pose.IDLE, Pose.ATTACK, Pose.DODGE, Pose.HURT, Pose.SKILL]
 	legacy.visible = not body.visible
 	var left: bool = legacy.visual_facing < 0.0
 	match pose:
@@ -278,33 +286,12 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 			var breath := sin(seconds * TAU / 1.2)
 			body.scale.y *= 1.0 + 0.015 * breath
 			body.skew = breath * 0.008
-		Pose.RUN:
-			var count := frames.get_frame_count(&"correr")
-			var stride: float = legacy.gait.phase * count
-			_play_frame(&"correr", int(stride) % count, left)
-			# Small stance-only correction; cap it so frame changes cannot move the whole character.
-			var support: float = RUN_PLANT_X[body.frame]
-			var target_x := 26.0 - fposmod(stride, 4.0)*12.0
-			var shift := clampf(target_x - (support - 96.0)*body.scale.x*_source_density(&"correr").x, -8.0, 8.0)
-			body.position.x = -shift if left else shift
-		Pose.RISE:
-			_play_frame(&"salto", 0 if vy < -410.0 else 1, left)
-		Pose.APEX:
-			_play_frame(&"salto", 2 if vy < 0.0 else 3, left)
-		Pose.FALL:
-			_play_frame(&"salto", 4 if vy < 300.0 else 5, left)
-		Pose.LAND:
-			_play_frame(&"salto", 6 if land_left > 0.043 else 7, left)
-		Pose.DOUBLE_JUMP:
-			_play_frame(&"doble_salto", clampi(int(age * frames.get_animation_speed(&"doble_salto")), 0, 7), left)
 		Pose.DASH:
-			# Fit the authored 16 fps cycle to the existing dash envelope.
-			var progress := 1.0 - float(motor.dash_left) / float(motor.DASH_TIME)
-			_play_frame(&"dash", clampi(int(progress * 8.0), 0, 7), left)
 			_echo_dash()
 		Pose.DODGE:
-			# Presentation of recovery from existing neutral ground dash.
-			_play_frame(&"esquiva", clampi(int((age / 0.22) * 8.0), 0, 7), left)
+			# Only if neutral and already nearly stationary. Never replace
+			# a planted running step with a stationary slide pose.
+			_play_frame(&"esquiva", 4 + clampi(int((age / 0.13) * 4.0), 0, 3), left)
 		Pose.ATTACK:
 			_play_frame(shot_clip, _shot_cell(), shooting_dir < 0.0)
 			var kick := 1.0 - smoothstep(0.012, 0.11, shot_age)
@@ -314,46 +301,50 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 			_present_hurt(0.20 - hurt_left)
 		Pose.SKILL:
 			_play_frame(&"habilidades_poses", int(SKILLS[skill_id].x), left)
-		Pose.LEGACY:
+		_:
 			pass
 	if new_shot:
 		shot_age = dt
 	queue_redraw()
 
+func _moving(vx: float, grounded: bool) -> bool:
+	return not grounded or absf(vx) >= 19.0 or absf(motor.intent_axis) >= 0.15
+
 func _resolve(vx: float, vy: float, grounded: bool, dashing: bool, jump_available: bool) -> Pose:
-	if hurt_left > 0.0:
-		return Pose.HURT
+	# Locomotion has priority over decorative poses. The original Rig has
+	# separate moving-fire assets, so the legs keep exactly the same gait.
 	if dashing:
 		return Pose.LEGACY if kit.burst_left > 0.0 else Pose.DASH
-	if skill_left > 0.0 and (skill_id == &"burst" or kit.burst_left <= 0.0) and grounded and absf(vx) < 38.0 and not motor.is_crouching:
-		return Pose.SKILL
-	if kit.burst_left > 0.0 or motor.is_crouching:
-		return Pose.LEGACY
-	if shot_age < shot_duration and motor.attack_left > 0.0:
-		var moving: bool = not grounded or absf(motor.intent_axis) >= 0.15
-		if _shot_cell() < 5 or not moving:
-			return Pose.ATTACK
 	if not grounded:
+		if kit.burst_left > 0.0:
+			return Pose.LEGACY
 		if not jump_available:
 			return Pose.DOUBLE_JUMP
 		if absf(vy) <= 96.0:
 			return Pose.APEX
 		return Pose.RISE if vy < 0.0 else Pose.FALL
-	if land_left > 0.0:
-		return Pose.LAND
-	if dodge_left > 0.0 and absf(motor.intent_axis) < 0.15:
+	if motor.is_crouching:
+		return Pose.LEGACY
+	if _moving(vx, grounded):
+		return Pose.LEGACY if kit.burst_left > 0.0 else Pose.RUN
+	if hurt_left > 0.0:
+		return Pose.HURT
+	if skill_left > 0.0 and (skill_id == &"burst" or kit.burst_left <= 0.0):
+		return Pose.SKILL
+	if kit.burst_left > 0.0:
+		return Pose.LEGACY
+	if motor.attack_left > 0.0 and shot_age < shot_duration and hd_stationary_shot:
+		return Pose.ATTACK
+	if dodge_left > 0.0 and motor.attack_left <= 0.0:
 		return Pose.DODGE
-	return Pose.RUN if absf(vx) > 19.0 else Pose.IDLE
+	return Pose.IDLE
 
 func _echo_dash() -> void:
 	if not is_instance_valid(motion_fx):
 		return
-	var tex := frames.get_frame_texture(&"dash", body.frame) as AtlasTexture
-	if tex == null:
-		return
-	var size := tex.get_size() * body.scale
-	var mirror := Transform2D(Vector2(-1 if body.flip_h else 1, 0), Vector2.DOWN, body.global_position)
-	motion_fx.dash_sample(mirror, tex.atlas, tex.region, Rect2(Vector2(-size.x * 0.5, -size.y), size))
+	var cel: Dictionary = legacy.base_dash_echo()
+	if not cel.is_empty():
+		motion_fx.dash_sample(legacy.global_transform, cel.texture, cel.source, cel.dest)
 
 func _draw() -> void:
 	if frames == null or pose != Pose.ATTACK or shot_age > 0.056:

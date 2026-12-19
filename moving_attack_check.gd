@@ -2,6 +2,7 @@ extends SceneTree
 
 var player
 var rig
+var hd
 var failed := false
 
 func _initialize() -> void:
@@ -12,6 +13,7 @@ func run() -> void:
 	root.add_child(scene)
 	player = scene.get_node("Alise")
 	rig = player.get_node("Rig")
+	hd = player.get_node_or_null("HDVisual")
 	var boss := get_first_node_in_group(&"training_boss")
 	boss.set_physics_process(false)
 	boss.position.x = 3200.0
@@ -34,6 +36,7 @@ func run() -> void:
 			previous_age = 0.0
 		await physics_frame
 		if rig.sprite_state in ["salto_ataque", "doble_salto_ataque"]:
+			_assert_visible_moving_sprite()
 			air[rig.sprite_state] = int(air.get(rig.sprite_state, 0)) + 1
 			if rig.air_motion_age + 0.001 < previous_age:
 				jump_ages_in_order = false
@@ -62,6 +65,7 @@ func moving(axis: float) -> void:
 		await physics_frame
 		if i < 9 or rig.sprite_state != expected:
 			continue
+		_assert_visible_moving_sprite()
 		got += 1
 		var frame: int = rig.sprite_frame
 		frames[frame] = true
@@ -81,3 +85,9 @@ func moving(axis: float) -> void:
 	if expected == "carrera_ataque":
 		failed = failed or contacts < 10 or max_slip > 0.12
 	print(expected, " ", axis, ": ", frames.size(), " leg poses, ", shots, " shots, ", contacts, " planted pairs, ", max_slip, " px drift")
+
+func _assert_visible_moving_sprite() -> void:
+	if not rig.visible or (is_instance_valid(hd) and hd.body.visible):
+		if not failed:
+			printerr("FAIL: stationary HD sprite hides the moving legs.")
+		failed = true

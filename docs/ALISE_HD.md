@@ -54,3 +54,13 @@ La comparación en el mismo encuadre confirmó que el arte nuevo al 50% se veía
 En la escena, el tamaño de Alise pasa de 0,35 a 0,395 (13% más a escala visual; el valor predeterminado del script sigue en 0,35). El cambio de densidad afecta solo al dibujo. Conserva el pivote, la escala relativa, el reflejo del cañón y las mismas colisiones. La sombra de contacto se atenúa al saltar. Se separaron los planos con vitrales fríos y cálidos para dejar a Alise y sus efectos por delante del fondo.
 
 Medición local OpenGL por software, 1280×576: 142,0 MB de texturas en reposo/carrera, 142,3 MB en dash y 142,6 MB durante Burst (sin FPS de teléfono). Las capturas en el mismo encuadre verifican que el nuevo atlas no cambia el apoyo inferior ni el origen visible de los disparos.
+
+## Recuperación de la locomoción original dentro de la versión HD
+
+El perfil activo usa el compositor original para caminar, correr, saltar, hacer dash y disparar en movimiento. Las poses HD fijas no pueden tapar los pies cuando hay entrada direccional o movimiento efectivo. La carrera vuelve a tener los 12 cels gobernados por distancia y los apoyos de la versión anterior. El dash muestra estelas con la misma pose original que está dibujando.
+
+Los atlas principales de movimiento están residentes antes de empezar a jugar para evitar decodificarlos al alternar carrera/disparo o al saltar. El recurso HD completo sigue en el proyecto; el perfil activo no carga carrera, dash y doble salto del pack simultáneamente. Mantiene las poses nuevas en reposo, disparo quieto, habilidades, golpe en reposo y muerte, y la iluminación de la catedral.
+
+La reproducción fija de 236 cuadros comparó posición, velocidad, fase de carrera, cel seleccionado, estado aéreo, disparos y dash contra la versión anterior `99f7aeb`: coincide. La prueba de disparar moviéndose verifica tanto el apoyo del pie como que el compositor de piernas sea **visible**, no solo que calcule colores y poses detrás de otro sprite.
+
+La prueba OpenGL 1280×576 midió ~172 MB de texturas residentes con el perfil activo (escenas de reposo, carrera, disparo móvil, salto y dash). Para recortar memoria sin cambiar cels, conviene empaquetar en atlas recortados las poses antiguas de movimiento manteniendo anclas/offsets. No se usó compresión de VRAM que degradara sus bordes ni se midieron FPS de un teléfono físico.

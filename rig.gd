@@ -33,6 +33,7 @@ var cast_clip: StringName = &""
 var cast_age := 0.0
 var reticle_recoil_age := INF
 var reticle_round_index := -1
+const SHARED_HIT_FLASH := preload("res://vfx/enemy_flash.gdshader")
 const BURST_PALETTE := preload("res://assets/crimson/alise_burst_palette.gdshader")
 var burst_material: ShaderMaterial
 var is_burst_form := false
@@ -66,6 +67,19 @@ const LEGACY_PATHS = {
 # Load the old atlas only when the old composition is on screen (crouch or
 # Burst). The HD strip already covers base motion; holding both sets in VRAM
 # added more than 50 MiB before a single skill ran.
+# The original movement cels must be resident during play. In Web, loading
+# one from disk on every walk/run/attack switch causes a main-thread stall.
+const MOTION_ATLASES := {
+	"caminata": preload("res://assets/characters/alise/sprites/alise_caminata_strip.png"),
+	"carrera": preload("res://assets/characters/alise/sprites/alise_carrera_strip.png"),
+	"caminata_ataque": preload("res://assets/characters/alise/sprites/alise_caminata_ataque_strip.png"),
+	"carrera_ataque": preload("res://assets/characters/alise/sprites/alise_carrera_ataque_strip.png"),
+	"salto": preload("res://assets/characters/alise/sprites/alise_salto_strip.png"),
+	"doble_salto": preload("res://assets/characters/alise/sprites/alise_doble_salto_strip.png"),
+	"salto_ataque": preload("res://assets/characters/alise/sprites/alise_salto_ataque_strip.png"),
+	"doble_salto_ataque": preload("res://assets/characters/alise/sprites/alise_doble_salto_ataque_strip.png"),
+	"dash": preload("res://assets/characters/alise/sprites/alise_dash_strip.png"),
+}
 var _legacy_draw_texture: Texture2D
 var _legacy_draw_path := ""
 
@@ -361,6 +375,8 @@ func _update_burst_attire(dt: float) -> void:
 	burst_hover_offset = move_toward(burst_hover_offset, target, dt*(99.0 if needs_hover else 195.0))
 	var has_redrawn_cel := (needs_hover and not uses_cast_sprite()) or sprite_state == "dash"
 	var desired: Material = burst_material if is_burst_form and not has_redrawn_cel else null
+	if material is ShaderMaterial and material.shader == SHARED_HIT_FLASH and not is_burst_form:
+		return # The existing VFXManager owns and restores this brief flash.
 	if material != desired:
 		material = desired
 
@@ -369,6 +385,8 @@ func body_atlas_for(clip: String) -> Texture2D:
 		return BURST_DASH
 	if is_hover_clip(clip):
 		return HOVER_CELS
+	if MOTION_ATLASES.has(clip):
+		return MOTION_ATLASES[clip]
 	return _load_legacy_draw(LEGACY_PATHS[clip])
 
 func atlas_cel_rect(texture: Texture2D, frame: int) -> Rect2:
@@ -380,6 +398,16 @@ func atlas_cel_rect(texture: Texture2D, frame: int) -> Rect2:
 	var row := frame / columns
 	var origin := Vector2i(frame % columns, row) * ATLAS_CEL
 	return Rect2(Vector2(origin), Vector2(ATLAS_CEL))
+
+func base_dash_echo() -> Dictionary:
+	if is_burst_form or sprite_state != "dash":
+		return {}
+	var texture: Texture2D = MOTION_ATLASES.dash
+	return {
+		"texture": texture,
+		"source": atlas_cel_rect(texture, sprite_frame),
+		"dest": Rect2(-88.0*RUN_ART_SCALE,50.0-160.0*RUN_ART_SCALE,176.0*RUN_ART_SCALE,168.0*RUN_ART_SCALE)
+	}
 
 func burst_dash_echo() -> Dictionary:
 	if not is_burst_form or sprite_state != "dash":
