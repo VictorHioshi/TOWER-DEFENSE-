@@ -40,7 +40,7 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 	var entered_dash := dashing and not was_dashing
 	var stopped: bool = was_grounded_moving and motor.is_on_floor() and abs_vx <= 1.0
 	gait.configure_for_speed(anim_speed_scale, maxf(stride_px, 1.0))
-	if dashing:
+	if dashing or motor.attack_left > 0.0:
 		visual_facing = motor.facing
 	elif visual_facing > 0.0 and real_vx < -facing_deadzone_vx:
 		visual_facing = -1.0
@@ -90,7 +90,8 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 			target[6] = -1.25
 			target[7] = -0.45
 	for i in range(8):
-		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*(32.0 if dashing else 18.0)))
+		var response := 32.0 if dashing else (48.0 if i >= 4 and motor.attack_left > 0.0 else 18.0)
+		pose[i] = lerpf(pose[i],target[i],1.0-exp(-dt*response))
 	transform = Transform2D(base_transform.x * visual_facing, base_transform.y, position)
 	var gait_pitch := lerpf(0.025, 0.17, smoothstep(0.28, 0.94, anim_speed_scale)) if grounded else 0.0
 	run_pitch = lerpf(run_pitch, gait_pitch, 1.0 - exp(-dt * 16.0))
