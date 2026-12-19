@@ -66,8 +66,8 @@ func precision_contact(enemy: CanvasItem, at: Vector2, direction: float, amount:
 	confirmed_hits += 1
 	var presenter := get_node_or_null("/root/VFXManager")
 	if is_instance_valid(presenter):
-		presenter.flash_enemy(enemy)
-		presenter.damage_number(at + Vector2((float(index)-1.4)*16.0, -76.0 - 9.0*index), amount, final)
+		presenter.flash_enemy(enemy, 1.0 if final else 0.42)
+		presenter.reticle_damage_number(at, amount, index, direction, final)
 	# Only the confirmed final shot halts the fight. The three light rounds keep their rhythm.
 	if final:
 		hitstop_left = maxf(hitstop_left, 0.10)

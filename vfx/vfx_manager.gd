@@ -66,11 +66,11 @@ func _ready() -> void:
 		label.add_theme_color_override("font_outline_color", Color("#270f1e"))
 		_world.add_child(label)
 		label.hide()
-		_numbers.append({"label":label,"age":-1.0,"at":Vector2.ZERO,"big":false,"drift":0.0})
+		_numbers.append({"label":label,"age":-1.0,"at":Vector2.ZERO,"big":false,"drift":0.0,"rise":37.0})
 	for i in range(FLASH_COUNT):
 		var material := ShaderMaterial.new()
 		material.shader = FLASH
-		_flashes.append({"node":null,"mat":material,"old":null,"left":0.0})
+		_flashes.append({"node":null,"mat":material,"old":null,"left":0.0,"strength":1.0})
 
 func hitstop(duracion: float) -> void:
 	if not is_finite(duracion) or duracion <= 0.0:
@@ -143,7 +143,7 @@ func _tick_camera(delta: float) -> void:
 	_camera.offset = _camera_last
 	_camera_written = true
 
-func flash_enemy(nodo: CanvasItem) -> bool:
+func flash_enemy(nodo: CanvasItem, strength: float = 1.0) -> bool:
 	if not is_instance_valid(nodo) or not nodo.is_inside_tree() or nodo.use_parent_material:
 		return false
 	var free_slot: Dictionary = {}
@@ -152,7 +152,8 @@ func flash_enemy(nodo: CanvasItem) -> bool:
 			if nodo.material != slot.mat:
 				return false
 			slot.left = FLASH_LIFE
-			slot.mat.set_shader_parameter("flash_amount", 1.0)
+			slot.strength = clampf(strength,0.0,1.0)
+			slot.mat.set_shader_parameter("flash_amount", slot.strength)
 			return true
 		if not is_instance_valid(slot.node) and free_slot.is_empty():
 			free_slot = slot
@@ -162,8 +163,9 @@ func flash_enemy(nodo: CanvasItem) -> bool:
 	free_slot.node = nodo
 	free_slot.old = nodo.material
 	free_slot.left = FLASH_LIFE
+	free_slot.strength = clampf(strength,0.0,1.0)
 	nodo.material = free_slot.mat
-	free_slot.mat.set_shader_parameter("flash_amount", 1.0)
+	free_slot.mat.set_shader_parameter("flash_amount", free_slot.strength)
 	return true
 
 func _end_flash(slot: Dictionary) -> void:
@@ -174,7 +176,21 @@ func _end_flash(slot: Dictionary) -> void:
 	slot.old = null
 	slot.left = 0.0
 
+func reticle_damage_number(at: Vector2, amount: int, index: int, direction: float, final: bool) -> bool:
+	# Three fixed lanes stop adjacent 7s turning into an apparent “77”. Small
+	# outward-only separation across the rise; the gold finisher owns the top.
+	if final:
+		return _spawn_number(at+Vector2(0,-192),amount,true,0.0,42.0)
+	var lane := float(clampi(index,0,2)-1)
+	if direction < 0.0:
+		lane = -lane
+	var y := -84.0 if is_zero_approx(lane) else -72.0
+	return _spawn_number(at+Vector2(lane*39.0,y),amount,false,lane*0.45,24.0)
+
 func damage_number(pos: Vector2, valor: int, grande: bool = false) -> bool:
+	return _spawn_number(pos,valor,grande,INF,48.0 if grande else 37.0)
+
+func _spawn_number(pos: Vector2, valor: int, grande: bool, drift: float, rise: float) -> bool:
 	if not pos.is_finite() or valor <= 0:
 		return false
 	for i in range(_numbers.size()):
@@ -189,7 +205,8 @@ func damage_number(pos: Vector2, valor: int, grande: bool = false) -> bool:
 		s.age = 0.0
 		s.at = pos
 		s.big = grande
-		s.drift = -1.0 if i % 2 == 0 else 1.0
+		s.drift = (-1.0 if i % 2 == 0 else 1.0) if is_inf(drift) else drift
+		s.rise = rise
 		label.scale = Vector2.ONE * 0.55
 		label.pivot_offset = label.size * 0.5
 		label.position = pos - label.size * 0.5
@@ -217,7 +234,7 @@ func _tick_numbers(delta: float) -> void:
 		else:
 			pop = lerpf(0.93, 1.0, smoothstep(0.34, 0.47, u))
 		label.scale = Vector2.ONE * pop
-		var up := lerpf(0.0, 48.0 if s.big else 37.0, 1.0 - pow(1.0 - u, 2.0))
+		var up := lerpf(0.0, float(s.rise), 1.0 - pow(1.0 - u, 2.0))
 		var bounce := 5.0 * sin(clampf((u - 0.16) / 0.37, 0.0, 1.0) * PI)
 		label.position = s.at - label.size * 0.5 + Vector2(s.drift * 20.0 * u, -up + bounce)
 		label.modulate.a = 1.0 - smoothstep(0.50, 1.0, u)
@@ -347,7 +364,7 @@ func _process(delta: float) -> void:
 		if slot.left <= 0.0 or not is_instance_valid(slot.node):
 			_end_flash(slot)
 		else:
-			slot.mat.set_shader_parameter("flash_amount", pow(slot.left / FLASH_LIFE, 1.6))
+			slot.mat.set_shader_parameter("flash_amount", slot.strength * pow(slot.left / FLASH_LIFE, 1.6))
 	for pool in _presets.values():
 		for slot in pool:
 			if slot.left > 0.0:

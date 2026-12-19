@@ -9,6 +9,24 @@ const FRAME_COUNT := 12
 const GOLD := Color("#ffe1a8")
 var age := DURATION
 var cutin_material: ShaderMaterial
+var warning_overlay: ForecastForeground
+
+class ForecastForeground extends Node2D:
+	var source: Node2D
+	var cutin: Node2D
+
+	func warning_visible() -> bool:
+		return is_instance_valid(source) and cutin.age < DURATION and source.forecast_progress() >= 0.0
+
+	func boss_basis() -> Transform2D:
+		# Both items wind up in the same viewport pixel space even if the boss is
+		# zoomed/moving in the world while this child lives under a HUD CanvasLayer.
+		return get_global_transform_with_canvas().affine_inverse() * source.get_global_transform_with_canvas()
+
+	func _draw() -> void:
+		if warning_visible():
+			source.draw_forecast_on(self,boss_basis(),true)
+
 @onready var golem: Node = get_node_or_null("../../Golem")
 @onready var skills: Node = $"../../Alise/CrimsonSkills"
 
@@ -18,6 +36,13 @@ func _ready() -> void:
 	cutin_material = ShaderMaterial.new()
 	cutin_material.shader = CLARITY
 	material = cutin_material
+	warning_overlay = ForecastForeground.new()
+	warning_overlay.name = "BossDangerForeground"
+	warning_overlay.z_as_relative = false
+	warning_overlay.z_index = -1
+	warning_overlay.source = golem as Node2D
+	warning_overlay.cutin = self
+	add_child(warning_overlay)
 	skills.ability_fx.connect(_cast)
 	set_process(false)
 
@@ -37,9 +62,8 @@ func _process(dt: float) -> void:
 		set_process(false)
 
 func _update_warning_mask() -> void:
-	var warning: bool = is_instance_valid(golem) and golem.hp > 0 \
-		and (golem.mode == golem.SLAM_READY or golem.mode == golem.CHARGE_READY)
-	cutin_material.set_shader_parameter("is_warning", 1.0 if warning else 0.0)
+	cutin_material.set_shader_parameter("is_warning",1.0 if warning_overlay.warning_visible() else 0.0)
+	warning_overlay.queue_redraw()
 
 func portrait_alpha(at: float) -> float:
 	if at < 0.0 or at >= DURATION:

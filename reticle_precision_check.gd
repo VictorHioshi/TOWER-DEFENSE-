@@ -14,6 +14,10 @@ func ticks(n: int) -> void:
 	for i in range(n):
 		await physics_frame
 
+func visible_box(label: Label) -> Rect2:
+	var drawn := label.size * label.scale
+	return Rect2(label.position + (label.size - drawn) * 0.5, drawn).grow(2.0)
+
 func verify() -> void:
 	var stage: Node = load("res://training.tscn").instantiate()
 	root.add_child(stage)
@@ -26,7 +30,8 @@ func verify() -> void:
 	boss.set_physics_process(false)
 	kit.reticle_round.connect(func(from: Vector2, to: Vector2, dir: float, index: int, hit: bool):
 		rounds.append({"from":from,"to":to,"d":dir,"index":index,"hit":hit,"tick":Engine.get_physics_frames(),
-			"hp":boss.hp,"stop":player.combat_fx.hitstop_left}))
+			"hp":boss.hp,"stop":player.combat_fx.hitstop_left,
+			"flash":float(boss.material.get_shader_parameter("flash_amount")) if is_instance_valid(boss.material) else 0.0}))
 	await ticks(38)
 	boss.position.x = player.position.x + 195.0
 	var p0: Vector2 = boss.global_position+Vector2(0,-72)
@@ -46,7 +51,9 @@ func verify() -> void:
 	want(rounds.size()==1 and boss.hp==hp-7 and rounds[0].tick-clock>=14,
 		"First round missed its deadline or hit more than once.")
 	var labels: Array = presenter._numbers.filter(func(n: Dictionary): return n.age >= 0.0)
-	want(labels.size()==1 and labels[0].label.text=="7" and boss.material != null, "Damage number or white flash absent on hit.")
+	want(labels.size()==1 and labels[0].label.text=="7" and boss.material != null, "Damage number or flash absent on hit.")
+	if is_instance_valid(boss.material):
+		want(float(boss.material.get_shader_parameter("flash_amount")) <= 0.42, "Early flash overpowered the finisher.")
 	want(trail_fx.get_child_count() > 0, "Missing reusable additive trail pool.")
 	var allocated: int = trail_fx.get_child_count(true)
 	await ticks(23)
@@ -55,8 +62,22 @@ func verify() -> void:
 		for i in range(4):
 			want(rounds[i].hit and rounds[i].index==i and rounds[i].d>0, "Barrage round order or direction wrong.")
 			want(is_equal_approx(rounds[i].stop,0.1 if i==3 else 0.0), "Hitstop fired early or was not 100ms on the remate.")
+			want(is_equal_approx(rounds[i].flash,1.0 if i==3 else 0.42), "Only the final confirmed contact should have the strongest flash.")
 			if i>0:
 				want(rounds[i].tick-rounds[i-1].tick >= 5, "Rounds were not visually staggered.")
+	var popup_slots: Array = presenter._numbers.filter(func(n: Dictionary): return n.age >= 0.0)
+	var early: Array = popup_slots.filter(func(n: Dictionary): return n.label.text == "7")
+	var finish: Array = popup_slots.filter(func(n: Dictionary): return n.label.text == "15")
+	want(early.size() == 3 and finish.size() == 1, "The four pops were not visible separately.")
+	if early.size() == 3 and finish.size() == 1:
+		for slot_i in range(3):
+			var box := visible_box(early[slot_i].label)
+			for slot_j in range(slot_i+1,3):
+				want(not box.intersects(visible_box(early[slot_j].label)), "Two early labels collide into a double numeral.")
+			want(not box.intersects(visible_box(finish[0].label)), "An early label covered the finisher.")
+		want(finish[0].label.get_theme_color("font_color").is_equal_approx(Color("#ffca79"))
+			and finish[0].label.get_theme_font_size("font_size") > early[0].label.get_theme_font_size("font_size"),
+			"The 15 no longer has its larger gold style.")
 	want(presenter._wave_age >= 0.0 and player.combat_fx.confirmed_hits == 4 and not paused,
 		"Finisher lacks shockwave or a contact was counted twice.")
 	await ticks(40)

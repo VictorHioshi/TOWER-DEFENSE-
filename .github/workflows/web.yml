@@ -53,7 +53,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          for test in alise_focus_camera_check alise_dash_size_check crouch_sprite_check burst_weapon_identity_check alise_hd_integration_check alise_size_recoil_check attack_sprite_check alise_travel_visual_check ground_stride_continuity_check moving_attack_check crimson_intro_check crimson_cannon_pose_check cathedral_encounter_test golem_charge_check golem_round_check mobile_layout_check arena_hd_check controls_test crimson_hud_check crimson_art_check cannon_volley_check alise_burst_form_check burst_air_flame_check alise_cast_pose_check crimson_skills_check infernal_reload_check reticle_precision_check reticle_precision_fx_check vfx/vfx_manager_check; do
+          for test in alise_focus_camera_check alise_aerial_camera_check alise_dash_size_check crouch_sprite_check burst_weapon_identity_check alise_hd_integration_check alise_size_recoil_check attack_sprite_check alise_travel_visual_check ground_stride_continuity_check moving_attack_check crimson_intro_check crimson_cannon_pose_check cathedral_encounter_test golem_charge_check golem_round_check mobile_layout_check arena_hd_check controls_test crimson_hud_check crimson_art_check cannon_volley_check alise_burst_form_check burst_air_flame_check alise_cast_pose_check crimson_skills_check infernal_reload_check reticle_precision_check reticle_precision_fx_check vfx/vfx_manager_check; do
             timeout 35s godot --headless --fixed-fps 60 --path . --script "res://$test.gd" 2>&1 | tee /tmp/godot-check.log || exit 1
             if grep -Eq 'SCRIPT ERROR|Parse Error|ERROR:|^FAIL:' /tmp/godot-check.log; then exit 1; fi
           done

@@ -5,6 +5,14 @@ const WIDE_ZOOM := 1.45
 const WORLD_EDGE := 76.0
 const Y_ANCHOR := -80.0
 const MAX_PAN := 142.0
+# The air envelope fits the visible sprite/HUD clearance above Alise
+# and the telegraph/landing floor below, not only the two actor centers.
+const AIR_MIN_ZOOM := 1.30
+const AIR_COMFORT_ZOOM := 1.44
+const AIR_ACTOR_HEAD := 66.0
+const AIR_FLOOR_ROOM := 52.0
+const AIR_X_EDGE := 60.0
+const BOOTS_Y := 50.0
 @onready var alise = get_parent()
 @onready var golem = get_node_or_null("../../Golem")
 
@@ -43,6 +51,33 @@ static func framing(view_width: float, vx: float, intent: float, dash: bool,
 		lead = clampf(lead,past_right,until_left) if until_left >= past_right else (left+right)*0.5
 	return Vector2(clampf(lead,-MAX_PAN,MAX_PAN),target_zoom)
 
+static func aerial_framing(view_height: float, ground_zoom: float, floor_delta: float, vertical_speed: float,
+		current_zoom: float = INF) -> Vector2:
+	var rising_hint := clampf(minf(0.0, vertical_speed) * 0.10, -44.0, 0.0)
+	var head := -AIR_ACTOR_HEAD + rising_hint
+	var floor_line := floor_delta + AIR_FLOOR_ROOM
+	var fit := view_height / maxf(1.0, floor_line - head + 24.0)
+	var progress := smoothstep(28.0, 108.0, floor_delta - BOOTS_Y)
+	var comfort := lerpf(ground_zoom, AIR_COMFORT_ZOOM, progress)
+	var zoom_target := clampf(minf(comfort, fit), AIR_MIN_ZOOM, ground_zoom)
+	var half := view_height / (2.0 * (current_zoom if is_finite(current_zoom) else zoom_target))
+	var lowest_center := floor_line - half
+	var highest_center := head + half
+	var center := clampf(Y_ANCHOR, lowest_center, highest_center) if lowest_center <= highest_center else (head + floor_line) * 0.5
+	return Vector2(center, zoom_target)
+
+static func _aerial_look_ahead(view_width: float, selected_zoom: float, plan_x: float, dx: float, lane: float) -> float:
+	var left := minf(0.0, dx)
+	var right := maxf(0.0, dx)
+	if is_finite(lane):
+		left = minf(left, lane)
+		right = maxf(right, lane)
+	var half := view_width / (2.0 * selected_zoom) - AIR_X_EDGE
+	var min_center := right - half
+	var max_center := left + half
+	var center := clampf(plan_x, min_center, max_center) if min_center <= max_center else (left + right) * 0.5
+	return clampf(center, -MAX_PAN, MAX_PAN)
+
 func _physics_process(dt: float) -> void:
 	var view := get_viewport().get_visible_rect().size
 	if view.x < 10.0:
@@ -60,16 +95,27 @@ func _physics_process(dt: float) -> void:
 			lane = dx + signf(dx)*float(golem.SLAM_RANGE)
 			active_warning = true
 	var plan := framing(view.x, alise.get_real_velocity().x, alise.intent_axis, alise.state == &"dash", dx, lane)
-	# Widen faster than we tighten: a new warning should not be clipped
-	# just to maintain a previously settled close-up.
-	var speed := 9.5 if plan.y < zoom.x else 4.5
-	var next_zoom := lerpf(zoom.x,plan.y,1.0-exp(-dt*speed))
+	var near := is_finite(dx) and absf(dx) <= 580.0
+	var floor_delta: float = (golem.global_position.y - alise.global_position.y) if near else 0.0
+	var is_aerial: bool = near and not alise.is_on_floor() and floor_delta > BOOTS_Y + 12.0
+	var vertical_speed: float = alise.get_real_velocity().y
+	var zoom_target := plan.y
+	if is_aerial:
+		zoom_target = aerial_framing(view.y, plan.y, floor_delta, vertical_speed).y
+	# Open briskly for ascending Alise, but return gradually to the normal
+	# duel view. No writer of `offset` other than existing CombatFX.
+	var speed := (14.0 if is_aerial else 9.5) if zoom_target < zoom.x else 4.5
+	var next_zoom := lerpf(zoom.x, zoom_target, 1.0 - exp(-dt * speed))
 	zoom = Vector2.ONE * next_zoom
+	var x := plan.x
 	var y := Y_ANCHOR
-	if active_warning and absf(dx) <= 580.0:
-		# When the player jumps, keep the danger on the floor in view.
-		var up_lead := clampf(minf(0.0, alise.get_real_velocity().y)*0.12,-52.0,0.0)
-		var keep_floor: float = golem.global_position.y - (alise.global_position.y+up_lead) + 54.0 - view.y / (2.0*next_zoom)
-		y = clampf(maxf(y,keep_floor),Y_ANCHOR,44.0)
-	position.x = lerpf(position.x,plan.x,1.0-exp(-dt*(11.0 if active_warning else 8.0)))
-	position.y = lerpf(position.y,y,1.0-exp(-dt*(17.0 if active_warning else 8.0)))
+	if is_aerial:
+		y = aerial_framing(view.y, plan.y, floor_delta, vertical_speed, next_zoom).x
+		x = _aerial_look_ahead(view.x, next_zoom, plan.x, dx, lane)
+	elif active_warning and near:
+		# Retain the published warning composition on the ground.
+		var up_lead := clampf(minf(0.0, vertical_speed) * 0.12, -52.0, 0.0)
+		var keep_floor := floor_delta - up_lead + 54.0 - view.y / (2.0 * next_zoom)
+		y = clampf(maxf(y, keep_floor), Y_ANCHOR, 44.0)
+	position.x = lerpf(position.x, x, 1.0 - exp(-dt * (11.0 if active_warning or is_aerial else 8.0)))
+	position.y = lerpf(position.y, y, 1.0 - exp(-dt * (23.0 if is_aerial else (17.0 if active_warning else 8.0))))

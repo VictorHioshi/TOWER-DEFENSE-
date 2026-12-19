@@ -204,36 +204,67 @@ func _tethered_arm(shoulder: Vector2, angle: float, size: Vector2, tint: Color) 
 	draw_texture_rect(ARM, Rect2(-size.x / 2.0, -size.y * 0.18, size.x, size.y), false, tint)
 	draw_set_transform(Vector2.ZERO)
 
-func _telegraph(t: float) -> void:
-	var warn := Color("#f47c66")
-	draw_set_transform(Vector2(0, -3), 0.0, Vector2(1, 0.16))
-	draw_circle(Vector2.ZERO, 155.0, Color(warn, 0.10 + t * 0.15))
-	draw_arc(Vector2.ZERO, 154.0, 0.0, TAU, 56, Color(warn, 0.8), 4.0, true)
-	draw_set_transform(Vector2.ZERO)
-	draw_line(Vector2(-154, -3), Vector2(154, -3), Color(warn, 0.42), 2.0, true)
-	var sweep := 154.0 * t
-	draw_line(Vector2(-sweep, -3), Vector2(sweep, -3), Color("#ffd2a0"), 4.0, true)
-	for edge in [-154.0, 154.0]:
-		draw_line(Vector2(edge, -16), Vector2(edge, 5), Color(warn, 0.9), 3.0, true)
+## Share the same forecast geometry/progress with the HUD foreground during the cut-in.
+## Negative means there is no live forecast. No cue survives defeat or the hit.
+func forecast_progress() -> float:
+	if hp <= 0:
+		return -1.0
+	match mode:
+		SLAM_READY: return clampf(clock / WINDUP_SECONDS,0.0,1.0)
+		CHARGE_READY: return clampf(clock / CHARGE_WINDUP_SECONDS,0.0,1.0)
+	return -1.0
 
-func _charge_markers(t: float) -> void:
+func draw_forecast_on(on: CanvasItem, basis: Transform2D, foreground := false) -> void:
+	var current := forecast_progress()
+	if current < 0.0:
+		return
+	on.draw_set_transform_matrix(basis)
+	if mode == SLAM_READY:
+		_telegraph(on,basis,current,foreground)
+	else:
+		_charge_markers(on,current,foreground)
+	on.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+func _telegraph(on: CanvasItem, basis: Transform2D, t: float, foreground: bool) -> void:
+	var warn := Color("#f47c66")
+	on.draw_set_transform_matrix(basis * Transform2D(0.0, Vector2(1.0,0.16), 0.0, Vector2(0,-3)))
+	if foreground:
+		on.draw_arc(Vector2.ZERO,154.0,0.0,TAU,56,Color("#210b20"),10.0,true)
+	on.draw_circle(Vector2.ZERO, 155.0, Color(warn, 0.10 + t * 0.15))
+	on.draw_arc(Vector2.ZERO, 154.0, 0.0, TAU, 56, Color(warn, 0.8), 4.0, true)
+	on.draw_set_transform_matrix(basis)
+	on.draw_line(Vector2(-154, -3), Vector2(154, -3), Color(warn, 0.42), 2.0, true)
+	var sweep := 154.0 * t
+	on.draw_line(Vector2(-sweep, -3), Vector2(sweep, -3), Color("#ffd2a0"), 4.0, true)
+	for edge in [-154.0, 154.0]:
+		if foreground:
+			on.draw_line(Vector2(edge,-16),Vector2(edge,5),Color("#210b20"),7.0,true)
+		on.draw_line(Vector2(edge, -16), Vector2(edge, 5), Color(warn, 0.9), 3.0, true)
+
+func _charge_markers(on: CanvasItem, t: float, foreground: bool) -> void:
 	var endpoint := charge_finish - charge_origin
 	var lead := 0.0
 	var tail := endpoint + facing * CHARGE_RADIUS
 	var normal := Color(CHARGE_COLOR, lerpf(0.15, 0.25, t))
+	if foreground:
+		on.draw_line(Vector2(lead,-12),Vector2(tail,-12),Color("#210b20"),7.0,true)
+		on.draw_line(Vector2(lead,4),Vector2(tail,4),Color("#210b20"),6.0,true)
 	# Narrow striped lane and arrows deliberately differ from the wide slam ring.
-	draw_colored_polygon(PackedVector2Array([Vector2(lead, -12), Vector2(tail, -12),
+	on.draw_colored_polygon(PackedVector2Array([Vector2(lead, -12), Vector2(tail, -12),
 		Vector2(tail, 4), Vector2(lead, 4)]), normal)
-	draw_line(Vector2(lead, -12), Vector2(tail, -12), Color(CHARGE_COLOR, 0.73), 1.6, true)
-	draw_line(Vector2(lead, 4), Vector2(tail, 4), Color(CHARGE_COLOR, 0.5), 1.4, true)
+	on.draw_line(Vector2(lead, -12), Vector2(tail, -12), Color(CHARGE_COLOR, 0.73), 1.6, true)
+	on.draw_line(Vector2(lead, 4), Vector2(tail, 4), Color(CHARGE_COLOR, 0.5), 1.4, true)
 	var sweep := lerpf(lead, tail, t)
-	draw_line(Vector2(lead, -4), Vector2(sweep, -4), Color("#ffd09c"), 2.4, true)
+	on.draw_line(Vector2(lead, -4), Vector2(sweep, -4), Color("#ffd09c"), 2.4, true)
 	for i in range(5):
 		var p := lerpf(lead + facing*22.0, tail - facing*22.0, float(i)/4.0)
 		var bright := smoothstep(float(i)/5.0, float(i)/5.0+0.21, t)
 		var ink := Color(CHARGE_COLOR.lerp(Color("#fff0bb"), bright * 0.86), 0.65+0.33*bright)
-		draw_polyline(PackedVector2Array([Vector2(p-facing*12.0,-20),Vector2(p,-4),Vector2(p-facing*12.0,10)]), ink, 2.5, true)
-	draw_line(Vector2(tail,-20.0),Vector2(tail,11.0),Color("#ffd6a5"),2.7,true)
+		var arrow := PackedVector2Array([Vector2(p-facing*12.0,-20),Vector2(p,-4),Vector2(p-facing*12.0,10)])
+		if foreground:
+			on.draw_polyline(arrow,Color("#210b20"),6.0,true)
+		on.draw_polyline(arrow,ink,2.5,true)
+	on.draw_line(Vector2(tail,-20.0),Vector2(tail,11.0),Color("#ffd6a5"),2.7,true)
 
 func _charge_trail() -> void:
 	var t := clampf(clock / CHARGE_SECONDS, 0.0, 1.0)
@@ -263,12 +294,10 @@ func _draw() -> void:
 		_plate(TORSO, Vector2(-4, -17), Vector2(76, 52), PI * 0.31, shade)
 		_plate(MASK, Vector2(39, -12), Vector2(39, 36), -0.65, shade)
 		return
-	if mode == CHARGE_READY:
-		_charge_markers(clampf(clock / CHARGE_WINDUP_SECONDS, 0.0, 1.0))
+	if mode == CHARGE_READY or mode == SLAM_READY:
+		draw_forecast_on(self,Transform2D.IDENTITY)
 	elif mode == CHARGE:
 		_charge_trail()
-	elif mode == SLAM_READY:
-		_telegraph(clampf(clock / WINDUP_SECONDS, 0.0, 1.0))
 	elif mode == SLAM_RECOVER and clock < 0.48:
 		var wave := clock / 0.48
 		var radius := lerpf(20.0, 155.0, ease(wave, 0.45))
