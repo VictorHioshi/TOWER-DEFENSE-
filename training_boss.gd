@@ -1,5 +1,6 @@
 extends Node2D
 
+const DISPLAY := preload("res://drearia_display.gd")
 const TORSO := preload("res://assets/drearia/golem_cuerpo.svg")
 const MASK := preload("res://assets/drearia/golem_mascara.svg")
 const ARM := preload("res://assets/drearia/golem_brazo.svg")
@@ -26,7 +27,7 @@ func _ready() -> void:
 	add_child(layer)
 	hud = Label.new()
 	layer.add_child(hud)
-	hud.position = Vector2(660,19)
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_theme_font_size_override("font_size",19)
 	hud.add_theme_color_override("font_color", Color("#f9eef8"))
 	hud.add_theme_color_override("font_shadow_color", Color("#151121"))
@@ -35,7 +36,6 @@ func _ready() -> void:
 	health_bar = ProgressBar.new()
 	health_bar.max_value = MAX_HP
 	health_bar.show_percentage = false
-	health_bar.position = Vector2(658,47)
 	health_bar.size = Vector2(338,8)
 	health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fill := StyleBoxFlat.new()
@@ -50,12 +50,19 @@ func _ready() -> void:
 	health_bar.add_theme_stylebox_override("background", track)
 	layer.add_child(health_bar)
 	boss_label = Label.new()
-	boss_label.position = Vector2(660,59)
 	boss_label.add_theme_font_size_override("font_size",14)
 	boss_label.add_theme_color_override("font_color",Color("#ffd8a9"))
 	boss_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(boss_label)
+	get_viewport().size_changed.connect(_place_hud)
+	_place_hud()
 	_update_hud()
+
+func _place_hud() -> void:
+	var dx := DISPLAY.surplus(get_viewport_rect().size).x * 0.61
+	hud.position = Vector2(660 + dx, 19)
+	health_bar.position = Vector2(658 + dx, 47)
+	boss_label.position = Vector2(660 + dx, 59)
 func hit_segment(a: Vector2,b: Vector2,damage: int) -> bool:
 	if hp <= 0:
 		return false

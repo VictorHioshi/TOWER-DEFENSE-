@@ -49,11 +49,20 @@ jobs:
           set -o pipefail
           godot --headless --path . --script res://gait_render_check.gd 2>&1 | tee /tmp/godot-check.log
           if grep -Eq 'SCRIPT ERROR|Parse Error|ERROR:' /tmp/godot-check.log; then exit 1; fi
+      - name: Verify mobile layout and Crimson effects
+        shell: bash
+        run: |
+          set -o pipefail
+          for test in mobile_layout_check arena_hd_check controls_test crimson_hud_check crimson_art_check cannon_volley_check alise_burst_form_check; do
+            timeout 35s godot --headless --fixed-fps 60 --path . --script "res://$test.gd" 2>&1 | tee /tmp/godot-check.log || exit 1
+            if grep -Eq 'SCRIPT ERROR|Parse Error|ERROR:|^FAIL:' /tmp/godot-check.log; then exit 1; fi
+          done
       - run: |
           mkdir -p build
           version=$(printf '%.7s' "$GITHUB_SHA")
           godot --headless --path . --export-release Web "build/game-$version.html"
           test -s "build/game-$version.wasm"
+          grep -q 'id="fullscreen"' "build/game-$version.html"
           cp "build/game-$version.html" build/index.html
       - uses: actions/upload-artifact@v4
         with:

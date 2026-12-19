@@ -33,7 +33,9 @@
       "celda": [
         352,
         336
-      ]
+      ],
+      "columnas": 6,
+      "filas": 2
     },
     "ataque": {
       "cuadros": 12,
@@ -44,7 +46,9 @@
         352,
         336
       ],
-      "fotograma_disparo": 4
+      "fotograma_disparo": 4,
+      "columnas": 6,
+      "filas": 2
     },
     "salto": {
       "cuadros": 6,
@@ -111,7 +115,9 @@
         336
       ],
       "loop": true,
-      "tira": "alise_carrera_ataque_strip.png"
+      "tira": "alise_carrera_ataque_strip.png",
+      "columnas": 6,
+      "filas": 2
     },
     "salto_ataque": {
       "cuadros": 6,
@@ -220,5 +226,6 @@
       ],
       "tira": "alise_cast_escudo_strip.png"
     }
-  }
+  },
+  "lectura_atlas": "fila-primero"
 }

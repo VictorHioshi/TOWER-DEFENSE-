@@ -14,6 +14,9 @@ const GLASS := Color("#ffc4a9")
 const MAX_PARTICLES := 144
 const MAX_MOTIFS := 15
 const BURST_RELEASE := 0.22
+const EMBER_CONTACT := 0.34
+const EMBER_BEAT := 0.17
+const EMBER_LANES: Array[float] = [-46.0,31.0,-18.0,52.0]
 const DASH_WAKE_LIMIT := 8
 const DASH_WAKE_LIFE := 0.29
 enum Ink { SPARK, CINDER, SHARD, SMOKE }
@@ -29,7 +32,7 @@ class Particle:
 	var ink := Ink.SPARK
 	var tint := Color.WHITE
 const DURATIONS := {
-	&"reticula": 0.75, &"ascuas": 1.10,
+	&"reticula": 0.75, &"ascuas": 1.30,
 	&"recarga": 0.82, &"danza": 0.68, &"ejecucion": 0.89,
 	&"escudo": 0.60, &"escudo_impact": 0.36, &"burst": 1.10,
 	&"rafaga": 0.51, &"embestida": 0.52, &"canon_tiro": 0.16
@@ -241,8 +244,8 @@ func _pulses(fx: Dictionary) -> void:
 	var at: Vector2 = fx.to
 	var seed: int = fx.seed
 	if fx.id == &"ascuas":
-		while beat < 4 and fx.time >= 0.34 + beat * 0.17:
-			var x: float = [-46.0, 31.0, -18.0, 52.0][beat]
+		while beat < EMBER_LANES.size() and fx.time >= EMBER_CONTACT + beat * EMBER_BEAT:
+			var x: float = EMBER_LANES[beat]
 			var ground := at + Vector2(x, -3)
 			_emit(ground, 12, seed + beat * 9, Ink.CINDER, ORANGE, Vector2.UP, 1.23, 134.0, 0.53)
 			_emit(ground, 5, seed + beat * 9 + 4, Ink.SMOKE, ASH, Vector2.UP, 0.9, 59.0, 0.55)
@@ -479,11 +482,7 @@ func _draw() -> void:
 	burst_at(at, facing)
 	var center := at + Vector2(0,-15-hover_lift)
 	if skills.shield_left > 0.0:
-		draw_circle(center,56,Color(ORANGE,0.10),true,-1,true)
-		arc(center,61,0,TAU,GOLD,0.56,2.4)
-		arc(center,65,ticks*2.5,ticks*2.5+1.9,ORANGE,0.85,2.2)
-		arc(center,67,-ticks*2.4,-ticks*2.4+1.38,EMBER,0.65,3.1)
-		_guard_cells(center, ticks * 1.1)
+		_guard_shell(center, skills.shield_left)
 	for fx in motifs:
 		draw_effect(fx,at)
 	_particle_ink()
@@ -535,45 +534,7 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 					var v := Vector2(d,q*0.27).normalized()
 					ray(b+v*edge*0.45,b+v*edge,hit*0.81,1.6,GOLD)
 		&"ascuas":
-			var prepare := (1.0-smoothstep(0.17,0.34,t)) * smoothstep(0.0,0.09,t)
-			var hand := player_at + Vector2(19.0*d,-22.0-hover_lift)
-			for i in range(3):
-				if prepare <= 0.001:
-					break
-				var sweep := -PI * 0.5 + (float(i)-1.0)*0.51
-				var v := Vector2.from_angle(sweep)
-				ray(hand+v*12.0,hand+v*41.0,prepare*0.74,1.8,GOLD)
-			for i in range(4):
-				var hit_time := 0.34 + float(i) * 0.17
-				var local := t - hit_time
-				var x: float = [-46.0, 31.0, -18.0, 52.0][i]
-				var ground := b + Vector2(x,0)
-				if local < 0.0 and local >= -0.29:
-					var q := clampf(1.0 + local / 0.29, 0.0, 1.0)
-					var fall := q * q
-					var point := ground + Vector2(d * (1.0-fall) * (46.0 + float(i%2) * 31), -(1.0-fall) * 231.0)
-					var tail := point + Vector2(d * 21.0, -54.0)
-					var gain := lerpf(0.34, 0.88, q)
-					flame_ribbon(point, point.lerp(tail,0.61)+Vector2(5.0*d,-3.0), tail, 6.0, gain)
-					flare(point, 10.0 + q * 6.0, gain, ORANGE)
-				elif local >= 0.0 and local < 0.26:
-					var ash := clampf(local / 0.26, 0.0, 1.0)
-					draw_set_transform(ground, 0.0, Vector2(1.0, 0.24))
-					arc(Vector2.ZERO, 11.0 + ash * 37.0, -PI, TAU, ORANGE, (1-ash) * 0.61, 2.2)
-					draw_set_transform(Vector2.ZERO)
-					ground_wave(ground,11.0+ash*53.0,(1-ash)*0.75,2.0)
-					var plume := (1.0-smoothstep(0.08,0.73,ash))
-					# Each small impact blooms sideways at contact, then builds a pointed vertical plume.
-					if plume > 0.027:
-						flare(ground + Vector2(0,-4), 17.0 * plume + 5.0, plume*0.91, GOLD)
-						for j in range(3):
-							var side := float(j)-1.0
-							var flare_height := (41.0-12.0*absf(side))*plume
-							var end := ground+Vector2(side*27.0,-flare_height)
-							flame_ribbon(ground, ground.lerp(end,0.56)+Vector2(side*8.0,4.0), end, 7.0, plume*0.88)
-			draw_set_transform(b,0,Vector2(1.0,0.23))
-			arc(Vector2.ZERO,108,0,TAU,EMBER,maxf(0.0,0.79-k),2)
-			draw_set_transform(Vector2.ZERO)
+			_ember_rain(player_at + Vector2(19.0*d,-22.0-hover_lift),b,d,t)
 		&"recarga":
 			var hub := player_at + Vector2(23.0*d,-24.0-hover_lift)
 			for i in range(9):
@@ -610,37 +571,7 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 					var v := Vector2.from_angle(i*TAU/6.0+mark_spin)
 					flare(hub+v*19.0,4.7,seal*0.59,ORANGE)
 		&"danza":
-			var spin := t * 5.5
-			var radius := lerpf(23.0, 121.0, k)
-			for i in range(4):
-				var base_angle := spin + float(i) * PI * 0.5
-				var points := PackedVector2Array()
-				for j in range(8):
-					var f := float(j)/7.0
-					var v := Vector2.from_angle(base_angle + f * 1.09)
-					points.append(a + v*Vector2(radius*(0.61+f*0.39),(radius*(0.61+f*0.39))*0.76))
-				aura_line(points, ORANGE if i%2 else GOLD, fade*0.80, 3.6)
-			for pass_id in range(2):
-				var ribbon := PackedVector2Array()
-				for j in range(19):
-					var f := j / 18.0
-					var theta := (1.0 if pass_id == 0 else -1.0)*spin + f*2.9 + pass_id*PI
-					var v := Vector2.from_angle(theta)
-					var r := radius*(0.27+f*0.91)
-					ribbon.append(a+Vector2(v.x*r,v.y*r*0.58))
-				aura_line(ribbon,EMBER if pass_id==0 else GOLD, fade*0.71,1.85)
-				flame_ribbon(ribbon[11],ribbon[15],ribbon[18],6.2,fade*0.85)
-			for i in range(12):
-				var q := float(i)/12.0
-				var angle := q*TAU + spin*0.48
-				var v := Vector2.from_angle(angle)
-				var from := a + v*(25.0+k*72.0)
-				ray(from, from+v*lerpf(22.0,37.0,k), fade*(0.55+0.45*float(i%2)), 2.2)
-			var peak := 1.0 - smoothstep(0.045, 0.33, t)
-			draw_set_transform(a,0.0,Vector2(1.0,0.46))
-			arc(Vector2.ZERO,22.0+106.0*smoothstep(0.0,0.29,t),0.0,TAU,CORE,peak*0.55,1.9)
-			draw_set_transform(Vector2.ZERO)
-			flare(a, 24.0, peak*0.70, GOLD)
+			_crossfire(a,t)
 		&"ejecucion":
 			var floor_at := Vector2(b.x, _floor_y(b.y + 48.0))
 			draw_set_transform(floor_at,0,Vector2(1.0,0.25))
@@ -747,17 +678,98 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 			if skill_active:
 				flare(tip, 19.0, motor_fade*0.60, GOLD)
 
-func _guard_cells(center: Vector2, phase: float) -> void:
-	# A moving patch of honeycomb inside the shield, rather than an opaque disc.
-	for i in range(5):
-		var u := float(i)*TAU/5.0+phase
-		var v := Vector2.from_angle(u)
-		var cell_at := center+Vector2(v.x*39.0,v.y*43.0)
-		var glow := 0.21+0.17*sin(u*2.0+phase)
-		var cell := PackedVector2Array()
-		for j in range(7):
-			cell.append(cell_at+Vector2.from_angle(j*TAU/6.0+PI/6.0)*12.0)
-		draw_polyline(cell,Color(GLASS,glow),1.05,true)
+# The shield reads as a volume: dark refracted edge, thin rim, curved meridians,
+# and moving edge caustics. A clear center preserves Alise's silhouette.
+func _guard_shell(center: Vector2, remaining: float) -> void:
+	var opacity := smoothstep(0.0,0.25,remaining)
+	if opacity <= 0.01:
+		return
+	var stretch := Vector2(1.0,1.08)
+	draw_set_transform(center,0.0,stretch)
+	arc(Vector2.ZERO,62.0,0.0,TAU,Color("#6e2424"),opacity*0.23,15.0)
+	arc(Vector2.ZERO,66.0,0.0,TAU,ORANGE,opacity*0.65,3.3)
+	arc(Vector2.ZERO,63.0,0.0,TAU,GLASS,opacity*0.37,1.05)
+	arc(Vector2.ZERO,65.3,-2.7,-1.65,CORE,opacity*0.82,1.9)
+	arc(Vector2.ZERO,60.0,0.30,1.79,GOLD,opacity*0.55,2.2)
+	for i in range(3):
+		var spin := ticks*1.42+float(i)*TAU/3.0
+		var seam := PackedVector2Array()
+		for j in range(10):
+			var theta := PI*float(j)/9.0
+			seam.append(Vector2(cos(spin)*sin(theta)*59.0,cos(theta)*62.0))
+		draw_polyline(seam,Color(GLASS,opacity*(0.15+0.07*sin(spin))),1.12,true)
+		var edge := Vector2.from_angle(spin)*65.0
+		flare(edge,3.1+1.2*sin(spin*1.5),opacity*0.62,GOLD)
+	draw_set_transform(Vector2.ZERO)
+
+func _ember_rain(hand: Vector2, target: Vector2, d: float, age: float) -> void:
+	var prime := smoothstep(0.0,0.06,age)*(1.0-smoothstep(0.18,0.34,age))
+	if prime > 0.01:
+		# Charged petals rise above the hand, separate from enemy impact marks.
+		for i in range(3):
+			var s := float(i)-1.0
+			flame_ribbon(hand,hand+Vector2(s*8,-21),hand+Vector2(s*34-4*d,-51),4.7,prime*0.9)
+	for i in range(EMBER_LANES.size()):
+		var contact := EMBER_CONTACT+EMBER_BEAT*float(i)
+		var local := age-contact
+		var x: float = EMBER_LANES[i]
+		var floor_at := target+Vector2(x,0.0)
+		if local < -0.25 or local > 0.44:
+			continue
+		if local < 0.0:
+			var q := 1.0+local/0.25
+			var fall := pow(q,1.63)
+			var axis := Vector2((58.0+float(i%2)*25.0)*d,-236.0)
+			var core := floor_at+axis*(1.0-fall)
+			var tail := core+axis.normalized()*lerpf(21.0,96.0,q)
+			var marker := smoothstep(0.0,0.24,q)*lerpf(0.32,0.83,q)
+			ground_wave(floor_at,lerpf(17.0,7.0,q),marker,1.6)
+			var bright := smoothstep(0.0,0.18,q)
+			flare(core,lerpf(4.0,14.0,q),bright*0.8,GOLD)
+			flame_ribbon(core,core.lerp(tail,0.34)+Vector2(6.0*d,0),tail,lerpf(5,13,q),bright)
+		else:
+			var bloom := (1.0-smoothstep(0.02,0.22,local))
+			var char_fade := (1.0-smoothstep(0.14,0.44,local))*0.82
+			ground_wave(floor_at,10.0+109.0*local,char_fade,1.8)
+			if bloom > 0.03:
+				draw_line(floor_at-Vector2(31.0,0),floor_at+Vector2(34.0,0),Color(CORE,bloom*0.65),2.5,true)
+				for j in range(3):
+					var side := float(j)-1.0
+					var height := (64.0-28.0*absf(side))*(0.53+0.47*smoothstep(0.0,0.07,local))
+					var cap := floor_at+Vector2(side*39.0+4.0*d,-height)
+					flame_ribbon(floor_at+Vector2(side*6.0,2.0),floor_at.lerp(cap,0.44)+Vector2(5.0*d,0),cap,lerpf(5,13,bloom),bloom*0.95)
+			var scar := PackedVector2Array([floor_at-Vector2(19,0),floor_at-Vector2(6,3),floor_at+Vector2(3,1),floor_at+Vector2(17,-2)])
+			draw_polyline(scar,Color(EMBER,char_fade*0.74),2.15,true)
+
+func _crossfire(origin: Vector2, age: float) -> void:
+	# Existing damage is simultaneous. Two opposing passes are visual recoil/
+	# tracer echoes from that single attack, not additional hits.
+	var kick := 1.0-smoothstep(0.026,0.17,age)
+	flare(origin,19.0,kick*0.91,GOLD)
+	for pass_id in range(2):
+		var lead := age-0.095*float(pass_id)
+		if lead < 0.0 or lead > 0.51:
+			continue
+		var u := smoothstep(0.0,0.45,lead)
+		var light := 1.0-smoothstep(0.105,0.51,lead)
+		var twist := lead*(13.0 if pass_id == 0 else -10.0)+pass_id*PI*0.5
+		var radius := lerpf(30.0,142.0,u)
+		for side in range(2):
+			var ribbon := PackedVector2Array()
+			var heading := twist+float(side)*PI
+			for j in range(11):
+				var f := float(j)/10.0
+				var v := Vector2.from_angle(heading+f*1.51)
+				var length := radius*(0.57+f*0.43)
+				ribbon.append(origin+Vector2(v.x,v.y*0.64)*length)
+			aura_line(ribbon,EMBER if pass_id == 0 else GOLD,light*0.78,2.35)
+			flame_ribbon(ribbon[5],ribbon[8],ribbon[10],7.6,light*0.78)
+			for j in range(3):
+				var v := Vector2.from_angle(heading+0.77+float(j)*0.26)
+				var fan := origin+Vector2(v.x,v.y*0.64)*(radius*0.67)
+				ray(fan,fan+v*(21.0+19.0*u),light*0.79,2.0,ORANGE if pass_id == 0 else CORE)
+	var echo := 1.0-smoothstep(0.0,0.33,age)
+	ground_wave(origin+Vector2(0,9),26.0+age*379.0,echo*0.81,2.1)
 
 func _cracks(at: Vector2, age: float, seed: int) -> void:
 	var fade := 1.0 - smoothstep(0.19,1.0,age)

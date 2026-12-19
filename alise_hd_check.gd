@@ -25,10 +25,21 @@ func verify() -> void:
 	rig = alise.get_node("Rig")
 	for clip in rig.COUNTS:
 		var atlas: Texture2D = rig.ANIME[clip]
-		var expected := Vector2(352 * int(rig.COUNTS[clip]), 336)
-		if atlas.get_size() != expected:
-			printerr("Incorrect atlas size for ", clip, ": ", atlas.get_size(), " expected ", expected)
+		var frame_count: int = rig.COUNTS[clip]
+		var expected := Vector2(2112, 672) if frame_count == 12 else Vector2(352 * frame_count, 336)
+		if atlas.get_size() != expected or atlas.get_width() > 4096:
+			printerr("Incorrect or oversized atlas for ", clip, ": ", atlas.get_size(), " expected ", expected)
 			failed = true
+		var last: Rect2 = rig.atlas_cel_rect(atlas, frame_count - 1)
+		var selected_area := Rect2(Vector2.ZERO, atlas.get_size())
+		if last.size != Vector2(352,336) or not selected_area.encloses(last):
+			printerr("Incorrect source rectangle for ", clip, ".")
+			failed = true
+		if frame_count == 12:
+			var first_in_row_2: Rect2 = rig.atlas_cel_rect(atlas, 6)
+			if first_in_row_2.position != Vector2(0,336) or last.position != Vector2(1760,336):
+				printerr("Incorrect row-major order for ", clip, ".")
+				failed = true
 	await record_for(36)
 	await record_for(26, 0.45)
 	await record_for(26, 1.0)

@@ -134,5 +134,13 @@ func verify() -> void:
 	await ticks(80)
 	expect(ink.motifs.is_empty() and ink.particles.is_empty() and is_zero_approx(ink.entry) and is_zero_approx(ink.cannon_kick()) and is_zero_approx(ink.hover_lift),
 		"Canceled Burst or rapid casts left stale particles or elevated effects.")
-	print("Crimson art: staggered impact beats, distinct charge/release, 3 reactive silhouettes, aligned left/right nozzles, recoil decay, bounded world-space Burst dash wake, distinct Embestida, shield shatter anchored at contact, full cleanup.")
+	# A live shell renders for more than a frame, then a natural expiration is
+	# distinct from the impact shatter tested above.
+	await ticks(620)
+	expect(kit.try_cast(&"escudo"), "Could not open the shield for sustained shell rendering.")
+	await ticks(30)
+	expect(kit.shield_left > 0.0 and ink.previous_shield > 0.0, "The sustained shell ended early.")
+	await ticks(245)
+	expect(is_zero_approx(kit.shield_left) and ink.motifs.is_empty(), "Expiring the shield left lingering shell or break visuals.")
+	print("Crimson art: staggered impact beats, distinct charge/release, 3 reactive silhouettes, aligned left/right nozzles, recoil decay, bounded world-space Burst dash wake, distinct Embestida, sustained shield and anchored shatter, full cleanup.")
 	quit(1 if failed else 0)

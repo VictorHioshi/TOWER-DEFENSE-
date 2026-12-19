@@ -84,6 +84,7 @@ func assert_icon_atlas(hud: Node2D) -> void:
 		seen[region] = true
 
 func run() -> void:
+	root.size = Vector2i(1280, 720)
 	var local := Node2D.new()
 	root.add_child(local)
 	var skills := FixtureSkills.new()

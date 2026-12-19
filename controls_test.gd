@@ -37,6 +37,7 @@ func drag(hud: Node2D, index: int, point: Vector2) -> void:
 	hud._input(event)
 
 func run() -> void:
+	root.size = Vector2i(1280, 720)
 	var scene: Node2D = load("res://training.tscn").instantiate()
 	root.add_child(scene)
 	var player = scene.get_node("Alise")

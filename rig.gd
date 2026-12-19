@@ -60,6 +60,7 @@ const COUNTS = {"idle": 4, "caminata": 8, "carrera": 12, "ataque": 12, "salto": 
 # Foot contacts measured from the run atlas, in source pixels.
 const RUN_CONTACT_X := [126.5, 99.0, 71.0, 47.0, 0.0, 0.0, 126.5, 103.25, 75.0, 49.0, 0.0, 0.0]
 const RUN_ART_SCALE := 0.78
+const ATLAS_CEL := Vector2i(352, 336)
 const RUN_STEP_REACH := 28.0
 const RUN_STANCE_PHASE := 1.0 / 3.0
 const RUN_HALF_CELS := 6
@@ -308,14 +309,22 @@ func body_atlas_for(clip: String) -> Texture2D:
 		return HOVER_CELS
 	return ANIME[clip]
 
+func atlas_cel_rect(texture: Texture2D, frame: int) -> Rect2:
+	# A fixed authored cel preserves each boot contact and muzzle anchor,
+	# independent of whether an atlas has one row or a compact grid.
+	@warning_ignore("integer_division")
+	var columns := maxi(1, texture.get_width() / ATLAS_CEL.x)
+	@warning_ignore("integer_division")
+	var row := frame / columns
+	var origin := Vector2i(frame % columns, row) * ATLAS_CEL
+	return Rect2(Vector2(origin), Vector2(ATLAS_CEL))
+
 func burst_dash_echo() -> Dictionary:
 	if not is_burst_form or sprite_state != "dash":
 		return {}
-	var w := float(BURST_DASH.get_width()) / float(COUNTS.dash)
-	var h := float(BURST_DASH.get_height())
 	return {
 		"texture": BURST_DASH,
-		"source": Rect2(sprite_frame*w,0,w,h),
+		"source": atlas_cel_rect(BURST_DASH, sprite_frame),
 		"dest": Rect2(-88.0*RUN_ART_SCALE,50.0-160.0*RUN_ART_SCALE,176.0*RUN_ART_SCALE,168.0*RUN_ART_SCALE)
 	}
 
@@ -420,24 +429,20 @@ func _draw() -> void:
 	var dest := Rect2(-88.0*art_scale + shift_x,50.0-160.0*art_scale-hover_y,176.0*art_scale,168.0*art_scale)
 	if uses_cast_sprite():
 		var pose_atlas: Texture2D = SKILL_POSES[cast_clip]
-		var pose_width := float(pose_atlas.get_width())/3.0
-		draw_texture_rect_region(pose_atlas,dest,Rect2(float(cast_pose_frame())*pose_width,0,pose_width,float(pose_atlas.get_height())))
+		draw_texture_rect_region(pose_atlas, dest, atlas_cel_rect(pose_atlas, cast_pose_frame()))
 		return
 	var tex: Texture2D = body_atlas_for(sprite_state)
 	if hovered:
 		var ready_aim := sprite_state == "ataque" or sprite_state.ends_with("_ataque")
 		var phase_cel := int(hover_clock * (8.2 if walk_active else 5.1)) % 4
 		var index := phase_cel + (4 if ready_aim else 0)
-		var w := float(tex.get_width())/8.0
-		var hover_source := Rect2(float(index)*w,0,w,float(tex.get_height()))
+		var hover_source := atlas_cel_rect(tex, index)
 		if ready_aim or has_cast():
 			_draw_recoil_pose(tex,dest,hover_source,HOVER_MUZZLES[phase_cel] if ready_aim else Vector2.ZERO)
 		else:
 			draw_texture_rect_region(tex,dest,hover_source)
 		return
-	var cell_w := float(tex.get_width()) / float(COUNTS[sprite_state])
-	var cell_h := float(tex.get_height())
-	var source := Rect2(sprite_frame * cell_w, 0, cell_w, cell_h)
+	var source := atlas_cel_rect(tex, sprite_frame)
 	if sprite_state == "ataque":
 		_draw_recoil_pose(tex, dest, source, SHOT_MUZZLES[sprite_frame])
 	elif sprite_state == "crouch_attack":

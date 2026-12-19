@@ -1,6 +1,7 @@
 extends Node2D
 ## Non-modal edge controls. Only visible cards receive pointer presses.
 
+const DISPLAY := preload("res://drearia_display.gd")
 const SLOT_COUNT := 9
 const BURST_SLOT := 6
 const SKILL_SIZE := Vector2(72.0, 82.0)
@@ -69,12 +70,18 @@ func _ready() -> void:
 	skills = get_node_or_null(skills_path)
 	set_process(is_instance_valid(skills))
 	set_process_input(is_instance_valid(skills))
+	get_viewport().size_changed.connect(_resize_cards)
+
+func _resize_cards() -> void:
+	hovered_slot = -1
+	queue_redraw()
 	queue_redraw()
 
 func slot_rect(slot: int) -> Rect2:
 	if slot < 0 or slot >= SLOT_COUNT:
 		return Rect2()
-	return Rect2(SLOT_ORIGINS[slot], BURST_SIZE if slot == BURST_SLOT else SKILL_SIZE)
+	var size := BURST_SIZE if slot == BURST_SLOT else SKILL_SIZE
+	return DISPLAY.dock(Rect2(SLOT_ORIGINS[slot], size), get_viewport_rect().size, slot >= 3, false)
 
 func is_slot_visible(slot: int) -> bool:
 	if slot < 0 or slot >= SLOT_COUNT:

@@ -1,5 +1,6 @@
 extends Node2D
 ## Floating movement and four non-overlapping right-hand controls.
+const DISPLAY := preload("res://drearia_display.gd")
 @onready var motor = get_node("../../Alise")
 
 const REST_ORIGIN := Vector2(150.0, 570.0)
@@ -34,9 +35,29 @@ var highlight_left := 0.0
 var last_weapon := -1
 var last_posture := false
 
+func _ready() -> void:
+	get_viewport().size_changed.connect(_resize_controls)
+	_resize_controls()
+
+func _resize_controls() -> void:
+	# Resizing/rotation invalidates existing touch coordinates. Release cleanly.
+	_clear_joystick()
+	attack_finger = -1
+	motor.touch_attack = false
+	queue_redraw()
+
+func rest_origin() -> Vector2:
+	return REST_ORIGIN + Vector2(0, DISPLAY.surplus(get_viewport_rect().size).y)
+
+func joystick_zone() -> Rect2:
+	return DISPLAY.dock(JOYSTICK_ZONE, get_viewport_rect().size, false, true)
+
+func _action_rect_index(index: int) -> Rect2:
+	return DISPLAY.dock(CONTROL_RECTS[index], get_viewport_rect().size, true, true)
+
 func action_rect(action: StringName) -> Rect2:
 	var index := ACTIONS.find(action)
-	return CONTROL_RECTS[index] if index >= 0 else Rect2()
+	return _action_rect_index(index) if index >= 0 else Rect2()
 
 func _process(dt: float) -> void:
 	if attack_finger >= 0:
@@ -55,11 +76,11 @@ func _input(event: InputEvent) -> void:
 		var local = make_input_local(event)
 		if event.pressed:
 			for index in ACTIONS.size():
-				if CONTROL_RECTS[index].has_point(local.position):
+				if _action_rect_index(index).has_point(local.position):
 					_press_action(ACTIONS[index], event.index)
 					get_viewport().set_input_as_handled()
 					return
-			if JOYSTICK_ZONE.has_point(local.position) and finger == -1:
+			if joystick_zone().has_point(local.position) and finger == -1:
 				finger = event.index
 				origin = local.position
 				knob = origin
@@ -103,8 +124,8 @@ func _clear_joystick() -> void:
 	finger = -1
 	motor.touch_axis = 0.0
 	motor.touch_crouch = false
-	origin = REST_ORIGIN
-	knob = REST_ORIGIN
+	origin = rest_origin()
+	knob = origin
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(motor):
@@ -133,10 +154,10 @@ func _draw_joystick(font: Font) -> void:
 	draw_arc(knob, 26.0, 0.0, TAU, 36, Color(accent, 0.86), 1.9, true)
 	draw_circle(knob, 6.0, Color(accent, 0.8), true)
 	var caption := "AGACHADA" if crouched else "↓ AGACHAR"
-	_centered(font, Vector2(origin.x, minf(origin.y + R + 20.0, 702.0)), caption, 13, accent)
+	_centered(font, Vector2(origin.x, minf(origin.y + R + 20.0, get_viewport_rect().size.y - 18.0)), caption, 13, accent)
 
 func _draw_action(index: int, font: Font) -> void:
-	var rect := CONTROL_RECTS[index]
+	var rect := _action_rect_index(index)
 	var action := ACTIONS[index]
 	var primary := action == &"ataque"
 	var selected := (action == recent_action and highlight_left > 0.0) or (primary and attack_finger >= 0)

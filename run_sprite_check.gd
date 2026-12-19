@@ -16,7 +16,7 @@ func verify() -> void:
 	var player = stage.get_node("Alise")
 	var rig = player.get_node("Rig")
 	var strip: Texture2D = rig.ANIME.carrera
-	check(strip.get_size() == Vector2(4224, 336), "Unexpected run atlas size.")
+	check(strip.get_size() == Vector2(2112, 672), "Unexpected run atlas size.")
 	for _i in range(32):
 		await physics_frame
 	for direction in [1.0, -1.0]:

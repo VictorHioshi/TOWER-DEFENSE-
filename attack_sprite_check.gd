@@ -23,7 +23,7 @@ func run() -> void:
 		if first_frame == -1:
 			first_frame = frame
 		firing[frame] = true
-	var good: bool = first_frame == 4 and firing.size() == 3 and firing.has(4) and firing.has(8) and firing.has(3) and player.shot_count == first_shot + 1 and rig.ANIME.ataque.get_size() == Vector2(4224, 336)
+	var good: bool = first_frame == 4 and firing.size() == 3 and firing.has(4) and firing.has(8) and firing.has(3) and player.shot_count == first_shot + 1 and rig.ANIME.ataque.get_size() == Vector2(2112, 672)
 	print("Magnum: first cel %d, unique cels %d, shots %d" % [first_frame, firing.size(), player.shot_count - first_shot])
 	get_first_node_in_group(&"training_boss").position.x = 1300.0
 	get_first_node_in_group(&"training_boss").set_physics_process(false)
