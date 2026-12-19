@@ -20,6 +20,11 @@ const ANIME = {
 	"dash": preload("res://assets/characters/alise/sprites/alise_dash_strip.png")
 }
 const COUNTS = {"idle": 8, "caminata": 8, "carrera": 8, "ataque": 10, "salto": 6, "doble_salto": 6, "dash": 6}
+# Foot contacts measured from the run atlas, in source pixels.
+const RUN_CONTACT_X := [122.0, 92.0, 43.0, 0.0, 126.0, 87.0, 38.5, 0.0]
+const RUN_ART_SCALE := 0.78
+const RUN_STEP_REACH := 28.0
+const RUN_STANCE_PHASE := 0.375
 var sprite_state := "idle"
 var sprite_clock := 0.0
 var sprite_frame := 0
@@ -163,12 +168,25 @@ func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: floa
 	var tip := joint + Vector2.DOWN.rotated(a+b)*l2
 	part(ART_UPPER_ARM,origin,joint,12.0)
 	part(ART_FOREARM,joint,tip,10.0)
+func run_foot_offset() -> float:
+	var half_cycle := fposmod(gait.phase, 0.5)
+	if sprite_frame % 4 != 3:
+		# Track distance rather than time. The planted toe/heel stays put
+		# between cel changes while the body advances.
+		return RUN_STEP_REACH - gait.stride_px * half_cycle - (RUN_CONTACT_X[sprite_frame] - 88.0) * RUN_ART_SCALE
+	var previous: int = sprite_frame - 1
+	var next: int = (sprite_frame + 1) % 8
+	var release: float = RUN_STEP_REACH - gait.stride_px * RUN_STANCE_PHASE - (RUN_CONTACT_X[previous] - 88.0) * RUN_ART_SCALE
+	var land: float = RUN_STEP_REACH - (RUN_CONTACT_X[next] - 88.0) * RUN_ART_SCALE
+	return lerpf(release, land, smoothstep(RUN_STANCE_PHASE, 0.5, half_cycle))
+
 func _draw() -> void:
 	var tex: Texture2D = ANIME[sprite_state]
 	var source := Rect2(sprite_frame*176,0,176,168)
 	# Shared cell origin: center of legs, eight source pixels below feet.
-	var art_scale := 0.78
-	var dest := Rect2(-88.0*art_scale,50.0-160.0*art_scale,176.0*art_scale,168.0*art_scale)
+	var art_scale := RUN_ART_SCALE
+	var shift_x := run_foot_offset() if sprite_state == "carrera" else 0.0
+	var dest := Rect2(-88.0*art_scale + shift_x,50.0-160.0*art_scale,176.0*art_scale,168.0*art_scale)
 	draw_texture_rect_region(tex,dest,source)
 
 func _draw_vector_reference() -> void:
