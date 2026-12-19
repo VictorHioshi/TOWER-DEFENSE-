@@ -48,6 +48,7 @@ var previous_shield := 0.0
 var infernal_active := false
 var infernal_embers := 0.0
 var hover_lift := 0.0
+var air_flame := 0.0
 var cast_serial := 0
 var ambient_age := 0.0
 var dash_sample := Vector2.INF
@@ -213,6 +214,13 @@ func _process(dt: float) -> void:
 	var shield: float = skills.shield_left
 	previous_shield = shield
 	var active: bool = skills.burst_left > 0.0
+	# Preserve one continuous air effect through both jumps and aerial
+	# fire; only the drawn feet/ring care about the ground.
+	var in_air: bool = active and rig.burst_airborne()
+	if in_air:
+		air_flame = move_toward(maxf(air_flame, 0.64), 1.0, step * 14.0)
+	else:
+		air_flame = move_toward(air_flame, 0.0, step * 10.0)
 	_update_cannon_form(active, step)
 	var released := active
 	for fx in motifs:
@@ -227,8 +235,9 @@ func _process(dt: float) -> void:
 		ambient_age += step
 		if ambient_age >= 0.11:
 			ambient_age = fmod(ambient_age, 0.11)
-			var at := to_local(last_position) + Vector2(-player.facing * 9.0, 42.0)
-			_emit(at, 2, int(ticks * 60.0), Ink.CINDER, GOLD, Vector2(-player.facing * 0.3, -1), 0.72, 84.0, 0.63)
+			var dir: float = rig.visual_facing if in_air else player.facing
+			var at := to_local(last_position) + (Vector2(-20.0 * dir, -10.0-hover_lift) if in_air else Vector2(-dir * 9.0, 42.0))
+			_emit(at, 2, int(ticks * 60.0), Ink.CINDER, GOLD, Vector2(-dir * 0.3, -1), 0.72, 84.0, 0.63)
 	else:
 		ambient_age = 0.0
 	if not paused and player.state == &"dash":
@@ -421,7 +430,8 @@ func burst_at(at: Vector2,d: float) -> void:
 	var feet := at + Vector2(0,44)
 	var moving: float = absf(player.velocity.x) / 390.0
 	var speed := clampf(moving,0.0,1.75)
-	var hair := at+Vector2(-18*d,-27-hover_lift)
+	var body_dir: float = rig.visual_facing if air_flame > 0.0 else d
+	var hair := at+Vector2(-18*body_dir,-27-hover_lift)
 	var suspension := smoothstep(0.0,16.0,hover_lift)
 	if suspension > 0.0 and player.is_on_floor():
 		draw_set_transform(feet + Vector2(0,2),0.0,Vector2(1.0,0.19))
@@ -436,21 +446,65 @@ func burst_at(at: Vector2,d: float) -> void:
 	for i in range(6):
 		var offset := float(i)
 		var flap := sin(ticks * 11.0 + offset * 0.96)
-		var points := PackedVector2Array([hair+Vector2(offset*(-3.3)*d,offset*1.8),
-			hair+Vector2((-21.0-offset*5.2-speed*7.0)*d,17.0+offset*2.7+flap*3),
-			hair+Vector2((-35.0-offset*7.0-speed*21.0)*d,8.0+offset*6.7+flap*7)])
-		aura_line(points, GOLD if i%3 == 0 else ORANGE,entry * (0.16+0.03*offset),2.2)
-	var floor_gain := entry * _floor_decor(feet,56.0)
-	draw_set_transform(feet,0.0,Vector2(1.0,0.29))
-	arc(Vector2.ZERO,49,0,TAU,EMBER,floor_gain*0.44,5)
-	arc(Vector2.ZERO,50,ticks*5,ticks*5+1.9,GOLD,floor_gain*0.76,2.8)
-	arc(Vector2.ZERO,56,ticks*5+PI,ticks*5+PI+1.2,ORANGE,floor_gain*0.57,2.2)
-	draw_set_transform(Vector2.ZERO)
+		var points := PackedVector2Array([hair+Vector2(offset*(-3.3)*body_dir,offset*1.8),
+			hair+Vector2((-21.0-offset*5.2-speed*7.0)*body_dir,17.0+offset*2.7+flap*3),
+			hair+Vector2((-35.0-offset*7.0-speed*21.0)*body_dir,8.0+offset*6.7+flap*7)])
+		aura_line(points, GOLD if i%3 == 0 else ORANGE,entry * (0.16+0.03*offset) * (1.0-air_flame*0.60),2.2)
+	if air_flame > 0.001:
+		_draw_air_flames(at, body_dir, speed, entry * air_flame)
+	# The planted ring never travels up with her. It comes back as the
+	# cape fire settles after landing. A floor-height dash keeps its ring.
+	var dash_near_ground: bool = player.state == &"dash" and absf(_floor_y(feet.y + 50.0) - feet.y) < 24.0
+	if player.is_on_floor() or dash_near_ground:
+		var floor_gain := entry * (1.0-air_flame) * _floor_decor(feet,56.0)
+		draw_set_transform(feet,0.0,Vector2(1.0,0.29))
+		arc(Vector2.ZERO,49,0,TAU,EMBER,floor_gain*0.44,5)
+		arc(Vector2.ZERO,50,ticks*5,ticks*5+1.9,GOLD,floor_gain*0.76,2.8)
+		arc(Vector2.ZERO,56,ticks*5+PI,ticks*5+PI+1.2,ORANGE,floor_gain*0.57,2.2)
+		draw_set_transform(Vector2.ZERO)
 	for i in range(11):
 		var u := fposmod(ticks * (0.75+float(i%4)*0.1) + float(i)*0.147,1.0)
-		var px := feet + Vector2(sin(float(i)*3.1+ticks*2.0)*46.0 - speed*u*26.0*d,-u*118.0)
+		var px := feet + Vector2(sin(float(i)*3.1+ticks*2.0)*46.0 - speed*u*26.0*body_dir,-u*118.0)
 		draw_circle(px,1.3+float(i%3)*0.42,Color(GOLD,entry*sin(u*PI)*0.82),true,-1,true)
 	_draw_cannons(d)
+
+func _draw_air_flames(at: Vector2, d: float, speed: float, power: float) -> void:
+	# Three procedural ribbons stay behind the shoulder and coat instead
+	# of a fullscreen tint. Follow vertical speed but never vanish at apex.
+	var vertical: float = clampf(player.velocity.y / 760.0, -1.0, 1.0)
+	var drift := 7.0 + speed * 13.0
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	for i in range(3):
+		var band := float(i)
+		var wave := sin(ticks * (13.0 + band * 1.7) + band * 2.3)
+		var root := at + Vector2((-17.0-band*5.5)*d,-26.0+band*13.0-hover_lift)
+		var bend := root + Vector2((-17.0-drift*0.26)*d, 13.0-band*2.5-vertical*14.0)
+		var tip := root + Vector2((-32.0-drift-band*8.0+wave*4.0)*d,
+			band*5.0 - 17.0 - vertical*26.0 + wave*9.0)
+		var hook := tip + Vector2(d*(9.0+band*2.0), 9.5+band*2.0)
+		for layer in range(2):
+			var start := points.size()
+			for sample in range(7):
+				var u := float(sample) / 6.0
+				var cu := 1.0-u
+				var xy := root*cu*cu*cu + bend*3.0*cu*cu*u + hook*3.0*cu*u*u + tip*u*u*u
+				var along := (bend-root)*cu*cu + (hook-bend)*2.0*cu*u + (tip-hook)*u*u
+				var width := (9.8-band*1.55) * (0.18 + sin(u*PI)*0.82) * (1.0-u*0.91)
+				var opacity := (0.52+0.48*sin(u*PI)) * (1.0-smoothstep(0.65,1.0,u))
+				var core := layer == 1
+				var n := along.normalized().orthogonal() * width * (0.40 if core else 1.0)
+				var tint := CORE.lerp(ORANGE, u) if core else EMBER.lerp(ORANGE, smoothstep(0.0,0.60,u))
+				var alpha := power * (0.83 if core else 0.71) * (1.0-band*0.12) * opacity
+				points.append(xy-n)
+				points.append(xy+n)
+				colors.append(Color(tint,alpha))
+				colors.append(Color(tint,alpha))
+				if sample > 0:
+					var a := start + (sample-1)*2
+					indices.append_array(PackedInt32Array([a,a+1,a+2,a+1,a+3,a+2]))
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),indices,points,colors)
 
 func _update_cannon_form(active: bool, delta: float) -> void:
 	if not active:

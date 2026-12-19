@@ -419,6 +419,9 @@ func cast_pose_frame() -> int:
 func is_hover_clip(clip: String) -> bool:
 	return is_burst_form and clip in ["idle", "caminata", "carrera", "ataque", "caminata_ataque", "carrera_ataque"]
 
+func burst_airborne() -> bool:
+	return is_burst_form and sprite_state in ["salto", "doble_salto", "salto_ataque", "doble_salto_ataque"]
+
 func _update_burst_attire(dt: float) -> void:
 	is_burst_form = is_instance_valid(burst_skills) and burst_skills.burst_left > 0.0
 	var needs_hover := is_hover_clip(sprite_state)
@@ -443,6 +446,8 @@ func _update_burst_attire(dt: float) -> void:
 		return # The existing VFXManager owns and restores this brief flash.
 	if material != desired:
 		material = desired
+	if desired == burst_material:
+		burst_material.set_shader_parameter("airborne", 1.0 if burst_airborne() else 0.0)
 
 func body_atlas_for(clip: String) -> Texture2D:
 	if is_burst_form and clip == "dash":
