@@ -1,0 +1,52 @@
+{
+  "personaje": "alise",
+  "celda": [
+    176,
+    168
+  ],
+  "animaciones": {
+    "idle": {
+      "cuadros": 8,
+      "fps": 10,
+      "loop": true,
+      "tira": "alise_idle_strip.png"
+    },
+    "caminata": {
+      "cuadros": 8,
+      "fps": 12,
+      "loop": true,
+      "tira": "alise_caminata_strip.png"
+    },
+    "carrera": {
+      "cuadros": 8,
+      "fps": 14,
+      "loop": true,
+      "tira": "alise_carrera_strip.png"
+    },
+    "ataque": {
+      "cuadros": 10,
+      "fps": 14,
+      "loop": false,
+      "tira": "alise_ataque_strip.png"
+    },
+    "salto": {
+      "cuadros": 6,
+      "fps": 10,
+      "loop": false,
+      "tira": "alise_salto_strip.png"
+    },
+    "doble_salto": {
+      "cuadros": 6,
+      "fps": 10,
+      "loop": false,
+      "tira": "alise_doble_salto_strip.png"
+    },
+    "dash": {
+      "cuadros": 6,
+      "fps": 14,
+      "loop": false,
+      "tira": "alise_dash_strip.png"
+    }
+  },
+  "fogonazo": "alise_fogonazo.png"
+}
