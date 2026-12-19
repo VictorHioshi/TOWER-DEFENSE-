@@ -10,6 +10,19 @@ const ART_THIGH = preload("res://assets/characters/alise/thigh.svg")
 const ART_SHIN = preload("res://assets/characters/alise/shin.svg")
 const ART_BOOT = preload("res://assets/characters/alise/boot.svg")
 const ART_GUN = preload("res://assets/characters/alise/gun.svg")
+const ANIME = {
+	"idle": preload("res://assets/characters/alise/sprites/alise_idle_strip.png"),
+	"caminata": preload("res://assets/characters/alise/sprites/alise_caminata_strip.png"),
+	"carrera": preload("res://assets/characters/alise/sprites/alise_carrera_strip.png"),
+	"ataque": preload("res://assets/characters/alise/sprites/alise_ataque_strip.png"),
+	"salto": preload("res://assets/characters/alise/sprites/alise_salto_strip.png"),
+	"doble_salto": preload("res://assets/characters/alise/sprites/alise_doble_salto_strip.png"),
+	"dash": preload("res://assets/characters/alise/sprites/alise_dash_strip.png")
+}
+const COUNTS = {"idle": 8, "caminata": 8, "carrera": 8, "ataque": 10, "salto": 6, "doble_salto": 6, "dash": 6}
+var sprite_state := "idle"
+var sprite_clock := 0.0
+var sprite_frame := 0
 var cloth_time := 0.0
 func part(tex: Texture2D, start: Vector2, finish: Vector2, width: float, shade: Color = Color.WHITE) -> void:
 	var v := finish-start
@@ -118,6 +131,32 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 	torso_lean = lerpf(torso_lean,dash_lean,1.0-exp(-dt*28.0))
 	crouch = lerpf(crouch,10.0*dash_blend,1.0-exp(-dt*24.0))
 	debug_label.text = "vx %.1f | real_vx %.1f | speed_scale %.2f | phase %.3f | frame %d/8 | %s | %s" % [motor.velocity.x, real_vx, anim_speed_scale if grounded else 0.0, gait.phase, int(gait.phase * 8.0), motor.state, motor.WEAPON_NAMES[motor.weapon]]
+	var next := "idle"
+	if dashing:
+		next = "dash"
+	elif motor.attack_left > 0.0:
+		next = "ataque"
+	elif not motor.is_on_floor():
+		next = "doble_salto" if not motor.air_jump else "salto"
+	elif grounded:
+		next = "carrera" if anim_speed_scale > 0.65 else "caminata"
+	if next != sprite_state:
+		sprite_state = next
+		sprite_clock = 0.0
+	else:
+		sprite_clock += dt
+	var count: int = COUNTS[sprite_state]
+	match sprite_state:
+		"caminata", "carrera":
+			sprite_frame = mini(count-1, int(gait.phase * count))
+		"dash":
+			sprite_frame = clampi(int((1.0-motor.dash_left/motor.DASH_TIME)*count),0,count-1)
+		"ataque":
+			sprite_frame = clampi(int((1.0-motor.attack_left/motor.attack_duration)*count),0,count-1)
+		"idle":
+			sprite_frame = int(sprite_clock*10.0)%count
+		_:
+			sprite_frame = mini(count-1,int(sprite_clock*10.0))
 	queue_redraw()
 func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: float, color: Color) -> void:
 	var joint := origin + Vector2.DOWN.rotated(a)*l1
@@ -125,6 +164,14 @@ func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: floa
 	part(ART_UPPER_ARM,origin,joint,12.0)
 	part(ART_FOREARM,joint,tip,10.0)
 func _draw() -> void:
+	var tex: Texture2D = ANIME[sprite_state]
+	var source := Rect2(sprite_frame*176,0,176,168)
+	# Shared cell origin: center of legs, eight source pixels below feet.
+	var art_scale := 0.78
+	var dest := Rect2(-88.0*art_scale,50.0-160.0*art_scale,176.0*art_scale,168.0*art_scale)
+	draw_texture_rect_region(tex,dest,source)
+
+func _draw_vector_reference() -> void:
 	if dash_blend > 0.02:
 		for i in range(3):
 			var y := -25.0 + i*23.0
