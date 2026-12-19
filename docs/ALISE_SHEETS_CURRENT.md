@@ -1,0 +1,5 @@
+# Hojas de movimiento de Alise en la Catedral
+- Ocho hojas confirmadas por miniatura: pistola A/B, carrera inclinada usada en dash, doble salto, salto, esquiva, reacción/poses y muerte. Usamos los atlas transparentes que corresponden a las ilustraciones, no las cuadrículas JPG.
+- `alise_art_fit.gd`: factor visual común 1.05; ajustes sobre foto/atlas sin editar los PNG. Dash normal y su estela leen los mismos ocho cuadros, por progreso del dash original; Burst conserva sus cuadros de fuego y sus estelas.
+- `alise_hd_visual.gd`: salto y doble salto limpio toman cuadros de sus hojas según velocidad vertical. Aterrizaje breve sin consumir controles; correr o disparar conserva la respuesta. Disparo A/B usa las poses erguidas y vuelve a bajar el brazo sin mover todo el cuerpo; disparar con movimiento conserva sus composiciones y sus apoyos. Reacción a golpe usa el cuadro de retroceso de las poses; muerte sigue usando la secuencia sin bucle.
+- Cámara, controles, física, daño, invulnerabilidad y cadencia sin cambios. La hoja `correr` de ocho cuadros sigue disponible; no sustituye al ciclo calibrado de 12 cuadros ni a la caminata, que eran los que se sentían mejor.

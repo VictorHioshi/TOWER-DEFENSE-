@@ -68,14 +68,14 @@ func verify() -> void:
 	var shot_a := pose_metrics(v)
 	var a_first: int = v.body.frame
 	await ticks(7)
-	expect(v.body.frame==a_first and is_zero_approx(v.body.skew), "first pistol holds torso and planted feet")
+	expect(v.body.frame != a_first and is_zero_approx(v.body.skew) and absf(pose_metrics(v).x) < 0.3, "first pistol advances to a planted recovery without moving the torso")
 	await ticks(12)
 	p.facing = -1.0
 	p.fire()
 	var shot_b := pose_metrics(v)
 	var b_first: int = v.body.frame
 	await ticks(7)
-	expect(v.body.frame==b_first and is_zero_approx(v.body.skew), "alternate pistol holds upright pose")
+	expect(is_zero_approx(v.body.skew) and absf(pose_metrics(v).x) < 0.3, "alternate pistol stays planted without whole-body recoil")
 	expect(a_first==3 and b_first==5 and absf(shot_a.z-shot_b.z)<1.5 and absf(shot_a.z-idle.z)<1.5, "no standing height bounce between two real shots")
 	expect(absf(shot_a.x)<0.1 and absf(shot_b.x)<0.1 and absf(shot_a.y-shot_b.y)<0.35, "stable mid-feet in both directions")
 	expect(camera.offset.is_equal_approx(original_cam) and is_equal_approx(p.position.x,original_x) and p.shot_count==shots+2,

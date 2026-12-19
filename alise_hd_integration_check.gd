@@ -64,7 +64,7 @@ func run() -> void:
 	await ticks(13)
 	p.touch_jump = true
 	await ticks(4)
-	check(v.pose == v.Pose.DOUBLE_JUMP and rig.sprite_state == "doble_salto" and rig.visible and not p.air_jump, "accepted double jump uses original airborne composite")
+	check(v.pose == v.Pose.DOUBLE_JUMP and rig.sprite_state == "doble_salto" and v.body.visible and v.body.animation == &"doble_salto" and not rig.visible and not p.air_jump, "accepted double jump activates the supplied clean art")
 	await ticks(60)
 	p.touch_dash = true
 	await ticks(5)
@@ -97,7 +97,7 @@ func run() -> void:
 	await ticks(18)
 	var pos: Vector2 = p.global_position
 	p.receive_hit(20, pos + Vector2.RIGHT * 50)
-	check(v.body.animation == &"salto" and v.body.frame == 7 and v.body.material != null and p.health == 80,
+	check(v.body.animation == &"habilidades_poses" and v.body.frame == 3 and v.body.material != null and p.health == 80,
 		"hurt presentation and single damage")
 	await ticks(58)
 	p.receive_hit(900, pos + Vector2.RIGHT * 50)
@@ -107,5 +107,5 @@ func run() -> void:
 	check(v.death_sprite.visible and v.death_sprite.frame == 7 and not v.death_sprite.is_playing(), "death holds final static cel")
 	await ticks(28)
 	check(not v.death_sprite.visible, "death fades and returns to pool")
-	print("Alise HD: full asset pack preserved; original 12-cel gait, jump and dash; stationary HD muzzle and damage; skill pose, hurt and death.")
+	print("Alise HD: full asset pack preserved; original 12-cel gait plus restored jump and dash art; stationary HD muzzle and damage; skill pose, hurt and death.")
 	quit(1 if failed else 0)

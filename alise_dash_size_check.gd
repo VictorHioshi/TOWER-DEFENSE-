@@ -36,11 +36,11 @@ func verify() -> void:
 	await ticks(30)
 	var trace := {}
 	for burst in [false, true]:
-		var texture: Texture2D = rig.BURST_DASH if burst else rig.MOTION_ATLASES.dash
+		var texture: Texture2D = rig.BURST_DASH if burst else rig.ArtFit.DASH_ATLAS
 		var image := texture.get_image()
 		var bounds: Array[Rect2i] = []
-		for i in range(6):
-			bounds.append(solid_bounds(image, Rect2i(rig.atlas_cel_rect(texture, i))))
+		for i in range(6 if burst else 8):
+			bounds.append(solid_bounds(image, Rect2i(rig.atlas_cel_rect(texture, i) if burst else rig.ArtFit.dash_recipe(i).source)))
 		for direction in [1.0, -1.0]:
 			motor.position = Vector2(600, 560)
 			motor.velocity = Vector2.ZERO
@@ -69,23 +69,25 @@ func verify() -> void:
 					continue
 				var source: Rect2 = recipe.source
 				var dest: Rect2 = recipe.dest
-				check(source == rig.atlas_cel_rect(texture, frame) and dest == rig.dash_visual_destination(),
+				var art_frame: int = frame if burst else rig.ArtFit.dash_frame(1.0 - motor.dash_left / motor.DASH_TIME)
+				var expected: Dictionary = rig._dash_echo_recipe(texture) if burst else rig.ArtFit.dash_recipe(art_frame)
+				check(source == expected.source and dest == expected.dest,
 					"afterimage shares the rendered source cel and fitted destination")
-				var body := bounds[frame]
+				var body := bounds[art_frame]
 				var crest := dest.position.y + (float(body.position.y) / source.size.y) * dest.size.y
 				var feet := dest.position.y + (float(body.end.y) / source.size.y) * dest.size.y
 				var width := float(body.size.x) / source.size.x * dest.size.x
-				var boot_plane := dest.position.y + 320.0 / source.size.y * dest.size.y
+				var boot_plane := dest.position.y + (320.0 if burst else 296.0) / source.size.y * dest.size.y
 				check(absf(boot_plane - 50.0) < 0.01 and absf(feet - 50.0) < 1.5,
 					"dash artwork keeps the original boot-plane anchor")
-				if frame == 0:
-					check(50.0 - crest > 83.0 and 50.0 - crest < 89.0, "loading crouch was enlarged or flattened")
+				if art_frame == 0:
+					check(50.0 - crest > 87.0 and 50.0 - crest < 96.0, "entry cel calibration")
 				peak_crown = maxf(peak_crown, 50.0 - crest)
 				peak_width = maxf(peak_width, width)
-				all_cels[frame] = true
+				all_cels[art_frame] = true
 				telemetry.append([absf(float(motor.position.x) - x0), absf(motor.velocity.x), motor.dash_left, frame])
-			check(all_cels.size() == 6, "all six original dash cels remain visible")
-			check(peak_crown < 95.0 and peak_width < 111.0, "oversized dash body escaped the fit")
+			check(all_cels.size() == (6 if burst else 8), "all authored dash cels remain visible")
+			check(peak_crown < 101.0 and peak_width < 117.0, "oversized dash body escaped the fit")
 			if not trace.has(direction):
 				trace[direction] = telemetry
 			else:

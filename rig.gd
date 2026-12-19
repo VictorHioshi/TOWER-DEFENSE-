@@ -111,7 +111,8 @@ func _release_hidden_legacy_atlas() -> void:
 const COUNTS = {"idle": 4, "caminata": 8, "carrera": 12, "ataque": 12, "salto": 6, "doble_salto": 6, "dash": 6, "crouch": 3, "crouch_attack": 3, "caminata_ataque": 8, "carrera_ataque": 12, "salto_ataque": 6, "doble_salto_ataque": 6}
 # Foot contacts measured from the run atlas, in source pixels.
 const RUN_CONTACT_X := [126.5, 99.0, 71.0, 47.0, 0.0, 0.0, 126.5, 103.25, 75.0, 49.0, 0.0, 0.0]
-const RUN_ART_SCALE := 0.78
+const ArtFit := preload("res://alise_art_fit.gd")
+const RUN_ART_SCALE := 0.78 * ArtFit.SIZE
 # The two six-cel dash strips were painted larger than the run strip,
 # mainly on the stretched stride and final upright frames. Keep the
 # loading crouch and stylized extension, but calibrate each to the
@@ -447,7 +448,7 @@ func _dash_echo_recipe(texture: Texture2D) -> Dictionary:
 func base_dash_echo() -> Dictionary:
 	if is_burst_form or sprite_state != "dash":
 		return {}
-	return _dash_echo_recipe(MOTION_ATLASES.dash)
+	return ArtFit.dash_recipe(ArtFit.dash_frame(1.0 - motor.dash_left / motor.DASH_TIME))
 
 func burst_dash_echo() -> Dictionary:
 	if not is_burst_form or sprite_state != "dash":
@@ -678,9 +679,8 @@ func _draw_muzzle_flash(at: Vector2, life: float) -> void:
 
 func _draw() -> void:
 	if sprite_state == "dash":
-		var dash_texture := body_atlas_for("dash")
-		draw_texture_rect_region(dash_texture, dash_visual_destination(),
-			atlas_cel_rect(dash_texture, sprite_frame))
+		var dash_cel := burst_dash_echo() if is_burst_form else base_dash_echo()
+		draw_texture_rect_region(dash_cel.texture, dash_cel.dest, dash_cel.source)
 		return
 	var art_scale := RUN_ART_SCALE
 	var hovered := is_hover_clip(sprite_state)

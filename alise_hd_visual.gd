@@ -2,10 +2,11 @@ extends Node2D
 ## One presentation state resolver. The motor still owns every action.
 
 enum Pose { IDLE, RUN, RISE, APEX, FALL, LAND, DOUBLE_JUMP, DASH, DODGE, ATTACK, HURT, DEATH, SKILL, LEGACY }
+const ArtFit := preload("res://alise_art_fit.gd")
 const FRAMES_PATH := "res://assets/alise/alise_active_sprite_frames.tres"
 const PROVISIONAL := {
 	Pose.IDLE: [&"ataque_pistola", 0],
-	Pose.HURT: [&"salto", 7],
+	Pose.HURT: [&"habilidades_poses", 3],
 }
 const SKILLS := {
 	&"reticula": Vector2(1, 0.25), &"ascuas": Vector2(2, 0.24),
@@ -23,7 +24,6 @@ const ATTACKS := [&"ataque_pistola", &"ataque_pistola_b"]
 const UPRIGHT_AIM := [3, 5]
 const STANDING_SCALE := [0.76, 0.725]
 const A_IDLE_FEET_X := 9.0
-const AIM_FEET_X := [-9.0, 47.0]
 
 @export_range(0.15, 0.60, 0.005) var alise_screen_scale := 0.35
 @onready var body: AnimatedSprite2D = $Body
@@ -38,6 +38,8 @@ var pose: Pose = Pose.IDLE
 var age := 0.0
 var seconds := 0.0
 var dodge_left := 0.0
+var land_left := 0.0
+var land_clip: StringName = &"salto"
 var hurt_left := 0.0
 var shot_age := INF
 var shot_duration := 0.24
@@ -121,7 +123,9 @@ func has_hd_body() -> bool:
 func _clip_scale(clip: StringName) -> float:
 	# Keep the standing HD pack at the original locomotion body height.
 	var height_match: float = STANDING_SCALE[ATTACKS.find(clip)] if clip in ATTACKS else 1.0
-	return alise_screen_scale * height_match / _source_density(clip).y
+	if clip == &"muerte" or clip == &"esquiva" or clip == &"habilidades_poses":
+		height_match = 0.77
+	return alise_screen_scale * ArtFit.SIZE * height_match / _source_density(clip).y
 
 func _source_density(clip: StringName) -> Vector2:
 	if not MEDIA_SIZE.has(clip):
@@ -141,15 +145,36 @@ func _play_frame(clip: StringName, cell: int, left: bool) -> void:
 	# drawing uses a shifted canvas origin; flip that correction explicitly.
 	var slot := ATTACKS.find(clip)
 	if slot >= 0:
-		var planted_x: float = AIM_FEET_X[slot] if body.frame == UPRIGHT_AIM[slot] else (A_IDLE_FEET_X if slot == 0 and body.frame == 0 else 0.0)
+		const A_PLANT := [A_IDLE_FEET_X, 15.0, 8.0, -9.0, -1.0, 27.5, 20.5, 18.5]
+		const B_PLANT := [18.0, 43.5, -35.0, -28.0, 51.5, 47.0, 56.5, 62.5]
+		var planted_x: float = (A_PLANT if slot == 0 else B_PLANT)[body.frame]
 		body.position.x -= planted_x * body.scale.x * (-1.0 if left else 1.0)
 	body.skew = 0.0
 	body.rotation = 0.0
 
 func _shot_cell() -> int:
-	# Hold an upright extension for this accepted shot. The tracer and
-	# small flash carry the impulse; the boots don't jump between poses.
-	return UPRIGHT_AIM[1] if shot_clip == ATTACKS[1] else UPRIGHT_AIM[0]
+	# The round already exists. Release on an upright pose, then use the
+	# sheet's quiet return cels, skipping the big wrist-up/body lunges.
+	var phase := shot_age / maxf(0.01, shot_duration)
+	if shot_clip == ATTACKS[1]:
+		return 7 if phase >= 0.72 else UPRIGHT_AIM[1]
+	if phase < 0.32:
+		return UPRIGHT_AIM[0]
+	if phase < 0.57:
+		return 4
+	return 6 if phase < 0.82 else 7
+
+func _air_frame(clip: StringName, cell: int, left: bool) -> void:
+	_play_frame(clip, cell, left)
+	var fit: Vector3 = (ArtFit.DOUBLE if clip == &"doble_salto" else ArtFit.JUMP)[cell]
+	var tex := frames.get_frame_texture(clip, cell)
+	var px := fit.z * ArtFit.SIZE * (alise_screen_scale / 0.395)
+	body.scale = Vector2.ONE * px
+	body.position = FOOT + Vector2((tex.get_width() * 0.5 - fit.x) * px * (-1.0 if left else 1.0),
+		(tex.get_height() - fit.y) * px)
+	# Centered facing changes and the transition from tuck to extension
+	# use the same explicit art anchor even if the authored canvas differs.
+
 
 func begin_shot(combo: int, kind: int, duration: float, direction: float, fallback: Vector2) -> Vector2:
 	hd_stationary_shot = frames != null and kit.burst_left <= 0.0 and not motor.is_crouching \
@@ -201,9 +226,9 @@ func notify_hurt(fatal: bool, source: Vector2) -> void:
 
 func _present_hurt(elapsed: float) -> void:
 	var tmp: Array = PROVISIONAL[Pose.HURT]
-	_play_frame(tmp[0], tmp[1], motor.facing < 0.0)
-	# Visual-only torso recoil. The collider is never moved.
-	body.skew = -shooting_dir * 0.13 * sin(PI * clampf(elapsed / 0.20, 0.0, 1.0))
+	_play_frame(tmp[0], tmp[1] if elapsed < 0.12 else 6, motor.facing < 0.0)
+	# The sheet supplies the reaction. Do not add a second full-body kick.
+	body.skew = 0.0
 
 func _begin_death() -> void:
 	if not is_instance_valid(death_sprite):
@@ -245,6 +270,7 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 	age += dt
 	hurt_left = maxf(hurt_left-dt, 0.0)
 	dodge_left = maxf(dodge_left-dt, 0.0)
+	land_left = maxf(land_left-dt, 0.0)
 	skill_left = maxf(skill_left-dt, 0.0)
 	var new_shot := shot_age == 0.0
 	if not new_shot:
@@ -260,6 +286,8 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 		contact_shadow.modulate.a = lerpf(0.90, 0.13, height)
 	if initialized:
 		if grounded and not prev_grounded:
+			land_left = 0.10
+			land_clip = &"salto" if prev_air_jump else &"doble_salto"
 			if is_instance_valid(motion_fx):
 				motion_fx.land(feet)
 		if dashing and not prev_dash and kit.burst_left <= 0.0 and is_instance_valid(motion_fx):
@@ -284,7 +312,8 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 	if next != pose:
 		pose = next
 		age = 0.0
-	body.visible = pose in [Pose.IDLE, Pose.ATTACK, Pose.DODGE, Pose.HURT, Pose.SKILL]
+	body.visible = pose in [Pose.IDLE, Pose.ATTACK, Pose.DODGE, Pose.HURT, Pose.SKILL, Pose.LAND] \
+		or (motor.attack_left <= 0.0 and pose in [Pose.RISE, Pose.APEX, Pose.FALL, Pose.DOUBLE_JUMP])
 	legacy.visible = not body.visible
 	var left: bool = legacy.visual_facing < 0.0
 	match pose:
@@ -296,6 +325,17 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 			# Small upper-body settling only; FOOT and collision stay still.
 			var settle: float = legacy.travel_lean * (1.0 - smoothstep(0.06, 0.15, age))
 			body.skew = breath * 0.008 - settle * (0.026 if not left else -0.026)
+		Pose.RISE, Pose.APEX, Pose.FALL, Pose.DOUBLE_JUMP:
+			if body.visible:
+				var clip := &"doble_salto" if pose == Pose.DOUBLE_JUMP else &"salto"
+				var cell := 0 if age < 0.022 and vy < -375.0 else (1 if vy < -205.0 else (2 if vy < -96.0 else
+					(3 if vy < 35.0 else (4 if vy < 150.0 else (5 if vy < 290.0 else 6)))))
+				_air_frame(clip, cell, left)
+		Pose.LAND:
+			if age < 0.038:
+				_air_frame(&"salto", 6, left)
+			else:
+				_air_frame(land_clip, 7, left)
 		Pose.DASH:
 			_echo_dash()
 		Pose.DODGE:
@@ -304,7 +344,8 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 			_play_frame(&"esquiva", 4 + clampi(int((age / 0.13) * 4.0), 0, 3), left)
 		Pose.ATTACK:
 			_play_frame(shot_clip, _shot_cell(), shooting_dir < 0.0)
-			_update_muzzle()
+			if shot_age < 0.056 and body.frame == UPRIGHT_AIM[ATTACKS.find(shot_clip)]:
+				_update_muzzle()
 		Pose.HURT:
 			_present_hurt(0.20 - hurt_left)
 		Pose.SKILL:
@@ -345,6 +386,8 @@ func _resolve(vx: float, vy: float, grounded: bool, dashing: bool, jump_availabl
 		return Pose.ATTACK
 	if dodge_left > 0.0 and motor.attack_left <= 0.0:
 		return Pose.DODGE
+	if land_left > 0.0:
+		return Pose.LAND
 	return Pose.IDLE
 
 func _echo_dash() -> void:
@@ -355,7 +398,7 @@ func _echo_dash() -> void:
 		motion_fx.dash_sample(legacy.global_transform, cel.texture, cel.source, cel.dest)
 
 func _draw() -> void:
-	if frames == null or pose != Pose.ATTACK or shot_age > 0.056:
+	if frames == null or pose != Pose.ATTACK or shot_age > 0.056 or body.frame != UPRIGHT_AIM[ATTACKS.find(shot_clip)]:
 		return
 	var life := 1.0 - shot_age / 0.056
 	var at := muzzle.position
