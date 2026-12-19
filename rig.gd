@@ -19,7 +19,7 @@ const ANIME = {
 	"doble_salto": preload("res://assets/characters/alise/sprites/alise_doble_salto_strip.png"),
 	"dash": preload("res://assets/characters/alise/sprites/alise_dash_strip.png")
 }
-const COUNTS = {"idle": 8, "caminata": 8, "carrera": 12, "ataque": 12, "salto": 6, "doble_salto": 6, "dash": 6}
+const COUNTS = {"idle": 4, "caminata": 8, "carrera": 12, "ataque": 12, "salto": 6, "doble_salto": 6, "dash": 6}
 # Foot contacts measured from the run atlas, in source pixels.
 const RUN_CONTACT_X := [126.5, 99.0, 71.0, 47.0, 0.0, 0.0, 126.5, 103.25, 75.0, 49.0, 0.0, 0.0]
 const RUN_ART_SCALE := 0.78
@@ -167,7 +167,7 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 			var shot_phase: float = clampf(1.0 - motor.attack_left / motor.attack_duration, 0.0, 0.9999)
 			sprite_frame = (4 + int(shot_phase * count)) % count
 		"idle":
-			sprite_frame = int(sprite_clock*10.0)%count
+			sprite_frame = int(sprite_clock * 5.0) % count
 		_:
 			sprite_frame = mini(count-1,int(sprite_clock*10.0))
 	queue_redraw()
