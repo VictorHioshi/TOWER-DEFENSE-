@@ -1,5 +1,23 @@
 extends Node2D
-# Original geometric articulation prototype, not final anime artwork.
+# Articulated visual prototype; locomotion remains authoritative.
+const ART_TORSO = preload("res://assets/characters/alise/torso.svg")
+const ART_HEAD = preload("res://assets/characters/alise/head.svg")
+const ART_HAIR = preload("res://assets/characters/alise/hair.svg")
+const ART_CAPE = preload("res://assets/characters/alise/cape.svg")
+const ART_UPPER_ARM = preload("res://assets/characters/alise/upper_arm.svg")
+const ART_FOREARM = preload("res://assets/characters/alise/forearm.svg")
+const ART_THIGH = preload("res://assets/characters/alise/thigh.svg")
+const ART_SHIN = preload("res://assets/characters/alise/shin.svg")
+const ART_BOOT = preload("res://assets/characters/alise/boot.svg")
+const ART_GUN = preload("res://assets/characters/alise/gun.svg")
+var cloth_time := 0.0
+func part(tex: Texture2D, start: Vector2, finish: Vector2, width: float, shade: Color = Color.WHITE) -> void:
+	var v := finish-start
+	var side := v.normalized().orthogonal()*width*0.5
+	var pts := PackedVector2Array([start-side,start+side,finish+side,finish-side])
+	var uv := PackedVector2Array([Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,1)])
+	draw_polygon(pts,PackedColorArray([shade]),uv,tex)
+
 var phase := 0.0
 var gait = preload("res://gait.gd").new()
 var ground_mix := 0.0
@@ -33,6 +51,7 @@ var last_air_jump := true
 var pose := PackedFloat32Array([0,0,0,0,0,0,0,0])
 @onready var motor = get_parent()
 func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
+	cloth_time += dt
 	var abs_vx := absf(real_vx)
 	var anim_speed_scale := abs_vx / maxf(max_walk_speed, 1.0)
 	var grounded: bool = motor.is_on_floor() and not dashing and abs_vx > 1.0
@@ -103,10 +122,8 @@ func update_motion(dt: float, real_vx: float, dashing: bool) -> void:
 func limb(origin: Vector2, a: float, b: float, l1: float, l2: float, width: float, color: Color) -> void:
 	var joint := origin + Vector2.DOWN.rotated(a)*l1
 	var tip := joint + Vector2.DOWN.rotated(a+b)*l2
-	draw_line(origin,joint,color,width,true)
-	draw_circle(joint,width*0.5,color)
-	draw_line(joint,tip,color,width*0.8,true)
-	draw_circle(tip,width*0.4,color)
+	part(ART_UPPER_ARM,origin,joint,12.0)
+	part(ART_FOREARM,joint,tip,10.0)
 func _draw() -> void:
 	if dash_blend > 0.02:
 		for i in range(3):
@@ -118,6 +135,7 @@ func _draw() -> void:
 	var body_y := crouch + run_bob
 	var body_pitch := torso_lean + run_pitch
 	draw_set_transform(Vector2(0,body_y))
+	draw_texture_rect(ART_CAPE,Rect2(-29-blend*9.0,-3,40,49),false)
 	leg(Vector2(-6,8),pose[2],pose[3],phase+PI,cloth.darkened(0.3))
 	leg(Vector2(6,8),pose[0],pose[1],phase,cloth)
 	# Upper body pivots at the pelvis, not the whole character.
@@ -125,13 +143,12 @@ func _draw() -> void:
 	var aim_compensation := run_pitch if motor.attack_left > 0.0 else 0.0
 	limb(Vector2(-8,-25),pose[6]-aim_compensation,pose[7],15,16,8,armor.darkened(0.3))
 	pistol(Vector2(-8,-25),pose[6]-aim_compensation,pose[7],true)
-	draw_colored_polygon(PackedVector2Array([Vector2(-13,-30),Vector2(13,-30),Vector2(10,10),Vector2(-10,10)]),cloth)
+	draw_texture_rect(ART_TORSO,Rect2(-16,-32,32,44),false)
 	var neck := Vector2(0,-31)
 	var head_angle := -body_pitch*0.85
 	draw_set_transform(Vector2(0,8+body_y)-Vector2(0,8).rotated(body_pitch)+neck.rotated(body_pitch)-neck.rotated(body_pitch+head_angle),body_pitch+head_angle)
-	draw_circle(Vector2(0,-42),13,skin)
-	draw_arc(Vector2(0,-44),13,PI,TAU,24,Color("#e6e0f4"),8,true)
-	draw_circle(Vector2(7,-42),2,Color("#6b448d"))
+	draw_texture_rect(ART_HAIR,Rect2(-34-blend*10.0,-55,37+blend*10.0,57+sin(cloth_time*5.0)*1.5),false)
+	draw_texture_rect(ART_HEAD,Rect2(-16,-58,32,32),false)
 	draw_set_transform(Vector2(0,8+body_y)-Vector2(0,8).rotated(body_pitch),body_pitch)
 	limb(Vector2(8,-25),pose[4]-aim_compensation,pose[5],15,16,8,armor)
 
@@ -147,8 +164,10 @@ func pistol(shoulder: Vector2, upper: float, lower: float, rear: bool) -> void:
 	var aim := Vector2.DOWN.rotated(upper+lower)
 	var side := aim.orthogonal()
 	var barrel := 32.0 if motor.weapon == 1 else (19.0 if motor.weapon == 2 else 13.0)
-	draw_line(hand,hand+aim*barrel,Color("#171c2b") if rear else Color("#353d54"),7,true)
-	draw_line(hand,hand+side*7.0,Color("#272d40"),5,true)
+	var gun_start := hand-aim*3.0
+	var gun_end := hand+aim*barrel
+	var edge := side*5.0
+	draw_polygon(PackedVector2Array([gun_start-edge,gun_end-edge,gun_end+edge,gun_start+edge]),PackedColorArray([Color.WHITE]),PackedVector2Array([Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,1)]),ART_GUN)
 	if motor.attack_left > motor.attack_duration - 0.055 and (motor.weapon != 0 or rear == (motor.attack_combo == 1)):
 		hand += aim * (barrel-13.0)
 		draw_circle(hand+aim*17.0,6.0,Color("#ffcf78"))
@@ -174,11 +193,10 @@ func leg(hip: Vector2, upper: float, lower: float, cycle: float, color: Color) -
 	var distance := maxf(offset.length(),2.0)
 	var along := (529.0-576.0+distance*distance)/(2.0*distance)
 	var knee := hip+offset.normalized()*along+Vector2(offset.y,-offset.x).normalized()*sqrt(maxf(0.0,529.0-along*along))
-	draw_line(hip,knee,color,10,true)
-	draw_circle(knee,5,color)
-	draw_line(knee,foot,color,8,true)
+	part(ART_THIGH,hip,knee,14.0)
+	part(ART_SHIN,knee,foot,12.0)
 	if not walk_active:
-		draw_line(foot,foot+Vector2(9,0),color,6,true)
+		draw_texture_rect(ART_BOOT,Rect2(foot-Vector2(4,5),Vector2(16,9)),false)
 		return
 	# Rotate the shoe around its planted contact, never the gait anchor.
 	var t := fposmod(gait.phase + (cycle-phase)/TAU, 1.0)
@@ -197,4 +215,8 @@ func leg(hip: Vector2, upper: float, lower: float, cycle: float, color: Color) -
 		pivot = 9.0 * (1.0-smoothstep(0.0,1.0,u))
 	var heel := foot + Vector2(-pivot,0).rotated(shoe_angle)
 	var toe := foot + Vector2(9.0-pivot,0).rotated(shoe_angle)
-	draw_line(heel,toe,color,6,true)
+	var shoe_side := (toe-heel).normalized().orthogonal()
+	var shoe_dir := (toe-heel).normalized()
+	var back := heel-shoe_dir*4.0
+	var front := toe+shoe_dir*3.0
+	draw_polygon(PackedVector2Array([back-shoe_side*5.0,front-shoe_side*5.0,front+shoe_side*4.0,back+shoe_side*4.0]),PackedColorArray([Color.WHITE]),PackedVector2Array([Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,1)]),ART_BOOT)
