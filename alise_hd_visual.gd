@@ -4,6 +4,7 @@ extends Node2D
 enum Pose { IDLE, RUN, RISE, APEX, FALL, LAND, DOUBLE_JUMP, DASH, DODGE, ATTACK, HURT, DEATH, SKILL, LEGACY, CROUCH }
 const ArtFit := preload("res://alise_art_fit.gd")
 const HandWeapon := preload("res://alise_hand_weapon.gd")
+const RifleLook := preload("res://rifle_shot_presentation.gd")
 const FRAMES_PATH := "res://assets/alise/alise_active_sprite_frames.tres"
 const PROVISIONAL := {
 	Pose.IDLE: [&"ataque_pistola", 0],
@@ -537,7 +538,12 @@ func _echo_dash() -> void:
 		motion_fx.dash_sample(legacy.global_transform, cel.texture, cel.source, cel.dest)
 
 func _draw() -> void:
-	if frames == null or pose != Pose.ATTACK or shot_age > 0.056:
+	if frames == null or pose != Pose.ATTACK:
+		return
+	if shot_weapon == 1:
+		RifleLook.draw_muzzle(self,muzzle.position,shooting_dir,shot_age,kit.reload_left > 0.0)
+		return
+	if shot_age > 0.056:
 		return
 	var life := 1.0 - shot_age / 0.056
 	var at := muzzle.position
@@ -545,12 +551,6 @@ func _draw() -> void:
 	var power: float = [1.0, 0.8, 1.3][shot_weapon]
 	if kit.reload_left > 0.0:
 		power *= 1.25
-	if shot_weapon == 1:
-		# Single clean rifle streak, contrasted against the Magnum's broad
-		# close flash. Neither creates a second projectile.
-		draw_line(at - dir*3.0, at + dir*37.0*power, Color(1.0,0.43,0.20,life*0.48),4.0,true)
-		draw_line(at, at + dir*30.0*power, Color(1.0,0.97,0.79,life),1.4,true)
-		return
 	if shot_weapon == 2:
 		draw_circle(at, 15.0*power*life, Color(1.0,0.43,0.13,life*0.26),true,-1.0,true)
 		for sign_y in [-1.0,1.0]:

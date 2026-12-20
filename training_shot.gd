@@ -1,4 +1,5 @@
 extends Node2D
+const RifleLook := preload("res://rifle_shot_presentation.gd")
 var direction := 1.0
 var kind := 0
 var life := 0.65
@@ -16,6 +17,11 @@ var cannon_lane_y := 0.0
 var cannon_travel := 0.0
 var _cannon_tangent := Vector2.RIGHT
 var _follows_nozzle := false
+var _base_rifle_look := false
+
+func _ready() -> void:
+	# Keep the chosen visual even if Burst starts before this round lands.
+	_base_rifle_look = kind == 1 and not (is_instance_valid(skill_source) and skill_source.burst_left > 0.0)
 
 func configure_cannon_path(origin: Vector2, lane_y: float) -> void:
 	_follows_nozzle = true
@@ -83,6 +89,9 @@ func _draw() -> void:
 		return
 	if infernal_round:
 		_draw_infernal_trail()
+		return
+	if _base_rifle_look:
+		RifleLook.draw_projectile(self,direction)
 		return
 	draw_line(Vector2.ZERO,Vector2(-direction*(28.0 if kind == 2 else 16.0),0),tint,5.0 if kind == 2 else 2.5,true)
 	draw_circle(Vector2.ZERO,3.0,tint)

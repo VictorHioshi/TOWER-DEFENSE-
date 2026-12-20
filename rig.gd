@@ -128,6 +128,7 @@ const WALK_STRIDE_BONUS := 0.34
 const RUN_CONTACT_X := [126.5, 99.0, 71.0, 47.0, 0.0, 0.0, 126.5, 103.25, 75.0, 49.0, 0.0, 0.0]
 const ArtFit := preload("res://alise_art_fit.gd")
 const HandWeapon := preload("res://alise_hand_weapon.gd")
+const RifleLook := preload("res://rifle_shot_presentation.gd")
 const RUN_ART_SCALE := 0.78 * ArtFit.SIZE
 # The two six-cel dash strips were painted larger than the run strip,
 # mainly on the stretched stride and final upright frames. Keep the
@@ -851,17 +852,15 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		draw_set_transform(Vector2.ZERO)
 		shown_muzzle = hand + hand.direction_to(nose) * HandWeapon.MUZZLES[weapon] * scale_px.x
 	var flash_seconds: float = FLASH_SECONDS[shot_visual_weapon]
-	if muzzle != Vector2.ZERO and shot_visual_age < flash_seconds:
-		_draw_muzzle_flash(shown_muzzle,
-			1.0 - shot_visual_age / flash_seconds)
+	if muzzle != Vector2.ZERO:
+		if shot_visual_weapon == 1 and not is_burst_form:
+			RifleLook.draw_muzzle(self,shown_muzzle,1.0,shot_visual_age)
+		elif shot_visual_age < flash_seconds:
+			_draw_muzzle_flash(shown_muzzle,1.0 - shot_visual_age / flash_seconds)
 
 func _draw_muzzle_flash(at: Vector2, life: float) -> void:
 	var size: float = [1.0, 0.84, 1.31][shot_visual_weapon]
 	var glow := Color("#ffd377") if shot_visual_weapon == 2 else Color("#ffd9a9")
-	if shot_visual_weapon == 1 and not is_burst_form:
-		draw_line(at-Vector2(2,0), at+Vector2(32,0), Color(glow,life*0.42),3.8,true)
-		draw_line(at, at+Vector2(26,0), Color(1.0,0.97,0.84,life),1.3,true)
-		return
 	var width := (15.0 + 10.0 * life) * size
 	var height := (2.0 + 4.0 * life) * size
 	draw_circle(at + Vector2(3.5 * size, 0), 9.0 * size * life, Color(glow, 0.21 * life), true)

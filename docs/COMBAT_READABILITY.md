@@ -21,3 +21,5 @@ Para verificar en la arena: carga el Burst disparando al Gólem, actívalo cerca
 ## Reacción del disparo en reposo
 
 Sobre los cuadros de tiro ya existentes, una malla deformable mueve el pecho y el antebrazo al disparar sin desplazar botas, colisión ni cámara. Las pistolas conservan sus dos poses, el rifle repite la postura con un retroceso corto visible en cada ronda y el Magnum tiene la reacción más marcada. La silueta del arma, el fogonazo y el arranque visual del proyectil comparten el anclaje deformado; la línea de daño permanece donde estaba. La malla se apaga al dejar el reposo y no altera la animación de carrera ni Burst.
+
+El rifle normal usa un fogonazo corto ámbar, una pequeña bocanada y una estela breve que acompaña al proyectil, no una línea luminosa sostenida desde el arma. El disparo en reposo y en carrera usa la misma apariencia; se conservan los efectos especiales de Burst y Recarga Infernal.
