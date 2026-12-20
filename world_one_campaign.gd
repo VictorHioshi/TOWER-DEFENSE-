@@ -11,6 +11,15 @@ const EXIT_X := 2030.0
 const PATROL_VARIANTS := [0,1,0,1,2]
 const PATROL_HEALTH := [350,350,350,500,500]
 const PATROL_POSITIONS := [760.0,1015.0,1240.0,1495.0,1765.0]
+# Traversal patrols use relative positions so a shorter map preserves cadence.
+# [position fraction, fighter variant, HP]; each fight is a regular esbirro.
+const TRAVERSAL_PATROLS := {
+	2:[[0.21,0,115],[0.49,1,130],[0.76,0,145]],
+	3:[[0.17,1,125],[0.38,0,140],[0.61,0,150],[0.83,2,180]],
+	4:[[0.17,0,140],[0.39,1,150],[0.62,2,175],[0.84,1,190]]
+}
+const PATROL_WAKE_RANGE := 310.0
+const PATROL_RECOVER := 0.40
 const GOLD := Color("#e8b67f")
 const PALE := Color("#fff0d9")
 var current_map := -1
@@ -22,6 +31,8 @@ var defeated := 0
 var clear_wait := 0.0
 var won := false
 var cleared: Dictionary
+var roaming_patrol: Array[Dictionary] = []
+var patrol_engaged := false
 var seals: Array[Node2D] = []
 var gate: Node2D
 var title_label: Label
@@ -182,6 +193,8 @@ func play_map(index: int) -> void:
 	won = false
 	clear_wait = 0.0
 	defeated = 0
+	roaming_patrol.clear()
+	patrol_engaged = false
 	seals.clear()
 	gate = null
 	menu.hide()
@@ -190,24 +203,18 @@ func play_map(index: int) -> void:
 	if index > 0:
 		var stage_builder = load("res://world_one_stage.gd")
 		stage_builder.install(arena,index)
-	if index == 1:
+	if index > 0:
 		opponent.set_script(load("res://world_one_boss.gd"))
+	if index == 1:
 		opponent.position = Vector2(PATROL_POSITIONS[0],610)
 		opponent.configure_world_variant(PATROL_VARIANTS[0],PATROL_HEALTH[0])
 	add_child(arena)
 	alise = arena.get_node("Alise")
 	boss = opponent
 	if index >= 2:
-		# No concept art for these encounters was supplied. The stages are
-		# traversable routes with optional jumps and a concrete exit goal.
-		boss.hp = 0
-		boss.remove_from_group(&"training_boss")
-		boss.set_process(false)
-		boss.set_physics_process(false)
-		boss.hide()
-		boss.hud.hide()
-		boss.boss_label.hide()
-		boss.health_bar.hide()
+		# Use one live actor at a time so warnings and target selection stay readable.
+		# While dormant it cannot attract shots, tell cues or the focus camera.
+		set_roaming_presence(false)
 		var terrain = arena.get_node("WorldOneTerrain")
 		var route: Array = terrain.route
 		for slot: int in [1, floori(route.size()*0.5), route.size()-2]:
@@ -223,6 +230,10 @@ func play_map(index: int) -> void:
 		gate.gate_mode = true
 		gate.position = Vector2(EXIT_X,610.0)
 		arena.add_child(gate)
+		if index >= 2:
+			for entry: Array in TRAVERSAL_PATROLS[index]:
+				var x := lerpf(alise.position.x,gate.position.x,float(entry[0]))
+				roaming_patrol.append({"x":x,"variant":int(entry[1]),"hp":int(entry[2])})
 	var nav := "%s  ·  %s" % [MAPS[index][0],MAPS[index][1]]
 	title_label.text = nav
 	next_button.hide()
@@ -232,6 +243,40 @@ func spawn_patrol_member() -> void:
 	boss.position = Vector2(PATROL_POSITIONS[defeated],610.0)
 	boss.configure_world_variant(PATROL_VARIANTS[defeated],PATROL_HEALTH[defeated])
 	boss.reset_physics_interpolation()
+
+func set_roaming_presence(active: bool) -> void:
+	patrol_engaged = active
+	boss.visible = active
+	boss.hud.visible = active
+	boss.boss_label.visible = active
+	boss.set_physics_process(active)
+	if active:
+		boss.add_to_group(&"training_boss")
+	else:
+		boss.hp = 0
+		boss.remove_from_group(&"training_boss")
+
+func _update_roaming_patrol(dt: float) -> void:
+	if defeated >= roaming_patrol.size():
+		return
+	if patrol_engaged:
+		if boss.hp <= 0:
+			clear_wait += dt
+			if clear_wait >= PATROL_RECOVER:
+				clear_wait = 0.0
+				defeated += 1
+				set_roaming_presence(false)
+				refresh_goal()
+		return
+	var encounter: Dictionary = roaming_patrol[defeated]
+	var x: float = encounter.x
+	if alise.position.x >= x-PATROL_WAKE_RANGE:
+		boss.position = Vector2(x,gate.position.y)
+		boss.facing = -1.0 if alise.position.x <= x else 1.0
+		boss.configure_world_variant(encounter.variant,encounter.hp)
+		boss.set_roam_window(x-204.0,minf(x+226.0,gate.position.x-36.0))
+		boss.reset_physics_interpolation()
+		set_roaming_presence(true)
 
 func open_gate() -> void:
 	if not gate.unlocked:
@@ -253,15 +298,17 @@ func _physics_process(dt: float) -> void:
 					open_gate()
 				refresh_goal()
 	elif current_map >= 2:
+		_update_roaming_patrol(dt)
 		for seal in seals:
 			if not seal.taken and alise.position.distance_to(seal.position) < 48.0:
 				seal.taken = true
 				seal.queue_redraw()
 				picked += 1
-				if picked == seals.size():
-					open_gate()
 				refresh_goal()
-	if current_map > 0 and gate.unlocked and alise.position.x >= EXIT_X - 42.0:
+		if not gate.unlocked and picked==seals.size() and defeated==roaming_patrol.size():
+			open_gate()
+			refresh_goal()
+	if current_map > 0 and gate.unlocked and alise.position.x >= gate.position.x - 42.0:
 		finish_map()
 
 func refresh_goal() -> void:
@@ -269,7 +316,8 @@ func refresh_goal() -> void:
 		0: status_label.text = "Arena de siempre"
 		1:
 			status_label.text = "Esbirros  ·  %d/%d%s" % [defeated,PATROL_VARIANTS.size(),"  ·  Salida abierta" if gate.unlocked else ""]
-		_: status_label.text = "Sellos en las plataformas  ·  %d/3%s" % [picked,"  ·  Salida abierta" if picked == 3 else ""]
+		_: status_label.text = "Sellos %d/%d  ·  Esbirros %d/%d%s" % [picked,seals.size(),defeated,roaming_patrol.size(),
+			"  ·  Salida abierta" if gate.unlocked else ""]
 
 func finish_map() -> void:
 	won = true

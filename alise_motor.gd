@@ -11,6 +11,7 @@ const SECOND_JUMP_SPEED := 402.0
 const CROUCH_HEIGHT := 60.0
 const CROUCH_MUZZLE_DROP := 19.0
 const STAND_GROUND_CLEARANCE := 0.5
+const FORCED_CROUCH_SPEED := 158.0
 var touch_axis := 0.0
 var intent_axis := 0.0
 var touch_jump := false
@@ -133,7 +134,16 @@ func _has_standing_clearance() -> bool:
 	query.transform.origin.y -= STAND_GROUND_CLEARANCE
 	query.collision_mask = collision_mask
 	query.exclude = [get_rid()]
-	return get_world_2d().direct_space_state.intersect_shape(query, 1).is_empty()
+	for hit: Dictionary in get_world_2d().direct_space_state.intersect_shape(query,24):
+		# Shape overlap queries also report pass-through platforms. Only a
+		# solid obstruction can stop an upward expansion under its top cap.
+		var collider := hit.get("collider") as CollisionObject2D
+		if is_instance_valid(collider):
+			var owner := collider.shape_find_owner(hit["shape"])
+			if collider.is_shape_owner_one_way_collision_enabled(owner):
+				continue
+		return false
+	return true
 
 func _update_crouch(wants_crouch: bool, cancel_for_move: bool) -> void:
 	var grounded_crouch := wants_crouch and not cancel_for_move and dash_left <= 0.0 and is_on_floor()
@@ -209,8 +219,12 @@ func _physics_process(delta: float) -> void:
 	else:
 		var grounded := is_on_floor()
 		var target_speed := move_speed_for_axis(axis) if grounded else axis * SPEED
-		velocity.x = move_toward(velocity.x, 0.0 if is_crouching else target_speed,
-			delta * (2600.0 if grounded else 1500.0))
+		if is_crouching:
+			# An intentional crouch stays planted. If there's real low
+			# headroom after releasing Down, steer out in the short capsule
+			# instead of getting trapped in a pose that cannot stand or move.
+			target_speed = clampf(target_speed,-FORCED_CROUCH_SPEED,FORCED_CROUCH_SPEED) if not wants_crouch else 0.0
+		velocity.x = move_toward(velocity.x,target_speed,delta * (2600.0 if grounded else 1500.0))
 		velocity.y = minf(velocity.y + GRAVITY * delta, 1000.0)
 		if jump_buffer > 0.0 and not is_crouching:
 			if coyote > 0.0:

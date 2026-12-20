@@ -42,6 +42,8 @@ func _run() -> void:
 				landed_ledge = true
 				break
 		_check(reached_above and landed_ledge, "stage %d one-way jump through + land" % index)
+		_check(terrain.get_node("BoundaryL").position.x > 170.0 and terrain.get_node("BoundaryR").position.x < 2280.0,
+			"stage %d trims unused outer play space" % index)
 		await _follow_route(terrain,hero,index)
 		await _check_edge_escape(terrain,hero,index)
 		await _check_framing(terrain,hero,camera,index)
@@ -131,11 +133,11 @@ func _check_framing(terrain: Node2D, hero, camera: Camera2D, index: int) -> void
 	hero.set_physics_process(false)
 	var panorama := terrain.get_node("Panorama") as Sprite2D
 	var saved_size := root.size
-	for resolution in [Vector2i(1280,720),Vector2i(1600,720)]:
+	for resolution in [Vector2i(1280,720),Vector2i(2048,922)]:
 		root.size = resolution
 		await _ticks(5)
 		var visited: Array[Rect2] = []
-		for focus in [Vector2(-220,610),Vector2(400,365),Vector2(1160,610),Vector2(2030,378),Vector2(2360,610)]:
+		for focus in [Vector2(STAGE.LEFT_BARRIER+30.0,560),Vector2(400,365),Vector2(1160,610),Vector2(2030,378),Vector2(STAGE.RIGHT_BARRIER-30.0,560)]:
 			hero.position = focus
 			hero.reset_physics_interpolation()
 			camera.reset_smoothing()
@@ -145,15 +147,14 @@ func _check_framing(terrain: Node2D, hero, camera: Camera2D, index: int) -> void
 			var texture_size := panorama.texture.get_size()
 			var art := Rect2(panorama.position,texture_size*panorama.scale)
 			_check(absf(view.size.aspect()-Vector2(resolution).aspect()) < 0.02, "stage %d actual camera aspect %s" % [index,view.size])
-			var atmosphere := terrain.get_node("Atmosphere") as ColorRect
-			var full_layer := Rect2(atmosphere.position,atmosphere.size)
-			_check(full_layer.grow(1.0).encloses(view), "stage %d atmosphere does not cover viewport at %s (%s)" % [index,focus,resolution])
-			_check(art.position.x <= view.position.x and art.end.x >= view.end.x, "stage %d lateral gutters at %s" % [index,focus])
-			_check(art.position.y >= view.position.y and art.end.y <= view.end.y, "stage %d original image clipped vertically" % index)
-			_check(is_equal_approx(panorama.scale.x,panorama.scale.y) and panorama.scale.x < 1.16, "stage %d original proportions, lower scale" % index)
+			_check(art.grow(1.0).encloses(view), "stage %d source art must span the entire canvas at %s (%s)" % [index,focus,resolution])
+			_check(terrain.get_node_or_null("Atmosphere") == null, "stage %d should have no flat backdrop extension" % index)
+			_check(STAGE.FLOOR_VISUAL_LEFT <= view.position.x and STAGE.FLOOR_VISUAL_RIGHT >= view.end.x,
+				"stage %d illustrated deck spans full traversal, including wall-side camera overscan" % index)
+			_check(is_equal_approx(panorama.scale.x,panorama.scale.y) and panorama.scale.x < 1.4, "stage %d original proportions; no excessive rescale" % index)
 			var uv := Rect2((view.position-art.position)/art.size,view.size/art.size)
 			visited.append(uv)
-		_check(visited.front().position.x < 0.06 and visited.back().end.x > 0.94, "stage %d explores panorama ends at %s" % [index,resolution])
+		_check(visited.front().position.x < 0.1 and visited.back().end.x > 0.94, "stage %d explores panorama ends at %s" % [index,resolution])
 		_check(visited[2].position.x < 0.59 and visited[2].end.x > 0.48, "stage %d middle landmarks visible" % index)
 	root.size = saved_size
 	hero.set_physics_process(true)

@@ -40,6 +40,8 @@ var world_variant := KNIGHT
 var picture: Sprite2D
 var key_material: ShaderMaterial
 var flight_height := 0.0
+var roam_min := -420.0
+var roam_max := 1890.0
 var wave_health := 350
 var approach_speed := 0.0
 var guard_glint := 0.0
@@ -70,6 +72,10 @@ func configure_world_variant(variant: int, vitality := 0) -> void:
 		health_bar.max_value = max_health()
 		_update_hud()
 		queue_redraw()
+
+func set_roam_window(min_x: float,max_x: float) -> void:
+	roam_min = min_x
+	roam_max = maxf(min_x,max_x)
 
 func max_health() -> int:
 	return wave_health
@@ -160,7 +166,7 @@ func _lancer_step(dt: float, dx: float) -> void:
 				moving = true
 				var pace := 79.0 if world_variant==ARMORED else 108.0
 				approach_speed = move_toward(approach_speed,facing*pace,dt*510.0)
-				position.x = clampf(position.x+approach_speed*dt,-420.0,1890.0)
+				position.x = clampf(position.x+approach_speed*dt,roam_min,roam_max)
 				stride = fposmod(stride+absf(approach_speed)*dt/55.0,1.0)
 			else:
 				approach_speed = 0.0
@@ -189,7 +195,7 @@ func _gryphon_step(dt: float, dx: float) -> void:
 			elif absf(dx)>180.0:
 				moving = true
 				approach_speed = move_toward(approach_speed,facing*114.0,dt*340.0)
-				position.x = clampf(position.x+approach_speed*dt,-420.0,1890.0)
+				position.x = clampf(position.x+approach_speed*dt,roam_min,roam_max)
 			else:
 				approach_speed = 0.0
 		CHARGE_READY:
@@ -210,7 +216,7 @@ func _gryphon_step(dt: float, dx: float) -> void:
 
 func _start_dive(dx: float) -> void:
 	charge_origin = position.x
-	charge_finish = clampf(position.x + facing*clampf(absf(dx)+59.0,168.0,360.0), -420.0,1890.0)
+	charge_finish = clampf(position.x + facing*clampf(absf(dx)+59.0,168.0,360.0), roam_min,roam_max)
 	charge_contact = false
 	charge_cooldown = 3.22
 	gust_resolved = false

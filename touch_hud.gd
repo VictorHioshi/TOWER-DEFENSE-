@@ -41,10 +41,7 @@ func _ready() -> void:
 
 func _resize_controls() -> void:
 	# Resizing/rotation invalidates existing touch coordinates. Release cleanly.
-	_clear_joystick()
-	attack_finger = -1
-	motor.touch_attack = false
-	queue_redraw()
+	_clear_touches()
 
 func rest_origin() -> Vector2:
 	return REST_ORIGIN + Vector2(0, DISPLAY.surplus(get_viewport_rect().size).y)
@@ -74,7 +71,7 @@ func _process(dt: float) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var local = make_input_local(event)
-		if event.pressed:
+		if event.pressed and not event.canceled:
 			for index in ACTIONS.size():
 				if _action_rect_index(index).has_point(local.position):
 					_press_action(ACTIONS[index], event.index)
@@ -89,6 +86,8 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		elif event.index == attack_finger:
 			attack_finger = -1
+			if event.canceled:
+				motor.touch_attack = false
 			get_viewport().set_input_as_handled()
 		elif event.index == finger:
 			_clear_joystick()
@@ -133,12 +132,18 @@ func _clear_joystick() -> void:
 	origin = rest_origin()
 	knob = origin
 
+func _clear_touches() -> void:
+	_clear_joystick()
+	attack_finger = -1
+	motor.touch_attack = false
+	motor.touch_jump = false
+	motor.touch_dash = false
+	queue_redraw()
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(motor):
-		_clear_joystick()
-		attack_finger = -1
-		motor.touch_attack = false
-		queue_redraw()
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_PAUSED, NOTIFICATION_DISABLED] \
+			and is_instance_valid(motor) and is_inside_tree():
+		_clear_touches()
 
 func _draw() -> void:
 	if not is_instance_valid(motor):

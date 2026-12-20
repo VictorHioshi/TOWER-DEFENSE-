@@ -6,50 +6,17 @@ const FLOOR_Y := 610.0
 const FLOOR_MIN_X := -300.0
 const FLOOR_MAX_X := 2520.0
 const EXIT_X := 2040.0
-const PANORAMA_HEIGHT_RATIO := 0.78
-const PANORAMA_VERTICAL_MARGIN := 5.0
-const PANORAMA_BLEED := 12.0
+const PANORAMA_BLEED := 6.0
 const PLATFORM_CLEAR_GAP := 58.0
-const ATMOSPHERE_SHADER := """
-shader_type canvas_item;
-render_mode unshaded;
-uniform sampler2D artwork : source_color, filter_linear, repeat_disable;
-uniform vec4 visible_uv;
-void fragment() {
-	vec2 q = visible_uv.xy + UV * visible_uv.zw;
-	if (q.y >= 0.067 && q.y <= 0.990) {
-		discard;
-	}
-	float edge = q.y < 0.5 ? 0.002 : 0.998;
-	float distance_to_image = max(0.0,max(-q.y,q.y - 1.0));
-	// Sample broad colors from the source, never its texture or architecture
-	// outside the image. Only the narrow seam uses the exact edge-pixel color.
-	vec3 left_sky = (texture(artwork, vec2(0.17, edge)).rgb +
-		texture(artwork, vec2(0.25, edge)).rgb +
-		texture(artwork, vec2(0.33, edge)).rgb) / 3.0;
-	vec3 right_sky = (texture(artwork, vec2(0.67, edge)).rgb +
-		texture(artwork, vec2(0.75, edge)).rgb +
-		texture(artwork, vec2(0.83, edge)).rgb) / 3.0;
-	vec3 sky = mix(left_sky, right_sky, smoothstep(0.08,0.92,q.x));
-	vec3 core = texture(artwork, vec2(q.x, edge)).rgb;
-	float beyond_seam = smoothstep(0.0,0.022,distance_to_image);
-	float distance_gradient = smoothstep(0.025,0.27,distance_to_image);
-	vec3 horizon = mix(sky, mix(sky,vec3(0.31,0.37,0.47),0.28), distance_gradient);
-	vec3 mist = q.y < 0.5 ? horizon : mix(core,horizon,beyond_seam);
-	COLOR = vec4(mist, 1.0);
-}
-"""
-const PANORAMA_EDGE_SHADER := """
-shader_type canvas_item;
-render_mode unshaded;
-void fragment() {
-	COLOR.a *= smoothstep(0.0,0.060,UV.y);
-}
-"""
-const PANORAMA_SCROLL_FROM := -180.0
-const PANORAMA_SCROLL_TO := 2215.0
+const LEFT_BARRIER := 185.0
+const RIGHT_BARRIER := 2240.0
+const PANORAMA_SCROLL_FROM := 178.0
+const PANORAMA_SCROLL_TO := 1960.0
+# Actual illustrated floor/bridge height within each source panorama.
 const BACKDROP_TOP := [0.887, 0.682, 0.865, 0.892]
-const DECK := [Color("#564c4a"), Color("#49555e"), Color("#485249"), Color("#68584f")]
+const FLOOR_VISUAL_LEFT := FLOOR_MIN_X - 1000.0
+const FLOOR_VISUAL_RIGHT := FLOOR_MAX_X + 1000.0
+const DECK_SPAN := 232.0
 const LIGHT := [Color("#b49676"), Color("#a8a891"), Color("#9ca98a"), Color("#d0ae78")]
 # Region starts at the top of the painted lip (not the emptier atlas extraction box).
 const TILES := [
@@ -82,19 +49,19 @@ const LEDGES := [
 ## Position the unaltered panorama in world coordinates relative to the actual camera.
 ## The full image width can be explored left to right without scaling one axis differently.
 static func panorama_rect(view: Rect2, native: Vector2, stage_index: int) -> Rect2:
-	# A 4:1 panorama cannot cover a 16:9 screen without hiding much of the art.
-	# Keep the entire height of the real image, and extend just its outer colors.
-	# Scale one uniform amount; do not stretch architecture or clip landmarks.
-	var scale_factor := maxf(view.size.y * PANORAMA_HEIGHT_RATIO / native.y,
+	# A restrained cover crop uses the actual art all the way to the edges.
+	# The viaduct's bridge sits higher in its source painting, so give it a little
+	# extra vertical room to line it up with the playable floor during ground play.
+	var height_ratio := 1.13 if stage_index == 2 else 1.03
+	var scale_factor := maxf((view.size.y * height_ratio + 2.0 * PANORAMA_BLEED) / native.y,
 		(view.size.x + 2.0 * PANORAMA_BLEED) / native.x)
 	var size := native * scale_factor
 	var progress := clampf(inverse_lerp(PANORAMA_SCROLL_FROM, PANORAMA_SCROLL_TO, view.get_center().x),0.0,1.0)
-	var panned_left := lerpf(view.position.x - PANORAMA_BLEED, view.end.x + PANORAMA_BLEED - size.x, pow(progress,0.78))
+	var panned_left := lerpf(view.position.x - PANORAMA_BLEED, view.end.x + PANORAMA_BLEED - size.x, pow(progress,0.83))
 	var painted_floor := FLOOR_Y - size.y * float(BACKDROP_TOP[stage_index-1])
-	var top_limit := view.position.y + PANORAMA_VERTICAL_MARGIN
-	var max_top := view.position.y + view.size.y * 0.175
-	var bottom_limit := maxf(top_limit, minf(max_top,view.end.y - PANORAMA_VERTICAL_MARGIN - size.y))
-	return Rect2(Vector2(panned_left, clampf(painted_floor,top_limit,bottom_limit)), size)
+	var lowest_top := view.end.y + PANORAMA_BLEED - size.y
+	var highest_top := view.position.y - PANORAMA_BLEED
+	return Rect2(Vector2(panned_left,clampf(painted_floor,lowest_top,highest_top)),size)
 
 ## Shrink each edge independently so a 44px standing capsule can fall straight
 ## through the throats; preserve equivalent gaps in the paint and the collision.
@@ -142,30 +109,13 @@ static func install(stage: Node2D, index: int) -> void:
 	playfield.panorama.texture = backdrop
 	playfield.panorama.centered = false
 	playfield.panorama.z_index = -12
-	var edge_shader := Shader.new()
-	edge_shader.code = PANORAMA_EDGE_SHADER
-	var edge_material := ShaderMaterial.new()
-	edge_material.shader = edge_shader
-	playfield.panorama.material = edge_material
 	playfield.add_child(playfield.panorama)
-	playfield.atmosphere = ColorRect.new()
-	playfield.atmosphere.name = "Atmosphere"
-	playfield.atmosphere.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	playfield.atmosphere.z_index = -13
-	var shader := Shader.new()
-	shader.code = ATMOSPHERE_SHADER
-	var material := ShaderMaterial.new()
-	material.shader = shader
-	material.set_shader_parameter("artwork",backdrop)
-	playfield.atmosphere.material = material
-	playfield.add_child(playfield.atmosphere)
 	playfield.route = safe_ledges(index)
 	playfield._install_geometry()
 
 var map_index := 1
 var atlas: Texture2D
 var panorama: Sprite2D
-var atmosphere: ColorRect
 var route: Array[Vector4]
 
 func _ready() -> void:
@@ -181,14 +131,6 @@ func _process(_delta: float) -> void:
 	var framing := panorama_rect(viewport_world, native, map_index)
 	panorama.position = framing.position
 	panorama.scale = framing.size / native
-	# Fill only above/below the image with an atmospheric edge color; main art
-	# stays original, avoiding a duplicated or stretched wall/landmark.
-	var atmospheric_rect := viewport_world.grow(PANORAMA_BLEED)
-	atmosphere.position = atmospheric_rect.position
-	atmosphere.size = atmospheric_rect.size
-	var uv := (atmospheric_rect.position-framing.position)/framing.size
-	var uv_size := atmospheric_rect.size/framing.size
-	(atmosphere.material as ShaderMaterial).set_shader_parameter("visible_uv",Vector4(uv.x,uv.y,uv_size.x,uv_size.y))
 
 func _install_geometry() -> void:
 	z_index = -3
@@ -208,9 +150,9 @@ func _install_geometry() -> void:
 		collision.one_way_collision_margin = 1.0
 		body.add_child(collision)
 		add_child(body)
-	for x in [-260.0, 2390.0]:
+	for x in [LEFT_BARRIER, RIGHT_BARRIER]:
 		var wall := StaticBody2D.new()
-		wall.name = "BoundaryL" if x < 0.0 else "BoundaryR"
+		wall.name = "BoundaryL" if x == LEFT_BARRIER else "BoundaryR"
 		wall.position = Vector2(x, 350.0)
 		var collision := CollisionShape2D.new()
 		collision.name = "Collision"
@@ -223,17 +165,26 @@ func _install_geometry() -> void:
 func _draw() -> void:
 	if atlas == null:
 		return
-	var deck: Color = DECK[map_index-1]
 	var trim: Color = LIGHT[map_index-1]
-	# Ground silhouette has an exact top line at FLOOR_Y. Low-contrast stone joints
-	# stay beneath the fighters; visually quiet compared with the supplied art.
-	draw_rect(Rect2(FLOOR_MIN_X-700, FLOOR_Y, FLOOR_MAX_X-FLOOR_MIN_X+1400, 360), deck.darkened(0.66))
-	draw_rect(Rect2(FLOOR_MIN_X, FLOOR_Y+3, FLOOR_MAX_X-FLOOR_MIN_X, 32), deck)
-	draw_line(Vector2(FLOOR_MIN_X,FLOOR_Y+1), Vector2(FLOOR_MAX_X,FLOOR_Y+1), trim, 3.0)
-	draw_line(Vector2(FLOOR_MIN_X,FLOOR_Y+11), Vector2(FLOOR_MAX_X,FLOOR_Y+11), deck.lightened(0.2), 2.0)
-	for i in range(13):
-		var x := FLOOR_MIN_X+230.0*i
-		_tile(Rect2(x, FLOOR_Y+13, 232.0, 0), 2 if i % 2 == 0 else 3, Color(0.79,0.78,0.77,1))
+	# The continuous lip and decorative underside both come from this map's
+	# authored terrain atlas. There is no opaque apron: open arch gaps show
+	# the actual landscape instead of covering it with a flat black rectangle.
+	var sections := ceili((FLOOR_VISUAL_RIGHT-FLOOR_VISUAL_LEFT)/DECK_SPAN)
+	for i in sections:
+		var x := FLOOR_VISUAL_LEFT + DECK_SPAN*i
+		_tile(Rect2(x-2.0, FLOOR_Y+5.0, DECK_SPAN+4.0, 0.0), 2 if i%3 != 1 else 3,
+			Color(0.83,0.83,0.84,1.0))
+	var lip: Rect2 = TILES[map_index-1][2]
+	# Use the central slab so neighboring painted courses join without alpha gaps.
+	lip.position.x += lip.size.x*0.14
+	lip.position.y += 4.0
+	lip.size.x *= 0.71
+	lip.size.y = 43.0
+	for i in sections:
+		var x := FLOOR_VISUAL_LEFT + DECK_SPAN*i
+		draw_texture_rect_region(atlas,Rect2(x,FLOOR_Y,DECK_SPAN+0.7,
+			DECK_SPAN*lip.size.y/lip.size.x),lip,Color.WHITE,false,true)
+	draw_line(Vector2(FLOOR_VISUAL_LEFT,FLOOR_Y+1.0),Vector2(FLOOR_VISUAL_RIGHT,FLOOR_Y+1.0),Color(trim,0.72),1.5)
 	for spec: Vector4 in route:
 		_tile(Rect2(spec.x-spec.z*0.5, spec.y, spec.z, 0), int(spec.w), Color.WHITE)
 		draw_line(Vector2(spec.x-spec.z*0.5+3,spec.y+2), Vector2(spec.x+spec.z*0.5-3,spec.y+2), Color(trim,0.66), 1.0)
