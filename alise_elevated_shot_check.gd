@@ -6,6 +6,8 @@ var failed := false
 class Target extends Node2D:
 	var hp := 100
 	var shape: Rect2
+	func forecast_progress() -> float:
+		return -1.0
 	func projectile_hitbox() -> Rect2:
 		return shape
 	func hit_segment(a: Vector2,b: Vector2,damage: int) -> bool:
@@ -121,6 +123,54 @@ func verify() -> void:
 	await ticks(5)
 	check(is_instance_valid(flat) and is_equal_approx(flat.global_position.y,flat_y) and bird.hp == 500,"base shot doesn't seek the gryphon")
 	await ticks(42)
+	# Burst support shots used to stay on the ground lane even while the main
+	# rifle hit this exact airborne enemy. Verify real damage with touch and PC.
+	var kit = motor.get_node("CrimsonSkills")
+	var presenter = root.get_node("VFXManager")
+	kit.meter = 100.0
+	check(kit.try_cast(&"burst"), "Burst activates for the aerial support test")
+	var burn = kit.burn_targets[bird.get_instance_id()]
+	var cannon_hits: Array[Vector2] = []
+	kit.cannon_hit.connect(func(at: Vector2, _direction: float): cannon_hits.append(at))
+	for side: float in [1.0, -1.0]:
+		bird.hp = 500
+		bird.position.x = motor.position.x + side * 185.0
+		motor.facing = side
+		motor.attack_left = 0.0
+		var before_hits := cannon_hits.size()
+		var before_burn: int = burn.dealt
+		if side > 0.0:
+			shift(true)
+			motor.touch_attack = true
+		else:
+			touch(2,origin,true)
+			drag(2,origin + Vector2(0,-65))
+			touch(3,button,true)
+			touch(3,button,false)
+		await ticks(1)
+		var support := scene.get_children().filter(func(n: Node): return n.get_script() == Shot and n.phantom_cannon)
+		check(support.size() == 2 and support.all(func(n: Node): return n.damage_kind == &"fire" and n._cannon_aim_pitch > 0.0 and n.direction == side), "both passive shots follow real angled fire input")
+		shift(false)
+		if side < 0.0:
+			touch(2,origin,false)
+		await ticks(30)
+		check(bird.hp + int(burn.dealt) - before_burn == 485 and cannon_hits.size() == before_hits + 2, "7 physical + 4 fire + 4 fire hit the flying Gryphon, excluding global burn")
+		var matched := false
+		for number: Dictionary in presenter._numbers:
+			if number.age >= 0.0 and number.get("fire_target",0) == bird.get_instance_id():
+				matched = matched or number.amount == 8
+		check(matched, "pooled orange number combines both fire hits separately from Alise's shot")
+		await ticks(42)
+	# Flat shots still miss an airborne enemy: fire does not auto-lock.
+	bird.position.x = motor.position.x + motor.facing * 310.0
+	bird.hp = 500
+	var before_burn: int = burn.dealt
+	var before_hits := cannon_hits.size()
+	motor.attack_left = 0.0
+	motor.touch_attack = true
+	await ticks(44)
+	check(bird.hp + int(burn.dealt) - before_burn == 500 and cannon_hits.size() == before_hits, "no homing or fire damage when flat shots miss")
+	kit.burst_left = 0.0
 	bird.remove_from_group(&"training_boss")
 	motor.get_node("Camera2D").set_physics_process(false)
 	# Far target enters the tree first but a shared swept segment hits the

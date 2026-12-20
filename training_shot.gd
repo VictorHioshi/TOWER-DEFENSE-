@@ -22,6 +22,8 @@ var cannon_lane_y := 0.0
 var cannon_travel := 0.0
 var _cannon_tangent := Vector2.RIGHT
 var _follows_nozzle := false
+var _cannon_aim_pitch := 0.0
+var _cannon_aim_origin_x := 0.0
 var _base_rifle_look := false
 
 func _ready() -> void:
@@ -47,6 +49,21 @@ func configure_cannon_path(origin: Vector2, lane_y: float) -> void:
 	_cannon_tangent = Vector2(direction, 0.0)
 	reset_physics_interpolation()
 
+# Copy the launch intention, never a target: the curves can still miss.
+func aim_cannon_lane(muzzle: Vector2, pitch: float) -> void:
+	_cannon_aim_origin_x = muzzle.x
+	_cannon_aim_pitch = pitch
+	cannon_converge_distance = minf(cannon_converge_distance, 80.0)
+
+func _cannon_height_at(x: float) -> float:
+	if is_zero_approx(_cannon_aim_pitch):
+		return cannon_lane_y
+	var advance := (x - _cannon_aim_origin_x) * direction
+	var speed := 1500.0 if kind == 1 else 1150.0
+	var seconds := advance / (speed * cos(_cannon_aim_pitch))
+	var gravity: float = [190.0, 0.0, 300.0][kind]
+	return cannon_lane_y - speed * sin(_cannon_aim_pitch) * seconds + 0.5 * gravity * seconds * seconds
+
 func _physics_process(delta: float) -> void:
 	var fx := get_tree().get_first_node_in_group(&"aod_combat_fx")
 	if is_instance_valid(fx) and fx.is_hitstopped():
@@ -58,7 +75,8 @@ func _physics_process(delta: float) -> void:
 	if _follows_nozzle:
 		cannon_travel += (1330.0 if phantom_cannon else 1150.0) * delta
 		var bend := smoothstep(0.0, cannon_converge_distance, cannon_travel)
-		global_position = Vector2(cannon_start.x + direction * cannon_travel, lerpf(cannon_start.y, cannon_lane_y, bend))
+		var x := cannon_start.x + direction * cannon_travel
+		global_position = Vector2(x, lerpf(cannon_start.y, _cannon_height_at(x), bend))
 		_cannon_tangent = (global_position - previous).normalized()
 		queue_redraw()
 	else:
@@ -88,6 +106,9 @@ func _physics_process(delta: float) -> void:
 				# or charge. The accepted regular shot already sets cadence.
 				if is_instance_valid(skill_source):
 					skill_source.confirm_cannon_hit(impact_at, direction)
+				var presenter := get_node_or_null("/root/VFXManager")
+				if is_instance_valid(presenter):
+					presenter.cannon_fire_number(boss, impact_at, before - boss.hp, direction, _critical)
 			else:
 				if is_instance_valid(skill_source):
 					skill_source.register_damage(before - boss.hp)
@@ -96,7 +117,7 @@ func _physics_process(delta: float) -> void:
 				var presenter := get_node_or_null("/root/VFXManager")
 				if is_instance_valid(presenter):
 					presenter.flash_enemy(boss)
-					presenter.damage_number(impact_at + Vector2(0, -31), before - boss.hp, kind == 2 or _critical, _critical)
+					presenter.damage_number(impact_at + Vector2(0, -31), before - boss.hp, kind == 2 or _critical, _critical, damage_kind == &"fire")
 			queue_free()
 			return
 	life -= delta

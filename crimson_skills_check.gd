@@ -95,7 +95,7 @@ func verify() -> void:
 	by_player(220.0, 600)
 	expect(kit.try_cast(&"rafaga") and not kit.try_cast(&"rafaga"), "Twin shot did not unlock or ignored its cooldown.")
 	await ticks(39)
-	expect(boss.hp == 538 and is_zero_approx(kit.meter), "Both charged trajectories should hit once, without charging Burst during Burst.")
+	expect(boss.hp == 532 and is_zero_approx(kit.meter), "Both charged trajectories should hit once, without charging Burst during Burst.")
 	await ticks(9)
 
 	by_player(112.0, 538)

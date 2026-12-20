@@ -118,7 +118,7 @@ func outgoing_damage(amount: int, kind: StringName = &"physical", burst := false
 	if amount <= 0:
 		return 0
 	var bonus := 0.0
-	var magical := kind == &"magic" or kind == &"magical"
+	var magical := kind == &"magic" or kind == &"magical" or kind == &"fire"
 	if not magical and owned.has(&"pulso"):
 		bonus += 0.06
 	if burst:

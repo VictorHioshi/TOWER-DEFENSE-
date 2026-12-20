@@ -102,7 +102,7 @@ func fire() -> void:
 		bullet.visual_launch_offset = visual_muzzle - muzzle
 	bullet.reset_physics_interpolation()
 	if is_instance_valid(crimson_skills):
-		crimson_skills.normal_shot_fired(muzzle, facing)
+		crimson_skills.normal_shot_fired(visual_muzzle if shot_pitch > 0.0 else muzzle, facing, shot_pitch)
 		if bullet.infernal_round:
 			crimson_skills.infernal_shot.emit(visual_muzzle, facing, weapon)
 func start_crimson_dash() -> bool:

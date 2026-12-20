@@ -95,7 +95,7 @@ func verify() -> void:
 		expect(is_equal_approx(left_shots[0].cannon_lane_y, player.global_position.y - 25.0 + player.CROUCH_MUZZLE_DROP), "Crouched phantom convergence did not use the lower lane.")
 	await ticks(35)
 	var burn_during_volley: int = int(kit.burn_targets[key].dealt) - burn_before
-	expect(boss.hp + burn_during_volley == 558 and hits == 2 and player.combat_fx.confirmed_hits == strikes_before + 1, "A normal Magnum + two 3-damage cannon hits should apply Burst to each round but retain only one normal hitstop.")
+	expect(boss.hp + burn_during_volley == 558 and hits == 2 and player.combat_fx.confirmed_hits == strikes_before + 1, "A normal Magnum + two 4-damage fire hits should apply Burst to each round but retain only one normal hitstop.")
 	expect(is_zero_approx(kit.meter), "Passive cannon hits recharged Burst.")
 	await ticks(12)
 
@@ -117,7 +117,7 @@ func verify() -> void:
 	expect(volleys.size() == old_volleys and player.shot_count == old_count, "Ráfaga triggered a recursive passive or consumed a normal shot.")
 	await ticks(43)
 	var burn_during_manual: int = int(kit.burn_targets[key].dealt) - burn_before
-	expect(hp_before_manual - boss.hp - burn_during_manual == 62, "Manual Ráfaga should apply the 20% Pistolero Burst bonus to each shot.")
+	expect(hp_before_manual - boss.hp - burn_during_manual == 68, "Manual Ráfaga should apply the 30% Burst magic bonus to its fire shots.")
 	kit.burst_left = 0.0
 	boss.position.x = 1850
 	await fire_for(1)

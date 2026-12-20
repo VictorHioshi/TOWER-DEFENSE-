@@ -27,9 +27,15 @@ su salud real y no se mueve al cambiar de pose.
 
 Todas las clases parten de 10% de probabilidad crítica y +40% daño al hacer
 crítico. En Alise, Burst da +20% físico, +30% mágico y reduce en 20% el daño
-recibido (el Escudo se resuelve primero). Ascuas es magia; las balas, Retícula,
-Ráfaga, Danza, Ejecución y Embestida son físicas para este sistema. Se redondea
-una vez tras los modificadores. Un crítico en el número flotante lleva `!`.
+recibido (el Escudo se resuelve primero). Ascuas y el fuego de los cañones flotantes (apoyo y Ráfaga) usan el
+bono mágico; las balas de mano, Retícula, Danza, Ejecución y Embestida son físicas.
+Se redondea una vez tras los modificadores. Un crítico en el número flotante lleva `!`.
+Dos proyectiles de apoyo salen por cada disparo normal aceptado en Burst y
+siguen su apunte horizontal o elevado sin perseguir objetivos. Cada impacto
+quita 4 PV de fuego sin crítico ni guardia con las estadísticas iniciales (3 base,
++30% mágico); el número naranja reúne impactos rápidos en el mismo enemigo.
+Ráfaga conserva dos disparos de 26 base (34 de fuego por impacto en Burst sin
+crítico ni guardia). Este daño directo se suma a la quemadura del campo.
 Al activar Crimson Burst, los enemigos vivos de la arena en ese momento
 arden durante 9 s. Cada segundo pierden el equivalente al 1,5% de sus PV
 máximos, redondeado de forma acumulativa. La quemadura alcanza a los grifos

@@ -163,7 +163,7 @@ func _cannon_recoils(manual: bool) -> void:
 	_cannon_recoil_age = 0.0
 	_cannon_recoil_power = 1.18 if manual else 1.0
 
-func normal_shot_fired(muzzle: Vector2, direction: float) -> void:
+func normal_shot_fired(muzzle: Vector2, direction: float, pitch: float) -> void:
 	if burst_left <= 0.0:
 		return
 	# These follow a confirmed ordinary shot. They never invoke fire() or a skill.
@@ -172,7 +172,8 @@ func normal_shot_fired(muzzle: Vector2, direction: float) -> void:
 	for index in range(CANNON_COUNT):
 		var shot := preload("res://training_shot.gd").new()
 		shot.direction = direction
-		shot.kind = 1
+		shot.kind = cannon_form()
+		shot.damage_kind = &"fire"
 		shot.damage_override = CANNON_PASSIVE_DAMAGE
 		shot.life = CANNON_LIFETIME
 		shot.phantom_cannon = true
@@ -180,6 +181,8 @@ func normal_shot_fired(muzzle: Vector2, direction: float) -> void:
 		shot.skill_source = self
 		motor.get_parent().add_child(shot)
 		shot.configure_cannon_path(a if index == 0 else b, muzzle.y)
+		if pitch > 0.0:
+			shot.aim_cannon_lane(muzzle, pitch)
 	_cannon_recoils(false)
 	cannon_volley.emit(a, b, direction)
 
@@ -423,7 +426,7 @@ func _spawn_charged_shot(at: Vector2, lane_y: float, direction: float) -> void:
 	shot.kind = 2
 	shot.damage_override = 26
 	shot.crimson_enhanced = true
-	shot.damage_kind = &"physical"
+	shot.damage_kind = &"fire"
 	shot.cannon_converge_distance = 83.0
 	shot.direction = direction
 	shot.skill_source = self

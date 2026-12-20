@@ -187,10 +187,27 @@ func reticle_damage_number(at: Vector2, amount: int, index: int, direction: floa
 	var y := -84.0 if is_zero_approx(lane) else -72.0
 	return _spawn_number(at+Vector2(lane*39.0,y),amount,false,lane*0.45,24.0,critical)
 
-func damage_number(pos: Vector2, valor: int, grande: bool = false, critical: bool = false) -> bool:
-	return _spawn_number(pos,valor,grande,INF,48.0 if grande else 37.0,critical)
+func damage_number(pos: Vector2, valor: int, grande: bool = false, critical: bool = false, fire: bool = false) -> bool:
+	return _spawn_number(pos,valor,grande,INF,48.0 if grande else 37.0,critical,fire)
 
-func _spawn_number(pos: Vector2, valor: int, grande: bool, drift: float, rise: float, critical: bool = false) -> bool:
+func cannon_fire_number(enemy: Node, at: Vector2, amount: int, direction: float, critical: bool = false) -> bool:
+	if not is_instance_valid(enemy) or amount <= 0:
+		return false
+	var key := enemy.get_instance_id()
+	# Combine nearby support hits per enemy, without inflating a number
+	# indefinitely or sharing its value with the regular shot/AOE tick.
+	for slot in _numbers:
+		if slot.age >= 0.0 and slot.age < 0.23 and slot.get("fire_target", 0) == key:
+			slot.amount += amount
+			slot.critical = slot.critical or critical
+			var label: Label = slot.label
+			label.text = str(slot.amount) + ("!" if slot.critical else "")
+			label.reset_size()
+			label.pivot_offset = label.size * 0.5
+			return true
+	return _spawn_number(at + Vector2(direction * 27.0, -60.0), amount, false, direction, 25.0, critical, true, key)
+
+func _spawn_number(pos: Vector2, valor: int, grande: bool, drift: float, rise: float, critical: bool = false, fire: bool = false, fire_target: int = 0) -> bool:
 	if not pos.is_finite() or valor <= 0:
 		return false
 	for i in range(_numbers.size()):
@@ -200,7 +217,11 @@ func _spawn_number(pos: Vector2, valor: int, grande: bool, drift: float, rise: f
 		var label: Label = s.label
 		label.text = str(valor) + ("!" if critical else "")
 		label.add_theme_font_size_override("font_size", 32 if grande else 23)
-		label.add_theme_color_override("font_color", Color("#ff987a") if critical else (Color("#ffca79") if grande else Color("#fff1df")))
+		var tint := Color("#ff9c58") if fire else (Color("#ff987a") if critical else (Color("#ffca79") if grande else Color("#fff1df")))
+		label.add_theme_color_override("font_color", tint)
+		s.fire_target = fire_target
+		s.amount = valor
+		s.critical = critical
 		label.reset_size()
 		s.age = 0.0
 		s.at = pos
