@@ -24,6 +24,7 @@ const ATTACKS := [&"ataque_pistola", &"ataque_pistola_b"]
 const UPRIGHT_AIM := [3, 5]
 const STANDING_SCALE := [0.76, 0.725]
 const A_IDLE_FEET_X := 9.0
+const HAND_POSE_BLEND := 0.047
 
 @export_range(0.15, 0.60, 0.005) var alise_screen_scale := 0.35
 @onready var body: AnimatedSprite2D = $Body
@@ -56,6 +57,8 @@ var initialized := false
 var death_sprite: AnimatedSprite2D
 var death_age := INF
 var contact_shadow: Sprite2D
+var pose_blend: Sprite2D
+var pose_blend_left := 0.0
 
 func _ready() -> void:
 	if not ResourceLoader.exists(FRAMES_PATH):
@@ -66,6 +69,14 @@ func _ready() -> void:
 	body.sprite_frames = frames
 	body.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	body.centered = true
+	# A single reusable blend sample from the same composed HD body; this
+	# only bridges grounded aim transitions, never replaces running legs.
+	pose_blend = Sprite2D.new()
+	pose_blend.name = "AttackPoseBlend"
+	pose_blend.texture_filter = body.texture_filter
+	add_child(pose_blend)
+	move_child(pose_blend, body.get_index())
+	pose_blend.hide()
 	var glow := CanvasItemMaterial.new()
 	glow.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	material = glow # Only custom draw on this node; Body has its own blend/flash.
@@ -132,7 +143,15 @@ func _source_density(clip: StringName) -> Vector2:
 		return Vector2.ONE
 	return frames.get_frame_texture(clip, 0).get_size() / MEDIA_SIZE[clip]
 
-func _play_frame(clip: StringName, cell: int, left: bool) -> void:
+func _play_frame(clip: StringName, cell: int, left: bool, blend_pose: bool = false) -> void:
+	if blend_pose and is_instance_valid(pose_blend) and body.visible and body.flip_h == left and (body.animation != clip or body.frame != cell):
+		pose_blend.texture = frames.get_frame_texture(body.animation, body.frame)
+		pose_blend.transform = body.transform
+		pose_blend.offset = body.offset
+		pose_blend.flip_h = left
+		pose_blend.modulate.a = 0.67
+		pose_blend_left = HAND_POSE_BLEND
+		pose_blend.show()
 	if body.animation != clip:
 		body.animation = clip
 	body.set_frame_and_progress(clampi(cell, 0, frames.get_frame_count(clip)-1), 0.0)
@@ -153,16 +172,30 @@ func _play_frame(clip: StringName, cell: int, left: bool) -> void:
 	body.rotation = 0.0
 
 func _shot_cell() -> int:
-	# The round already exists. Release on an upright pose, then use the
-	# sheet's quiet return cels, skipping the big wrist-up/body lunges.
-	var phase := shot_age / maxf(0.01, shot_duration)
+	# All actual shots start on an authored upright muzzle pose. The rifle
+	# keeps its brace during repeat fire; only the two pistols swap sheets.
+	if shot_weapon == 1:
+		return UPRIGHT_AIM[1]
+	if shot_weapon == 2:
+		# Existing next cel raises the wrist; return gently to the aim cel
+		# instead of alternating the Magnum with the second pistol.
+		return 4 if shot_age >= 0.019 and shot_age < 0.078 else UPRIGHT_AIM[0]
 	if shot_clip == ATTACKS[1]:
-		return 7 if phase >= 0.72 else UPRIGHT_AIM[1]
-	if phase < 0.32:
+		return 7 if shot_age >= shot_duration * 0.83 else UPRIGHT_AIM[1]
+	if shot_age < minf(0.036, shot_duration * 0.22):
 		return UPRIGHT_AIM[0]
-	if phase < 0.57:
-		return 4
-	return 6 if phase < 0.82 else 7
+	return 4 if shot_age < shot_duration * 0.64 else 6
+
+func _present_shot() -> void:
+	_play_frame(shot_clip, _shot_cell(), shooting_dir < 0.0, true)
+	var duration: float = [0.082, 0.061, 0.124][shot_weapon]
+	var impulse := 1.0 - smoothstep(0.005, duration, shot_age)
+	# Tiny body compensation at the planted FOOT. The Magnum's larger
+	# forearm action comes from cel 4, not from rocking the whole sprite.
+	var lean: float = [0.0, 0.006, 0.010][shot_weapon]
+	body.skew = -shooting_dir * lean * impulse
+	if shot_age < 0.056:
+		_update_muzzle()
 
 func _air_frame(clip: StringName, cell: int, left: bool) -> void:
 	_play_frame(clip, cell, left)
@@ -181,14 +214,13 @@ func begin_shot(combo: int, kind: int, duration: float, direction: float, fallba
 		and not _moving(motor.velocity.x, motor.is_on_floor())
 	if not hd_stationary_shot:
 		shot_age = INF
-		return legacy.burst_hand_muzzle(direction, fallback) if kit.burst_left > 0.0 else fallback
-	shot_clip = ATTACKS[(combo + 1) % 2]
+		return legacy.burst_hand_muzzle(direction, fallback) if kit.burst_left > 0.0 else legacy.moving_hand_muzzle(direction, fallback, kind, combo)
+	shot_clip = ATTACKS[(combo + 1) % 2] if kind == 0 else ATTACKS[1 if kind == 1 else 0]
 	shot_weapon = kind
 	shot_duration = duration
 	shot_age = 0.0
 	shooting_dir = direction
-	_play_frame(shot_clip, _shot_cell(), direction < 0.0)
-	_update_muzzle()
+	_present_shot()
 	# Confirmed impacts keep their existing shake. Firing in empty space
 	# no longer moves the camera or rocks the whole stationary sprite.
 	return muzzle.global_position
@@ -272,9 +304,7 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 	dodge_left = maxf(dodge_left-dt, 0.0)
 	land_left = maxf(land_left-dt, 0.0)
 	skill_left = maxf(skill_left-dt, 0.0)
-	var new_shot := shot_age == 0.0
-	if not new_shot:
-		shot_age += dt
+
 	var feet := to_global(FOOT)
 	if is_instance_valid(contact_shadow):
 		# Cosmetic only: stick to existing cathedral floor, not the airborne
@@ -309,6 +339,14 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 		# and releases it before that shot's cooldown expires.
 		hd_stationary_shot = false
 	var next := _resolve(vx, vy, grounded, dashing, jump_available)
+	var ease_to_idle := next == Pose.IDLE and pose == Pose.ATTACK
+	pose_blend_left = maxf(0.0,pose_blend_left-dt)
+	if next not in [Pose.IDLE, Pose.ATTACK]:
+		pose_blend_left = 0.0
+	if is_instance_valid(pose_blend):
+		pose_blend.visible = pose_blend_left > 0.0
+		pose_blend.modulate.a = 0.67 * smoothstep(0.0,HAND_POSE_BLEND,pose_blend_left)
+	body.modulate.a = lerpf(1.0,0.76,smoothstep(0.0,HAND_POSE_BLEND,pose_blend_left))
 	if next != pose:
 		pose = next
 		age = 0.0
@@ -318,7 +356,7 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 	var left: bool = legacy.visual_facing < 0.0
 	match pose:
 		Pose.IDLE:
-			_play_frame(PROVISIONAL[Pose.IDLE][0], 0, left)
+			_play_frame(PROVISIONAL[Pose.IDLE][0], 0, left, ease_to_idle)
 			var breath := sin(seconds * TAU / 1.2)
 			body.scale.y *= 1.0 + 0.015 * breath
 			# Finish the visual weight transfer in the planted idle pose.
@@ -354,17 +392,17 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 			# a planted running step with a stationary slide pose.
 			_play_frame(&"esquiva", 4 + clampi(int((age / 0.13) * 4.0), 0, 3), left)
 		Pose.ATTACK:
-			_play_frame(shot_clip, _shot_cell(), shooting_dir < 0.0)
-			if shot_age < 0.056 and body.frame == UPRIGHT_AIM[ATTACKS.find(shot_clip)]:
-				_update_muzzle()
+			_present_shot()
 		Pose.HURT:
 			_present_hurt(0.20 - hurt_left)
 		Pose.SKILL:
 			_play_frame(&"habilidades_poses", int(SKILLS[skill_id].x), left)
 		_:
 			pass
-	if new_shot:
-		shot_age = dt
+	if is_instance_valid(pose_blend) and pose_blend_left == HAND_POSE_BLEND:
+		body.modulate.a = 0.76
+	if is_finite(shot_age):
+		shot_age += dt
 	queue_redraw()
 
 func _moving(vx: float, grounded: bool) -> bool:
@@ -393,7 +431,7 @@ func _resolve(vx: float, vy: float, grounded: bool, dashing: bool, jump_availabl
 		return Pose.SKILL
 	if kit.burst_left > 0.0:
 		return Pose.LEGACY
-	if motor.attack_left > 0.0 and shot_age < shot_duration and hd_stationary_shot:
+	if motor.attack_left > 0.0 and hd_stationary_shot:
 		return Pose.ATTACK
 	if dodge_left > 0.0 and motor.attack_left <= 0.0:
 		return Pose.DODGE
@@ -409,7 +447,7 @@ func _echo_dash() -> void:
 		motion_fx.dash_sample(legacy.global_transform, cel.texture, cel.source, cel.dest)
 
 func _draw() -> void:
-	if frames == null or pose != Pose.ATTACK or shot_age > 0.056 or body.frame != UPRIGHT_AIM[ATTACKS.find(shot_clip)]:
+	if frames == null or pose != Pose.ATTACK or shot_age > 0.056:
 		return
 	var life := 1.0 - shot_age / 0.056
 	var at := muzzle.position
@@ -417,6 +455,16 @@ func _draw() -> void:
 	var power: float = [1.0, 0.8, 1.3][shot_weapon]
 	if kit.reload_left > 0.0:
 		power *= 1.25
+	if shot_weapon == 1:
+		# Single clean rifle streak, contrasted against the Magnum's broad
+		# close flash. Neither creates a second projectile.
+		draw_line(at - dir*3.0, at + dir*37.0*power, Color(1.0,0.43,0.20,life*0.48),4.0,true)
+		draw_line(at, at + dir*30.0*power, Color(1.0,0.97,0.79,life),1.4,true)
+		return
+	if shot_weapon == 2:
+		draw_circle(at, 15.0*power*life, Color(1.0,0.43,0.13,life*0.26),true,-1.0,true)
+		for sign_y in [-1.0,1.0]:
+			draw_line(at, at+dir*12.0*power+Vector2(0,sign_y*11.0*life),Color(1.0,0.76,0.47,life*0.61),2.1,true)
 	draw_circle(at, 11.0*power*life, Color(1.0, 0.37, 0.13, life * 0.29), true, -1.0, true)
 	draw_colored_polygon(PackedVector2Array([at + Vector2(0, 5), at + dir * (27.0 * power), at - Vector2(0, 5), at - dir * 4.0]), Color(1, 0.75, 0.42, life))
 	draw_line(at, at + dir * 14.0*power, Color(1.0, 0.96, 0.79, life), 2.4, true)

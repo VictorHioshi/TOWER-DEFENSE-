@@ -740,11 +740,25 @@ func _fit_gait_head(local: Vector2) -> Vector2:
 	return Vector2(0.0, (local.y - 49.0) * gain * mask)
 
 func _weapon_recoil_at(local: Vector2, kick: float, pelvis_y: float) -> Vector2:
-	# Normal fire is felt in the forearm/weapon, never the rear head, hips
-	# or leg. Special skill gestures are handled separately.
+	return _recoil_profile(local,kick,pelvis_y,shot_visual_weapon,motor.attack_combo)
+
+func _recoil_profile(local: Vector2, kick: float, pelvis_y: float, weapon: int, combo: int) -> Vector2:
+	# Upper and forward only; the existing lower-body gait never sees this.
 	var upper := clampf((pelvis_y - local.y) / 34.0, 0.0, 1.0)
 	var hand := smoothstep(80.0, 141.0, local.x) * upper
-	return -Vector2(RECOIL_BACK[shot_visual_weapon], RECOIL_LIFT[shot_visual_weapon]) * kick * hand
+	if is_burst_form:
+		return -Vector2(RECOIL_BACK[weapon], RECOIL_LIFT[weapon]) * kick * hand
+	match weapon:
+		0:
+			# Bias the recoil toward the alternate arm channel without changing
+			# the running/crouching atlas or their hip and foot anchors.
+			var other_arm := combo % 2 == 0
+			var weight := smoothstep(81.0, 137.0, local.x) if other_arm else smoothstep(104.0, 144.0, local.x)
+			return (Vector2(-1.52, -0.47) if other_arm else Vector2(-1.42, -1.08)) * upper * weight * kick
+		1:
+			return -Vector2(1.12, 0.26) * kick * hand
+		_:
+			return -Vector2(1.55, 1.17) * kick * hand
 
 func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2:
 	var above_hip := clampf((pelvis_y - local.y) / 35.0, 0.0, 1.0)
@@ -805,6 +819,10 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 func _draw_muzzle_flash(at: Vector2, life: float) -> void:
 	var size: float = [1.0, 0.84, 1.31][shot_visual_weapon]
 	var glow := Color("#ffd377") if shot_visual_weapon == 2 else Color("#ffd9a9")
+	if shot_visual_weapon == 1 and not is_burst_form:
+		draw_line(at-Vector2(2,0), at+Vector2(32,0), Color(glow,life*0.42),3.8,true)
+		draw_line(at, at+Vector2(26,0), Color(1.0,0.97,0.84,life),1.3,true)
+		return
 	var width := (15.0 + 10.0 * life) * size
 	var height := (2.0 + 4.0 * life) * size
 	draw_circle(at + Vector2(3.5 * size, 0), 9.0 * size * life, Color(glow, 0.21 * life), true)
@@ -816,6 +834,16 @@ func _draw_muzzle_flash(at: Vector2, life: float) -> void:
 
 func _hover_frame(moving: bool) -> int:
 	return int(hover_clock * (8.2 if moving else 5.1)) % 4
+
+func moving_hand_muzzle(direction: float, fallback: Vector2, weapon: int, combo: int) -> Vector2:
+	var aim_clip := sprite_state if sprite_state.ends_with("_ataque") else sprite_state + "_ataque"
+	if is_burst_form or not AIM_MUZZLES.has(aim_clip):
+		return fallback
+	var pins: Array = AIM_MUZZLES[aim_clip]
+	var pin: Vector2 = pins[clampi(sprite_frame,0,pins.size()-1)]
+	var displaced := recoil_warp(pin,0.0) + _recoil_profile(pin,0.62,94.0,weapon,combo)
+	var local := Vector2((displaced.x - 88.0) * RUN_ART_SCALE + _stance_shift, 50.0 + (displaced.y - 160.0) * RUN_ART_SCALE - burst_hover_offset)
+	return Transform2D(base_transform.x * direction, base_transform.y, motor.to_global(position)) * local
 
 func burst_hand_muzzle(direction: float, fallback: Vector2) -> Vector2:
 	# Only the drawn trail/flash follows the raised hand. Collision and

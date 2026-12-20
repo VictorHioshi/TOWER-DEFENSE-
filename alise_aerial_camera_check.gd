@@ -51,10 +51,18 @@ func verify() -> void:
 		var min_zoom := c.zoom.x
 		var min_y := original_y
 		var samples := 0
+		var second_start := original_y
+		var first_launch := 0.0
+		var second_launch := 0.0
 		for i in range(108):
 			if i == 23:
+				second_start = p.position.y
 				p.touch_jump = true
 			await physics_frame
+			if i == 0:
+				first_launch = -p.velocity.y
+			elif i == 23:
+				second_launch = -p.velocity.y
 			if p.is_on_floor() or i < 4:
 				continue
 			# The viewport canvas transform includes Camera2D's own
@@ -73,7 +81,10 @@ func verify() -> void:
 			min_y = minf(min_y, p.position.y)
 			samples += 1
 
-		expect(samples > 40 and original_y - min_y > 202.0, "actual double jump reached expected height")
+		expect(samples > 40 and absf(first_launch - 760.0) < 0.1 and absf(second_launch - 402.0) < 0.1,
+			"both distinct real impulses were seen by the camera, including in Burst")
+		expect(absf(second_start - min_y - 45.93) < 0.6 and original_y - min_y > 201.0,
+			"actual double jump reaches the revised useful apex, not just the first jump")
 		expect(min_floor > 10.0 and min_head > 10.0 and min_boss > 10.0,
 			"actual smoothed viewport keeps Alise, complete boss and landing floor visible")
 		expect(min_zoom < 1.49 and min_zoom >= FOCUS.AIR_MIN_ZOOM, "widens during climb, but never to a distant view")

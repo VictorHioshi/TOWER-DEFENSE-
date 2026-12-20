@@ -39,6 +39,12 @@ func verify() -> void:
 	for i in range(22):
 		await physics_frame
 	protective_mask = protective_mask and intro.cutin_material.get_shader_parameter("is_warning") < 0.5 and not cue.warning_visible()
+	var gathering: Vector3 = intro.activation_beats(0.10)
+	var ignition: Vector3 = intro.activation_beats(0.22)
+	var spreading: Vector3 = intro.activation_beats(0.39)
+	var accents: bool = gathering.x > 0.80 and is_zero_approx(gathering.y) and is_zero_approx(gathering.z)
+	accents = accents and ignition.y > 0.90 and is_zero_approx(ignition.x) and ignition.z < 0.1
+	accents = accents and spreading.z > 0.6 and is_zero_approx(spreading.y) and intro.activation_beats(0.81) == Vector3.ZERO
 	var pulse: bool = intro.portrait_alpha(0.11) > intro.portrait_alpha(0.45) and intro.portrait_alpha(0.45) > intro.portrait_alpha(1.0)
 	var movement: bool = absf(player.global_position.x - x) > 30.0 and not player.is_on_floor() and intro.is_processing() and not paused
 	for i in range(55):
@@ -50,4 +56,4 @@ func verify() -> void:
 	var tall: Rect2 = intro.cover_rect(11, Vector2(720,1000))
 	packaged = packaged and wide.size.x == 640.0 and wide.size.y < 360.0 and tall.size.y == 360.0 and tall.size.x < 640.0 and intro.z_index < 0
 	print("Burst cut-in: cooldown rejected=%s, activated once=%s, movement live=%s, ended independently=%s, fullscreen atlas=%s" % [cooldown_rejected, activated, movement, timely, packaged])
-	quit(0 if idle and cooldown_rejected and activated and movement and timely and packaged and protective_mask and foreground and pulse else 1)
+	quit(0 if idle and cooldown_rejected and activated and movement and timely and packaged and protective_mask and foreground and pulse and accents else 1)

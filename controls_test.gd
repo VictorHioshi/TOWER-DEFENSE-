@@ -14,14 +14,17 @@ func ticks(count: int) -> void:
 	for i in range(count):
 		await physics_frame
 
-func peak_since(player: CharacterBody2D, end_on_floor: bool = false) -> float:
+func jump_peak(player: CharacterBody2D) -> Vector2:
 	var top := player.position.y
+	var jump_speed := 0.0
 	for i in range(75):
 		await physics_frame
+		if i == 0:
+			jump_speed = -player.velocity.y
 		top = minf(top, player.position.y)
-		if i > 6 and (player.is_on_floor() if end_on_floor else player.velocity.y >= 0.0):
+		if i > 6 and player.velocity.y >= 0.0:
 			break
-	return top
+	return Vector2(top, jump_speed)
 
 func touch(hud: Node2D, index: int, point: Vector2, pressed: bool) -> void:
 	var event := InputEventScreenTouch.new()
@@ -47,16 +50,20 @@ func run() -> void:
 	check(player.is_on_floor(), "Alise lands on original floor")
 	var floor_y: float = player.position.y
 	player.touch_jump = true
-	var ground_apex: float = await peak_since(player)
-	var first_height := floor_y - ground_apex
-	check(first_height > 145.0 and first_height < 168.0, "first jump retains original apex")
+	var first_sample := await jump_peak(player)
+	var first_height := floor_y - first_sample.x
+	check(absf(first_height - 158.39) < 0.5 and absf(first_sample.y - 760.0) < 0.1,
+		"first jump retains its original 760 px/s launch and 158.39 px apex")
 	check(player.air_jump and not player.is_on_floor(), "one second jump remains")
 	var air_y: float = player.position.y
 	player.touch_jump = true
-	var second_apex: float = await peak_since(player)
-	var second_height := air_y - second_apex
-	var old_second_height: float = 680.0 * 680.0 / (2.0 * player.GRAVITY)
-	check(second_height > 62.0 and second_height < 75.0 and second_height < old_second_height * 0.62, "reduced second jump height")
+	var second_sample := await jump_peak(player)
+	var second_height := air_y - second_sample.x
+	var impulse_fraction := second_sample.y / 490.0
+	check(impulse_fraction >= 0.80 and impulse_fraction <= 0.85 and absf(second_sample.y - 402.0) < 0.1,
+		"only the second launch loses about 18% of its previous impulse")
+	check(second_height > 45.4 and second_height < 46.5,
+		"second jump still adds a useful measured height of about 45.9 px")
 	check(not player.air_jump, "extra jump consumed")
 	player.touch_jump = true
 	await ticks(5)
@@ -128,5 +135,6 @@ func run() -> void:
 	hud._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	check(not player.touch_crouch, "focus loss clears a held crouch")
 	if not failed:
-		print("PASS: first jump %.2f px, second %.2f px, grounded crouch, receiving input, safe headroom and attack" % [first_height, second_height])
+		print("PASS: first jump %.2f px (%.0f px/s), second %.2f px (%.0f px/s), grounded crouch, safe headroom and attack" %
+			[first_height, first_sample.y, second_height, second_sample.y])
 	quit(1 if failed else 0)
