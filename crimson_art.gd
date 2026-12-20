@@ -5,6 +5,7 @@ const CANNONS := [
 	preload("res://assets/crimson/canon_fusil.svg"),
 	preload("res://assets/crimson/canon_magnum.svg"),
 ]
+const BURN_MARK: Texture2D = preload("res://assets/crimson/burn_mark.svg")
 const EMBER := Color("#e72942")
 const ORANGE := Color("#ff862c")
 const GOLD := Color("#ffd274")
@@ -44,6 +45,11 @@ var ticks := 0.0
 var last_position := Vector2.ZERO
 var motifs: Array[Dictionary] = []
 var particles: Array[Particle] = []
+var particle_pool: Array[Particle] = []
+var _cannon_fire_indices := PackedInt32Array()
+var _cannon_fire_points := PackedVector2Array()
+var _cannon_fire_colors := PackedColorArray()
+var _collect_cannon_fire := false
 var previous_shield := 0.0
 var infernal_active := false
 var infernal_embers := 0.0
@@ -70,6 +76,9 @@ const CANNON_KICK := 0.115
 @onready var golem: Node2D = $"../Golem"
 
 func _ready() -> void:
+	# No RefCounted allocations in the simultaneous ignition beat.
+	for i in MAX_PARTICLES:
+		particle_pool.append(Particle.new())
 	z_index = 2
 	last_position = player.global_position
 	skills.ability_fx.connect(_effect)
@@ -209,6 +218,7 @@ func _process(dt: float) -> void:
 		for i in range(particles.size() - 1, -1, -1):
 			particles[i].age += step
 			if particles[i].age >= particles[i].life:
+				particle_pool.append(particles[i])
 				particles.remove_at(i)
 	for i in range(motifs.size() - 1, -1, -1):
 		var fx := motifs[i]
@@ -361,12 +371,18 @@ func _variation(i: int, seed: int) -> float:
 func _emit(at: Vector2, count: int, seed: int, ink: int, tint: Color, axis: Vector2, spread: float, speed: float, life: float) -> void:
 	var aim := axis.angle()
 	for i in range(count):
+		var particle: Particle
 		if particles.size() >= MAX_PARTICLES:
-			particles.pop_front()
+			particle = particles.pop_front()
+		elif not particle_pool.is_empty():
+			particle = particle_pool.pop_back()
+		else:
+			# Only reachable if a debug tool clears the active array directly.
+			particle = Particle.new()
+		particle.age = 0.0
 		var q := _variation(i, seed)
 		var w := _variation(i + 33, seed + 13)
 		var angle := aim + lerpf(-spread, spread, (i + q) / float(count))
-		var particle := Particle.new()
 		particle.at = at + Vector2(q * 12.0 - 6.0, w * 9.0 - 5.0)
 		particle.velocity = Vector2.from_angle(angle) * lerpf(speed * 0.35, speed, w)
 		particle.gravity = 270.0 if ink == Ink.SHARD or ink == Ink.CASING else (108.0 if ink == Ink.CINDER else 28.0)
@@ -603,6 +619,10 @@ func burn_trailing_body(w: float, h: float, form: int, index: int, opacity: floa
 	var form_width: float = [1.0, 0.78, 1.38][form]
 	var ceiling := [-0.12, -0.12, -0.28]
 	# Taper the flames toward the stock; the hot muzzle edge stays legible.
+	_cannon_fire_indices.resize(0)
+	_cannon_fire_points.resize(0)
+	_cannon_fire_colors.resize(0)
+	_collect_cannon_fire = true
 	for i in range(3):
 		var f := float(i) * 0.5
 		var pulse := 0.5 + 0.5*sin(ticks*(9.8 + f*3.1) + i*2.1 + index*1.9)
@@ -614,10 +634,20 @@ func burn_trailing_body(w: float, h: float, form: int, index: int, opacity: floa
 		var bend := start+Vector2(-trail*0.36,-rise*0.31+sin(ticks*11.2+i)*2.8)
 		var tip := start+Vector2(-trail,-rise)
 		tapered_flame(start, bend, tip+Vector2(-3,-4), 7.0*form_width, Color(EMBER, opacity*(0.54+0.18*ignition)))
-		flame_ribbon(start, bend, tip, (3.8+2.0*f)*form_width, opacity*(0.66+0.14*pulse))
+		var width := (3.8+2.0*f)*form_width
+		var alpha := opacity*(0.66+0.14*pulse)
+		tapered_flame(start,bend,tip,width,Color(ORANGE,alpha*0.84))
+		tapered_flame(start,bend,bend.lerp(tip,0.83),width*0.39,Color(GOLD,alpha*0.92))
 		if i%2 == 0:
 			var u := fposmod(ticks*1.75+f+index*0.32,1.0)
 			draw_circle(start.lerp(tip+Vector2(-7,-9),u),1.65-u*0.77,Color(GOLD,opacity*sin(u*PI)),true,-1,true)
+
+	_collect_cannon_fire = false
+	if not _cannon_fire_points.is_empty():
+		# All three two-tone tongues share a transform and material. One batch,
+		# not up to 27 separate triangle submissions per floating cannon.
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),
+			_cannon_fire_indices,_cannon_fire_points,_cannon_fire_colors)
 
 func draw_ignition(center: Vector2, width: float, fade: float) -> void:
 	var spread := lerpf(width * 0.46, width * 0.19, fade)
@@ -645,6 +675,17 @@ func tapered_flame(start: Vector2, bend: Vector2, tip: Vector2, width: float, ti
 
 func _flame_triangle(a: Vector2, b: Vector2, c: Vector2, tint: Color) -> void:
 	if absf((b-a).cross(c-a)) > 0.07:
+		if _collect_cannon_fire:
+			var first := _cannon_fire_points.size()
+			_cannon_fire_indices.append(first)
+			_cannon_fire_indices.append(first+1)
+			_cannon_fire_indices.append(first+2)
+			_cannon_fire_points.append(a)
+			_cannon_fire_points.append(b)
+			_cannon_fire_points.append(c)
+			for i in 3:
+				_cannon_fire_colors.append(tint)
+			return
 		# Already a triangle; don't re-triangulate near-collinear world
 		# coordinates on the far side of the arena.
 		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),
@@ -705,13 +746,11 @@ func _draw_afflicted() -> void:
 		var beat := ambient_age*5.4+fposmod(hub.x*0.033,TAU)
 		var radius := 22.0 if enemy.has_method(&"aim_point") else 38.0
 		var alpha := 0.42+0.13*sin(beat)
-		for i in range(3):
-			var turn := beat+TAU*float(i)/3.0
-			var curl := hub+Vector2(radius*cos(turn),9.0*sin(turn)+13.0)
-			var rise := 14.0+5.0*sin(turn*1.4)
-			var path := PackedVector2Array([curl+Vector2(-5,4),curl,curl+Vector2(5*cos(turn),-rise*0.6),curl+Vector2(2,-rise)])
-			draw_polyline(path,Color(EMBER,alpha),4.0,true)
-			draw_polyline(PackedVector2Array([path[1],path[2],path[3]]),Color(GOLD,alpha*0.87),1.55,true)
+		# Three small flame tongues in one shared texture draw per foe.
+		var wobble := Vector2(4.0*sin(beat),3.0*cos(beat*1.2))
+		var size := Vector2(radius * 2.5,35.0 + 4.0*sin(beat*1.4))
+		draw_texture_rect(BURN_MARK,Rect2(hub+wobble-size*Vector2(0.5,0.53),size),
+			false,Color(1,1,1,alpha*1.72))
 		if entry.last > 0 and since >= 0.0 and since < 0.43 and seen_numbers < 5:
 			var label := str(entry.last)
 			var font := ThemeDB.fallback_font

@@ -41,8 +41,18 @@ const GRYPHON_PASS_RADIUS := 37.0
 const DIVE_LINE_HEIGHT := 22.0
 const AIR_INK := Color("#69dcff")
 const GOLD_ART := Color("#ffd87e")
+const BODY_SCALE := 0.84
+const ELITE_BODY_SCALE := 0.90
+const POWER_WINDUP := 0.67
+const POWER_RECOVERY := 0.86
+const BLADE_SPEED := 490.0
+const FEATHER_SPEED := 420.0
+const BLADE_RANGE := 345.0
+const FEATHER_RANGE := 390.0
+const BLADE_RADIUS := 10.0
+const FEATHER_RADIUS := 12.0
 var world_variant := KNIGHT
-enum { STAB, LOW_SWEEP, SHIELD_BASH }
+enum { STAB, LOW_SWEEP, SHIELD_BASH, RUNE_BLADE }
 var attack_style := STAB
 var resolved_swings := 0
 var air_press := false
@@ -62,6 +72,15 @@ var wave_participant := false
 var arrival_left := 0.0
 var guard_glint := 0.0
 var gust_resolved := false
+# Projectile data lives on the foe. No particles or transient Nodes for casts.
+var _power_aim := Vector2.ZERO
+var _power_start := Vector2.ZERO
+var _power_position := Vector2.ZERO
+var _power_remaining := 0.0
+var _power_cooldown := 0.0
+var _power_hover := 0.0
+var _casting_feather := false
+var _power_impact_left := 0.0
 
 func configure_world_variant(variant: int, vitality := 0, special := false) -> void:
 	world_variant = clampi(variant,KNIGHT,ARMORED)
@@ -87,6 +106,10 @@ func configure_world_variant(variant: int, vitality := 0, special := false) -> v
 	resolved_swings = 0
 	air_press = false
 	gust_resolved = false
+	_casting_feather = false
+	_power_remaining = 0.0
+	_power_impact_left = 0.0
+	_power_cooldown = 1.25
 	flight_height = 86.0 if world_variant == GRYPHON else 0.0
 	if is_instance_valid(picture):
 		_install_portrait()
@@ -121,6 +144,8 @@ func variant_name() -> String:
 	return "LANCERO DE MARFIL"
 
 func _lance_windup() -> float:
+	if attack_style == RUNE_BLADE:
+		return POWER_WINDUP
 	if attack_style == SHIELD_BASH:
 		return 0.52
 	if attack_style == LOW_SWEEP:
@@ -151,7 +176,7 @@ func _attack_damage() -> int:
 	return 17 if elite else 13 if world_variant==ARMORED else LANCE_DAMAGE
 
 func _can_gust() -> bool:
-	return air_press or empowered_dive()
+	return not _casting_feather and (air_press or empowered_dive())
 func armor_protecting() -> bool:
 	return world_variant==ARMORED and hp>0 and mode!=SLAM_RECOVER
 
@@ -228,6 +253,8 @@ func _install_portrait() -> void:
 func _physics_process(dt: float) -> void:
 	# Campaign controller advances after defeat; don't auto-respawn the practice boss.
 	if hp <= 0:
+		_power_remaining = 0.0
+		_power_impact_left = 0.0
 		clock += dt
 		flash = maxf(0.0,flash-dt)
 		_update_hud()
@@ -239,6 +266,8 @@ func _physics_process(dt: float) -> void:
 	if combat_fx != null and combat_fx.is_hitstopped():
 		return
 	clock += dt
+	_power_cooldown = maxf(0.0,_power_cooldown-dt)
+	_step_power(dt)
 	visual_time += dt
 	flash = maxf(0.0,flash-dt)
 	charge_cooldown = maxf(0.0,charge_cooldown-dt)
@@ -259,7 +288,62 @@ func _physics_process(dt: float) -> void:
 	queue_redraw()
 
 func aim_point() -> Vector2:
-	return global_position+Vector2(0,-56.0-flight_height*0.82)
+	var body := projectile_hitbox()
+	return body.get_center()
+
+func _body_art_scale() -> float:
+	return ELITE_BODY_SCALE if elite else BODY_SCALE
+
+func _power_distance() -> float:
+	return FEATHER_RANGE if world_variant == GRYPHON else BLADE_RANGE
+
+func _power_color() -> Color:
+	return AIR_INK if world_variant == GRYPHON else ELITE_INK if elite else ARMOR_INK if world_variant == ARMORED else GOLD_ART
+
+func _prepare_power() -> void:
+	var air := world_variant == GRYPHON
+	_power_hover = flight_height
+	_power_start = Vector2(facing*(34.0 if air else 47.0),-45.0-flight_height)
+	_power_aim = (_player_capsule_center() - (global_position + _power_start)).normalized() if air else Vector2(facing,0.0)
+	if _power_aim.length_squared() < 0.9:
+		_power_aim = Vector2(facing,0.0)
+	clock = 0.0
+
+func _player_capsule_center() -> Vector2:
+	if is_instance_valid(player.body_collider):
+		return player.body_collider.global_position
+	return player.global_position
+
+func _release_power() -> void:
+	_power_position = global_position+_power_start
+	_power_remaining = _power_distance()
+	_power_cooldown = 4.3
+
+func _step_power(dt: float) -> void:
+	_power_impact_left = maxf(0.0,_power_impact_left-dt)
+	if _power_remaining <= 0.0:
+		return
+	var air := world_variant == GRYPHON
+	var distance := minf(_power_remaining,dt*(FEATHER_SPEED if air else BLADE_SPEED))
+	var from := _power_position
+	var next := from+_power_aim*distance
+	var radius := FEATHER_RADIUS if air else BLADE_RADIUS
+	# Test the traversed segment against the actual standing/crouched capsule.
+	# A dodging player is handled by receive_hit; contact still consumes the shot.
+	var collider: CollisionShape2D = player.body_collider
+	if is_instance_valid(collider) and collider.shape is CapsuleShape2D:
+		var capsule := collider.shape as CapsuleShape2D
+		var spine := Vector2(0.0,maxf(0.0,capsule.height*0.5-capsule.radius))
+		var center := collider.global_position
+		var nearest := Geometry2D.get_closest_points_between_segments(from,next,center-spine,center+spine)
+		if nearest[0].distance_squared_to(nearest[1]) <= pow(capsule.radius+radius,2.0):
+			_power_position = nearest[0]
+			_power_remaining = 0.0
+			_power_impact_left = 0.15
+			player.receive_hit(9 if air else 12 if elite else 10 if world_variant == ARMORED else 8,from)
+			return
+	_power_position = next
+	_power_remaining -= distance
 
 func _has_attack_slot() -> bool:
 	for peer in get_tree().get_nodes_in_group(&"training_boss"):
@@ -285,7 +369,12 @@ func _lancer_step(dt: float, dx: float) -> void:
 	match mode:
 		PURSUE:
 			facing = signf(dx) if absf(dx)>1.0 else facing
-			if absf(dx)>_lance_reach()*0.76:
+			if _power_cooldown <= 0.0 and _power_remaining <= 0.0 and absf(dx)>=164.0 and absf(dx)<=312.0 and _in_lance_height() and _has_attack_slot():
+				approach_speed = 0.0
+				attack_style = RUNE_BLADE
+				_prepare_power()
+				mode = SLAM_READY
+			elif absf(dx)>_lance_reach()*0.76:
 				var pace := 79.0 if world_variant==ARMORED else 108.0
 				approach_speed = move_toward(approach_speed,facing*_ground_wave_pace(dx,pace),dt*510.0)
 				var before := position.x
@@ -305,12 +394,15 @@ func _lancer_step(dt: float, dx: float) -> void:
 			if clock >= _lance_windup():
 				mode = SLAM_RECOVER
 				clock = 0.0
+				if attack_style == RUNE_BLADE:
+					_release_power()
+					return
 				var along := dx*facing
 				if along >= -14.0 and along <= _lance_reach() and _in_lance_height():
 					player.receive_hit(_attack_damage(),global_position+Vector2(facing*17.0,-42.0))
 				resolved_swings += 1
 		SLAM_RECOVER:
-			if clock >= (ELITE_RECOVERY if elite else GUARD_RECOVERY if world_variant==ARMORED else LANCE_RECOVERY):
+			if clock >= (POWER_RECOVERY if attack_style == RUNE_BLADE else ELITE_RECOVERY if elite else GUARD_RECOVERY if world_variant==ARMORED else LANCE_RECOVERY):
 				mode = PURSUE
 				attack_style = STAB
 				clock = 0.0
@@ -325,7 +417,13 @@ func _gryphon_step(dt: float, dx: float) -> void:
 			if absf(dx)>12.0:
 				facing = signf(dx)
 			if charge_cooldown <= 0.0 and absf(dx)<470.0 and _has_attack_slot():
-				if absf(dx)<75.0 and global_position.y-player.global_position.y<67.0:
+				var lift: float = global_position.y-player.global_position.y
+				if absf(dx)>=106.0 and absf(dx)<=319.0 and lift>101.0 and lift<270.0:
+					_casting_feather = true
+					charge_cooldown = 3.12
+					_prepare_power()
+					mode = CHARGE_READY
+				elif absf(dx)<75.0 and lift<67.0:
 					air_press = true
 					charge_cooldown = 2.8
 					gust_resolved = false
@@ -339,9 +437,11 @@ func _gryphon_step(dt: float, dx: float) -> void:
 				position.x = clampf(position.x+approach_speed*dt,roam_min,roam_max)
 				moving = absf(approach_speed)>3.0
 		CHARGE_READY:
-			if clock >= DIVE_WARNING:
-				mode = CHARGE
+			if clock >= (POWER_WINDUP if _casting_feather else DIVE_WARNING):
+				mode = CHARGE_RECOVER if _casting_feather else CHARGE
 				clock = 0.0
+				if _casting_feather:
+					_release_power()
 		CHARGE:
 			_gryphon_dive()
 		CHARGE_RECOVER:
@@ -353,6 +453,7 @@ func _gryphon_step(dt: float, dx: float) -> void:
 			if clock >= DIVE_RECOVERY:
 				mode = PURSUE
 				air_press = false
+				_casting_feather = false
 				clock = 0.0
 
 func _start_dive(dx: float) -> void:
@@ -374,7 +475,7 @@ func _gryphon_dive() -> void:
 	var lift := global_position.y-hero.y
 	# Initial flight is high. At mid-swoop, a low lane hits only grounded actors;
 	# use the swept interval so faster frames cannot skip a valid contact.
-	if progress >= 0.23 and flight_height < 33.0 and not charge_contact and lift >= -10.0 and lift < 53.0 		and hero.x >= minf(past_x,global_position.x)-GRYPHON_PASS_RADIUS 		and hero.x <= maxf(past_x,global_position.x)+GRYPHON_PASS_RADIUS:
+	if progress >= 0.23 and flight_height < 33.0 and not charge_contact and lift >= -10.0 and lift < 53.0 		and hero.x >= minf(past_x,global_position.x)-GRYPHON_PASS_RADIUS*_body_art_scale() 		and hero.x <= maxf(past_x,global_position.x)+GRYPHON_PASS_RADIUS*_body_art_scale():
 		charge_contact = true
 		player.receive_hit(DIVE_DAMAGE,global_position+Vector2(-facing*11.0,-47.0))
 	if progress >= 1.0:
@@ -383,10 +484,13 @@ func _gryphon_dive() -> void:
 
 func projectile_hitbox() -> Rect2:
 	var air := world_variant == GRYPHON
-	var height := 88.0 if air else (119.0 if world_variant==ARMORED else 111.0)
-	var width := 88.0 if air else (78.0 if world_variant==ARMORED else 62.0)
-	var lift := flight_height*0.74 if air else 0.0
-	var top := global_position+Vector2(-width*0.5,-height-5.0-lift)
+	var fit := _body_art_scale()
+	# Hair/helmet and raised shoulders remain visible above the compact
+	# body. Include that silhouette so an early jump shot is not a ghost hit.
+	var height := (88.0 if air else 119.0 if world_variant==ARMORED else 111.0)*fit + (0.0 if air else 18.0*fit)
+	var width := (88.0 if air else 78.0 if world_variant==ARMORED else 62.0)*fit
+	var lift := flight_height*0.78 if air else 0.0
+	var top := global_position+Vector2(-width*0.5,-height-5.0*fit-lift)
 	return Rect2(top,Vector2(width,height))
 
 func hit_segment(a: Vector2,b: Vector2,damage: int) -> bool:
@@ -409,21 +513,30 @@ func forecast_progress() -> float:
 	if world_variant != GRYPHON:
 		return clampf(clock/_lance_windup(),0.0,1.0) if mode==SLAM_READY else -1.0
 	if mode == CHARGE_READY:
-		return clampf(clock/DIVE_WARNING,0.0,1.0)
+		return clampf(clock/(POWER_WINDUP if _casting_feather else DIVE_WARNING),0.0,1.0)
 	if _can_gust() and mode==CHARGE_RECOVER and not gust_resolved:
 		return clampf(clock/GUST_WINDUP,0.0,1.0)
 	return -1.0
 
+func _power_winding_up() -> bool:
+	return (mode == SLAM_READY and attack_style == RUNE_BLADE) or (mode == CHARGE_READY and _casting_feather)
+
 func forecast_span() -> Vector2:
+	if _power_winding_up():
+		return Vector2(_power_start.x,_power_start.x+_power_aim.x*_power_distance())
 	if world_variant != GRYPHON:
 		return Vector2(-14.0*facing,_lance_reach()*facing)
 	if mode==CHARGE_RECOVER:
 		return Vector2(-GUST_RADIUS,GUST_RADIUS)
-	return Vector2(-facing*GRYPHON_PASS_RADIUS,charge_finish-charge_origin+facing*GRYPHON_PASS_RADIUS)
+	var radius := GRYPHON_PASS_RADIUS*_body_art_scale()
+	return Vector2(-facing*radius,charge_finish-charge_origin+facing*radius)
 
 func draw_forecast_on(on: CanvasItem,basis: Transform2D,foreground := false) -> void:
 	var t := forecast_progress()
 	if t < 0.0:
+		return
+	if _power_winding_up():
+		_draw_power_forecast(on,basis,t,foreground)
 		return
 	if world_variant != GRYPHON:
 		_lance_forecast(on,basis,t,foreground)
@@ -437,8 +550,9 @@ func draw_forecast_on(on: CanvasItem,basis: Transform2D,foreground := false) -> 
 		on.draw_arc(Vector2.ZERO,lerpf(14.0,GUST_RADIUS,t),0.0,TAU,34,Color("#bff8ff"),2.2,true)
 		on.draw_set_transform_matrix(Transform2D.IDENTITY)
 		return
-	var tail := charge_finish-charge_origin+facing*GRYPHON_PASS_RADIUS
-	var lead := -facing*GRYPHON_PASS_RADIUS
+	var radius := GRYPHON_PASS_RADIUS*_body_art_scale()
+	var tail := charge_finish-charge_origin+facing*radius
+	var lead := -facing*radius
 	on.draw_set_transform_matrix(basis)
 	var lane := PackedVector2Array([Vector2(lead,-DIVE_LINE_HEIGHT),Vector2(tail,-DIVE_LINE_HEIGHT),Vector2(tail,4),Vector2(lead,4)])
 	on.draw_colored_polygon(lane,Color(AIR_INK,0.15+0.13*t))
@@ -455,6 +569,34 @@ func draw_forecast_on(on: CanvasItem,basis: Transform2D,foreground := false) -> 
 		on.draw_polyline(point,Color(AIR_INK.lerp(Color.WHITE,bright*0.82),0.91),2.4,true)
 	on.draw_line(Vector2(lead,-8),Vector2(lerpf(lead,tail,t),-8),Color("#d1f6ff"),2.0,true)
 	on.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+func _draw_power_forecast(on: CanvasItem,basis: Transform2D,t: float,foreground: bool) -> void:
+	var end := _power_start+_power_aim*_power_distance()
+	var tint := _power_color()
+	on.draw_set_transform_matrix(basis)
+	on.draw_line(_power_start,end,Color("#15162a") if foreground else Color(tint,0.17),9.0,true)
+	for i in 8:
+		var start := _power_start.lerp(end,float(i)/8.0)
+		var tip := _power_start.lerp(end,(float(i)+0.65)/8.0)
+		on.draw_line(start,tip,Color(tint,0.55+t*0.40),2.5,true)
+	on.draw_circle(_power_start,lerpf(5.0,12.0,t),Color(tint,0.75),false,2.4,true)
+	on.draw_circle(_power_start,3.7,Color("#fff8e7"),true)
+	on.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+func _draw_power() -> void:
+	var center := to_local(_power_position)
+	if _power_remaining > 0.0:
+		var side := _power_aim.orthogonal()
+		var tip := center+_power_aim*13.0
+		var back := center-_power_aim*(32.0 if world_variant == GRYPHON else 42.0)
+		var width := FEATHER_RADIUS if world_variant == GRYPHON else BLADE_RADIUS
+		var tint := _power_color()
+		draw_colored_polygon(PackedVector2Array([tip,center+side*width,back,center-side*width]),Color(tint,0.24))
+		draw_colored_polygon(PackedVector2Array([tip,center+side*(width*0.55),back.lerp(center,0.40),center-side*(width*0.55)]),tint)
+		draw_line(back.lerp(center,0.35),tip,Color("#fff8e7"),2.5,true)
+	elif _power_impact_left > 0.0:
+		var t := 1.0-_power_impact_left/0.15
+		draw_arc(center,lerpf(7.0,25.0,t),0.0,TAU,16,Color(_power_color(),1.0-t),2.6,true)
 
 func _lance_forecast(on: CanvasItem,basis: Transform2D,t: float,foreground: bool) -> void:
 	on.draw_set_transform_matrix(basis)
@@ -492,10 +634,13 @@ func _update_hud() -> void:
 		cue = "DERRIBADO"
 		color = OPEN_COLOR
 	elif mode == CHARGE_READY:
-		cue = "PICADO DEL GRIFO  ·  SALTA O ESQUIVA" if world_variant == GRYPHON else "CARGA DE LA LANZA  ·  SALTA O ESQUIVA"
+		cue = "PLUMA DE TORMENTA  ·  CAMBIA DE ALTURA" if _casting_feather else "PICADO DEL GRIFO  ·  SALTA O ESQUIVA" if world_variant == GRYPHON else "CARGA DE LA LANZA  ·  SALTA O ESQUIVA"
 		color = AIR_INK if world_variant == GRYPHON else GOLD_ART
 	elif mode == SLAM_READY:
-		if elite:
+		if attack_style == RUNE_BLADE:
+			cue = "FILO RÚNICO  ·  SALTA O ESQUIVA"
+			color = _power_color()
+		elif elite:
 			cue = "ESTOCADA DEL CENTINELA  ·  SALTA O RETROCEDE"
 			color = ELITE_INK
 		else:
@@ -533,6 +678,8 @@ func _update_visual(dt: float) -> void:
 				target = lerpf(117.0,0.0,smoothstep(0.0,DIVE_DURATION*0.46,clock))
 				lean = facing*0.13
 			CHARGE_RECOVER: target = 2.0
+		if _casting_feather:
+			target = _power_hover
 		var breath := 0.022*sin(visual_time*9.0)
 		magnify = Vector2(1.0+breath,1.0-breath*0.63)
 	else:
@@ -544,12 +691,13 @@ func _update_visual(dt: float) -> void:
 		elif mode == CHARGE or mode == SLAM_RECOVER:
 			lean = facing*0.14*(1.0-smoothstep(0.0,0.64,clock))
 	flight_height = move_toward(flight_height,target,dt*(685.0 if mode==CHARGE else 205.0))
-	var art_scale := (180.0 if air else 163.0 if world_variant==ARMORED else 148.0)/1024.0
+	var fit := _body_art_scale()
+	var art_scale := (180.0 if air else 163.0 if world_variant==ARMORED else 148.0)*fit/1024.0
 	# Both original drawings face left. Body X centers differ from the canvas.
-	var x_bias := (7.0 if air else 15.0)*facing
+	var x_bias := (7.0 if air else 15.0)*facing*fit
 	var footwork := sin(stride*TAU*2.0)*3.0 if moving and not air else 0.0
 	var lunge := facing*14.0*sin(clampf(clock/0.24,0.0,1.0)*PI) if mode==SLAM_RECOVER else 0.0
-	picture.position = Vector2(x_bias+lunge,-(75.0 if air else 78.0 if world_variant==ARMORED else 69.0)-flight_height+footwork)
+	picture.position = Vector2(x_bias+lunge,-(75.0 if air else 78.0 if world_variant==ARMORED else 69.0)*fit-flight_height+footwork)
 	picture.rotation = lean
 	picture.scale = Vector2(-facing*art_scale*magnify.x,art_scale*magnify.y)
 	key_material.set_shader_parameter("grounded_pose",grounded_pose())
@@ -594,7 +742,7 @@ func flight_pose() -> Vector4:
 		return Vector4(-0.54,0.65,0.42,-0.15)*slump
 	match mode:
 		CHARGE_READY:
-			var tuck := smoothstep(0.0,DIVE_WARNING,clock)
+			var tuck := smoothstep(0.0,POWER_WINDUP if _casting_feather else DIVE_WARNING,clock)
 			return Vector4(-0.34*tuck+flap*0.20,0.36*tuck-opposite*0.24,0.33*tuck,0.19*flap)
 		CHARGE:
 			var rake := sin(clampf(clock/DIVE_DURATION,0.0,1.0)*PI)
@@ -607,7 +755,7 @@ func flight_pose() -> Vector4:
 func _power_silhouettes() -> void:
 	if hp <= 0:
 		return
-	if world_variant == GRYPHON and mode == CHARGE_READY:
+	if world_variant == GRYPHON and mode == CHARGE_READY and not _casting_feather:
 		var rise := forecast_progress()
 		var hub := Vector2(facing*14.0,-54.0-flight_height)
 		for side in [-1.0,1.0]:
@@ -621,7 +769,7 @@ func _power_silhouettes() -> void:
 		draw_arc(Vector2.ZERO,lerpf(GUST_RADIUS*0.73,GUST_RADIUS+17.0,age/0.26),
 			0.0,TAU,40,Color(AIR_INK,ring),5.0,true)
 		draw_set_transform(Vector2.ZERO)
-	elif world_variant != GRYPHON and mode == SLAM_RECOVER and clock < 0.23:
+	elif world_variant != GRYPHON and mode == SLAM_RECOVER and attack_style != RUNE_BLADE and clock < 0.23:
 		var hit := 1.0-smoothstep(0.025,0.23,clock)
 		var head := Vector2(facing*_lance_reach(),-28.0)
 		var hilt := Vector2(facing*17.0,-43.0)
@@ -629,23 +777,25 @@ func _power_silhouettes() -> void:
 		draw_line(hilt,head,Color(tint,hit*0.75),7.0 if world_variant==ARMORED else 4.2,true)
 		draw_line(hilt.lerp(head,0.45),head,Color("#fff3d7",hit),2.2,true)
 	if world_variant == ARMORED and armor_protecting():
-		var hub := Vector2(facing*31.0,-71.0)
+		var fit := _body_art_scale()
+		var hub := Vector2(facing*31.0,-71.0)*fit
 		var shine := clampf(guard_glint/0.17,0.0,1.0)
-		draw_arc(hub,24.0,-1.08+PI*(0.0 if facing>0.0 else 1.0),1.08+PI*(0.0 if facing>0.0 else 1.0),
+		draw_arc(hub,24.0*fit,-1.08+PI*(0.0 if facing>0.0 else 1.0),1.08+PI*(0.0 if facing>0.0 else 1.0),
 			20,Color(ELITE_INK if elite else ARMOR_INK,0.51+shine*0.46),2.8+shine*2.5,true)
 
 func _draw() -> void:
 	if hp > 0:
 		draw_forecast_on(self,Transform2D.IDENTITY)
 		_power_silhouettes()
-		var y := (-168.0 if world_variant==GRYPHON else -144.0)-flight_height
+		_draw_power()
+		var y := (-168.0 if world_variant==GRYPHON else -144.0)*_body_art_scale()-flight_height
 		var tint := ELITE_INK if elite else AIR_INK if world_variant==GRYPHON else GOLD_ART
 		draw_rect(Rect2(-24,y,48,5),Color("#131426"))
 		draw_rect(Rect2(-23,y+1,46.0*float(hp)/float(max_health()),3),tint)
 		if elite:
 			draw_polyline(PackedVector2Array([Vector2(0,y-18),Vector2(7,y-12),Vector2(0,y-5),Vector2(-7,y-12),Vector2(0,y-18)]),ELITE_INK,2.4,true)
 	draw_set_transform(Vector2(0,1),0.0,Vector2(1.0,0.19))
-	draw_circle(Vector2.ZERO,33.0+flight_height*0.12,Color(0.06,0.10,0.13,0.56-flight_height*0.004),true)
+	draw_circle(Vector2.ZERO,33.0*_body_art_scale()+flight_height*0.10,Color(0.06,0.10,0.13,0.56-flight_height*0.004),true)
 	draw_set_transform(Vector2.ZERO)
 	if world_variant == GRYPHON and hp > 0 and (mode == CHARGE or mode == CHARGE_RECOVER):
 		var brightness := 1.0-smoothstep(0.0,0.44,clock)

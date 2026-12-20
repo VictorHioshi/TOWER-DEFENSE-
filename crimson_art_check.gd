@@ -22,6 +22,10 @@ func verify() -> void:
 	var ink = stage.get_node("CrimsonArt")
 	var boss = stage.get_node("Golem")
 	boss.set_physics_process(false)
+	var pool_ids := {}
+	for particle in ink.particle_pool:
+		pool_ids[particle.get_instance_id()] = true
+	expect(pool_ids.size() == ink.MAX_PARTICLES, "Crimson particles must be allocated before combat.")
 	await ticks(36)
 	boss.global_position.x = player.global_position.x + 230.0
 	player.fire()
@@ -52,7 +56,11 @@ func verify() -> void:
 	var at: Vector2 = player.global_position
 	for _i in range(48):
 		ink._effect(&"danza", at, at, 1.0)
-	expect(ink.particles.size() == ink.MAX_PARTICLES, "The reusable particle budget was not bounded exactly.")
+	expect(ink.particles.size() == ink.MAX_PARTICLES and ink.particle_pool.is_empty(),
+		"The reusable particle budget was not bounded exactly.")
+	for particle in ink.particles:
+		expect(pool_ids.has(particle.get_instance_id()), "Repeated casts allocated a fresh particle.")
+	expect(ink.BURN_MARK.get_size() == Vector2(96,52), "The shared burn texture is missing.")
 	expect(ink.motifs.size() == ink.MAX_MOTIFS, "Transient motifs exceeded their bounded queue.")
 	kit.meter = 100.0
 	expect(kit.try_cast(&"burst") and is_zero_approx(ink.entry), "Burst appeared with no charge phase.")

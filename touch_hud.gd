@@ -38,6 +38,9 @@ var last_posture := false
 var last_high := false
 var last_drop := false
 var overlap_mask := 0
+var combo_action: StringName
+var combo_clock := 0.0
+var combo_beat := -1
 
 func _ready() -> void:
 	get_viewport().size_changed.connect(_resize_controls)
@@ -75,7 +78,37 @@ func _control_overlap() -> int:
 		result |= 1 << ACTIONS.size()
 	return result
 
+# These are the real route inputs, not the numbered powers. Only one
+# button lights up, and only after an attack actually connects.
+func recommended_combo_action() -> StringName:
+	if motor.health <= 0 or motor.combo_ui.left <= 0.0:
+		return &""
+	match motor.combo_ui.phase:
+		1:
+			if motor.weapon == 2:
+				return &"arma"
+			return &"salto" if motor.is_on_floor() else &"ataque"
+		2:
+			return &"ataque" if motor.weapon == 2 else &"arma"
+	return &""
+
+func _step_combo_cue(dt: float) -> void:
+	var next := recommended_combo_action()
+	if next != combo_action:
+		combo_action = next
+		combo_clock = 0.0
+		combo_beat = -1
+		queue_redraw()
+	if not combo_action.is_empty():
+		combo_clock = fposmod(combo_clock + dt, 0.84)
+		# Avoid rebuilding the entire touch HUD at display refresh rate.
+		var beat := int(combo_clock * 16.0)
+		if beat != combo_beat:
+			combo_beat = beat
+			queue_redraw()
+
 func _process(dt: float) -> void:
+	_step_combo_cue(dt)
 	var next_overlap := _control_overlap()
 	if next_overlap != overlap_mask:
 		overlap_mask = next_overlap
@@ -204,9 +237,13 @@ func _draw_action(index: int, font: Font) -> void:
 	var rect := _action_rect_index(index)
 	var action := ACTIONS[index]
 	var primary := action == &"ataque"
+	var suggested := action == combo_action
+	var pulse := 0.5 + 0.5 * cos(maxf(0.0,float(combo_beat)) / 13.0 * TAU)
 	var selected := (action == recent_action and highlight_left > 0.0) or (primary and attack_finger >= 0)
 	var accent := GOLD if primary or action == &"arma" else PINK
-	var edge := accent if selected or primary else OUTLINE
+	if suggested:
+		accent = Color("#ffe1a1")
+	var edge := accent if selected or primary or suggested else OUTLINE
 	var under_actor := (overlap_mask & (1 << index)) != 0
 	var opacity := 0.62 if under_actor else 1.0
 	var label_ink := Color(PALE,opacity)
@@ -227,7 +264,9 @@ func _draw_action(index: int, font: Font) -> void:
 	])
 	draw_colored_polygon(frame, fill)
 	frame.append(frame[0])
-	draw_polyline(frame, edge, 2.1 if primary or selected else 1.3, true)
+	if suggested:
+		draw_polyline(frame, Color("#ff9b51", (0.30 + 0.23 * pulse) * opacity), 8.0, true)
+	draw_polyline(frame, edge, (2.8 + pulse) if suggested else (2.1 if primary or selected else 1.3), true)
 	draw_line(pos + Vector2(off + 2.0, 4.0), pos + Vector2(rect.size.x - off - 2.0, 4.0), Color(accent, 0.42), 1.0, true)
 	var badge_w := 26.0 if KEY_HINTS[index].length() > 1 else 15.0
 	var key_at := Vector2(right - 7.0 - badge_w, pos.y + 7.0)
@@ -240,7 +279,12 @@ func _draw_action(index: int, font: Font) -> void:
 	_centered(font, Vector2(center.x, title_y), LABELS[index], 16 if primary else 13, label_ink)
 	if action == &"arma":
 		_centered(font, Vector2(center.x, bottom - 8.0), WEAPON_LABELS[motor.weapon], 12, Color(GOLD,opacity))
-	if primary:
+	if suggested:
+		var tag := Rect2(center.x-24.0, pos.y-19.0, 48.0, 16.0)
+		draw_rect(tag, Color("#2d1c25"))
+		draw_rect(tag, Color("#ffd189"), false, 1.0)
+		_centered(font, tag.position + Vector2(24.0,11.7), "ENLACE", 10, Color("#ffe1a1"))
+	elif primary:
 		_centered(font,Vector2(center.x,rect.position.y-7.0),"ARRIBA / SHIFT",11,Color("#bee6ff"))
 
 func _draw_glyph(action: StringName, p: Vector2, tone: Color) -> void:

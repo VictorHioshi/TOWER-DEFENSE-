@@ -45,6 +45,7 @@ func verify() -> void:
 	await ticks(65)
 	var player = world.alise
 	var hud = world.arena.get_node("HUD/Touch")
+	check(hud.recommended_combo_action() == &"", "no button pulses before a real combo")
 	var target = world.boss
 	for entry in world.live_foes:
 		var enemy: Node2D = entry.node
@@ -65,6 +66,8 @@ func verify() -> void:
 	key(KEY_Z,false)
 	await ticks(19)
 	check(target.hp == initial_hp-12 and player.combo_ui.phase == 1,"confirmed ground pistol attack opens the route")
+	check(hud.recommended_combo_action() == &"salto" and hud.combo_action == &"salto",
+		"the next ground control glows after the confirmed opener")
 	key(KEY_Z,true)
 	await ticks(20)
 	key(KEY_Z,false)
@@ -77,10 +80,13 @@ func verify() -> void:
 	tap(8,jump,false)
 	await ticks(2)
 	check(not player.is_on_floor() and player.velocity.y < 0.0, "touch jump enters air")
+	check(hud.recommended_combo_action() == &"ataque" and hud.combo_action == &"ataque",
+		"the airborne cue points to the real attack button")
 	tap(9,attack,true)
 	tap(9,attack,false)
 	await ticks(20)
 	check(player.combo_ui.phase == 2,"one real airborne hit unlocks the Magnum finisher")
+	check(hud.recommended_combo_action() == &"arma", "weapon change is highlighted while Magnum is not selected")
 	await ticks(46)
 	check(player.is_on_floor(),"wait for ground finisher")
 	key(KEY_A,true)
@@ -91,12 +97,14 @@ func verify() -> void:
 	await ticks(1)
 	key(KEY_A,false)
 	check(player.weapon == 2,"two real switches select Magnum")
+	check(hud.recommended_combo_action() == &"ataque", "Magnum selection highlights the finisher input")
 	var before_finish: int = target.hp
 	key(KEY_Z,true)
 	await ticks(1)
 	key(KEY_Z,false)
 	await ticks(20)
 	check(target.hp == before_finish-37 and player.combo_ui.phase == 3,"Magnum lands a single 32-percent confirmed bonus")
+	check(hud.recommended_combo_action() == &"" and hud.combo_action == &"", "a completed link clears the glow")
 	await ticks(24)
 	var after_finish: int = target.hp
 	key(KEY_Z,true)
