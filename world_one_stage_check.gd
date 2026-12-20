@@ -29,6 +29,8 @@ func _run() -> void:
 		hero.velocity = Vector2.ZERO
 		await _ticks(30)
 		_check(hero.is_on_floor(), "stage %d floor at route exit" % index)
+		_check(scene.get_node_or_null("ArenaDetail") == null and scene.get_node_or_null("Floor/PavingRelief") == null,
+			"stage %d deferred Cathedral paving must not cover panorama beneath the deck" % index)
 		hero.position = Vector2(ledge.position.x, 595)
 		hero.velocity = Vector2.ZERO
 		await _ticks(20)
@@ -51,8 +53,10 @@ func _run() -> void:
 		scene.queue_free()
 		await process_frame
 	var original := SCENE.instantiate()
-	_check(original.get_node("Cathedral").visible and original.get_node("Floor/Ground").visible, "original Cathedral changed")
-	original.free()
+	root.add_child(original)
+	await _ticks(6)
+	_check(original.get_node("Cathedral").visible and original.get_node("Floor/Ground").visible and original.get_node_or_null("Floor/PavingRelief") != null, "original Cathedral retained its visible deferred paving")
+	original.queue_free()
 	for msg in failures:
 		printerr(msg)
 	quit(0 if failures.is_empty() else 1)

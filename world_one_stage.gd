@@ -93,10 +93,17 @@ static func install(stage: Node2D, index: int) -> void:
 		push_error("World 1 stage %d has no imported artwork" % index)
 		playfield.free()
 		return
-	for node_name in ["DreariaSky", "Cathedral", "ArenaDetail", "Floor/Ground"]:
+	for node_name in ["DreariaSky", "Cathedral", "Floor/Ground"]:
 		var item := stage.get_node_or_null(node_name) as CanvasItem
 		if item != null:
 			item.hide()
+	# Hiding the Cathedral detail driver does not disable its deferred installer:
+	# it adds a purple paving layer as a sibling under Floor, even when hidden.
+	# Remove only the clone's driver and its existing relief if installing live.
+	for node_name in ["ArenaDetail","Floor/PavingRelief"]:
+		var inherited_detail := stage.get_node_or_null(node_name)
+		if inherited_detail != null:
+			inherited_detail.free()
 	var floor_body := stage.get_node("Floor") as StaticBody2D
 	floor_body.position.x = (FLOOR_MIN_X+FLOOR_MAX_X)*0.5
 	var floor_collision := floor_body.get_node("Collision") as CollisionShape2D
