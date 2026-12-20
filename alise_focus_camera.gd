@@ -24,6 +24,23 @@ const BOOTS_Y := 50.0
 func _ready() -> void:
 	process_physics_priority = 18
 	zoom = Vector2.ONE * CLOSE_ZOOM
+	if is_instance_valid(world_terrain):
+		var span: Vector2 = world_terrain.deck_visual_span()
+		limit_left = ceili(world_terrain.to_global(Vector2(span.x,0.0)).x)
+		limit_right = floori(world_terrain.to_global(Vector2(span.y,0.0)).x)
+		limit_smoothed = false
+
+func fit_shake(requested: Vector2) -> Vector2:
+	if not is_instance_valid(world_terrain):
+		return requested
+	# Native camera offsets bypass Camera2D limits. Keep vertical feedback,
+	# but never swing outside the playable area at either edge.
+	var half := get_viewport().get_visible_rect().size.x / (2.0*zoom.x)
+	var center_without_shake := get_screen_center_position().x-offset.x
+	var room := maxf(24.0,absf(requested.x)+4.0)
+	if center_without_shake-half < float(limit_left)+room or center_without_shake+half > float(limit_right)-room:
+		return Vector2(0.0,requested.y)
+	return requested
 
 static func framing(view_width: float, vx: float, intent: float, dash: bool,
 		boss_delta: float = INF, lane_delta: float = INF) -> Vector2:
@@ -146,6 +163,9 @@ func _physics_process(dt: float) -> void:
 	# duel view. No writer of `offset` other than existing CombatFX.
 	var speed := (14.0 if is_aerial else 9.5) if zoom_target < zoom.x else 4.5
 	var next_zoom := lerpf(zoom.x, zoom_target, 1.0 - exp(-dt * speed))
+	if world_stage:
+		# Very wide windows still cannot expose more than the traversable deck.
+		next_zoom = maxf(next_zoom,(view.x+0.01)/float(limit_right-limit_left))
 	zoom = Vector2.ONE * next_zoom
 	var x := plan.x
 	var y := Y_ANCHOR

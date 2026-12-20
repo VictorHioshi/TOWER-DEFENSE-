@@ -205,13 +205,20 @@ func _check_framing(terrain: Node2D, hero, camera: Camera2D, index: int) -> void
 			_check(art.size.y < view.size.y*0.94 and maxf(extension.x,extension.y)<0.11, "stage %d lower scale, narrow art edges" % index)
 			_check(terrain.get_node_or_null("Atmosphere") == null, "stage %d should have no flat backdrop extension" % index)
 			var span: Vector2 = terrain.deck_visual_span()
-			var visible_wall_uv: Vector2 = (panorama.material as ShaderMaterial).get_shader_parameter("deck_span_uv")
-			_check(visible_wall_uv.x < visible_wall_uv.y and span.x > limits.x and span.y < limits.y,
-				"stage %d masked panorama below both visible physical ends" % index)
+			_check(view.position.x >= span.x-0.5 and view.end.x <= span.y+0.5,
+				"stage %d world view ends at actual terrain bounds, not exterior (%s outside %s)" % [index,view,span])
+			if absf(focus.x-limits.x-30.0) < 0.1:
+				_check(absf(view.position.x-span.x)<1.0,"stage %d left edge closes at viewport" % index)
+				_check(camera.fit_shake(Vector2(-12.0,4.0)).is_equal_approx(Vector2(0.0,4.0)),
+					"stage %d hits do not shake past left edge, vertical feedback retained" % index)
+			if absf(focus.x-limits.y+30.0) < 0.1:
+				_check(absf(view.end.x-span.y)<1.0,"stage %d right edge closes at viewport" % index)
+				_check(camera.fit_shake(Vector2(12.0,4.0)).is_equal_approx(Vector2(0.0,4.0)),
+					"stage %d hits do not shake past right edge, vertical feedback retained" % index)
 			_check(is_equal_approx(panorama.scale.x,panorama.scale.y) and panorama.scale.x < 1.4, "stage %d original proportions; no excessive rescale" % index)
 			var uv := Rect2((view.position-art.position)/art.size,view.size/art.size)
 			visited.append(uv)
-		_check(visited.front().position.x < 0.1 and visited.back().end.x > 0.94, "stage %d explores panorama ends at %s" % [index,resolution])
+		_check(visited.front().position.x < visited[2].position.x and visited.back().end.x > visited[2].end.x, "stage %d still scrolls the backdrop to both cropped ends at %s" % [index,resolution])
 		_check(visited[2].position.x < 0.59 and visited[2].end.x > 0.48, "stage %d middle landmarks visible" % index)
 	root.size = saved_size
 	hero.set_physics_process(true)

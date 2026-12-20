@@ -115,7 +115,8 @@ func _process(delta: float) -> void:
 		return
 	var amplitude := shake_strength * pow(shake_left / SHAKE_TIME, 1.3) * shake_amount
 	var elapsed := SHAKE_TIME - shake_left
-	camera.offset = home_offset + Vector2(cos(elapsed * 115.0) * shake_direction, sin(elapsed * 173.0) * 0.55) * amplitude
+	var requested := home_offset + Vector2(cos(elapsed * 115.0) * shake_direction, sin(elapsed * 173.0) * 0.55) * amplitude
+	camera.offset = camera.fit_shake(requested) if camera.has_method(&"fit_shake") else requested
 
 func _draw() -> void:
 	for mark in trail:
