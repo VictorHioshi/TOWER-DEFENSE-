@@ -51,6 +51,7 @@ const PASSIVE_ORDER: Array[StringName] = [&"pulso",&"mira",&"temple",&"cuervo",&
 
 var _stat_ranks: Dictionary = {}
 var _cleared_missions: Array[int] = []
+var lancer_support_enabled := false
 var equipped_weapon := 0
 var active_skills: Array[int] = DEFAULT_ACTIVE_SKILLS.duplicate()
 var total_xp := 0
@@ -183,6 +184,12 @@ func unlock(id: StringName) -> bool:
 	changed.emit()
 	return true
 
+func set_lancer_support(enabled: bool) -> void:
+	if lancer_support_enabled != enabled:
+		lancer_support_enabled = enabled
+		_save()
+		changed.emit()
+
 func equip_weapon(weapon: int) -> bool:
 	if weapon < 0 or weapon >= WEAPON_NAMES.size():
 		return false
@@ -290,6 +297,7 @@ func load_from(path: String = SAVE_PATH) -> void:
 	_save_path = path
 	total_xp = 0
 	equipped_weapon = 0
+	lancer_support_enabled = false
 	active_skills.assign(DEFAULT_ACTIVE_SKILLS)
 	owned.clear()
 	_stat_ranks.clear()
@@ -310,6 +318,7 @@ func load_from(path: String = SAVE_PATH) -> void:
 			for id: Variant in missions:
 				if id is int and id >= 1 and id <= 4 and id not in _cleared_missions:
 					_cleared_missions.append(id)
+		lancer_support_enabled = save.get_value("loadout","lancer_support",false) == true
 		var weapon: Variant = save.get_value("loadout","weapon",0)
 		if weapon is int and weapon >= 0 and weapon < WEAPON_NAMES.size():
 			equipped_weapon = weapon
@@ -338,6 +347,7 @@ func _save() -> void:
 	save.set_value("progress","finale_defeated",finale_defeated)
 	save.set_value("progress","finale_reward",String(finale_reward))
 	save.set_value("loadout","weapon",equipped_weapon)
+	save.set_value("loadout","lancer_support",lancer_support_enabled)
 	save.set_value("loadout","active_skills",active_skills)
 	var ranks: Dictionary = {}
 	for id: StringName in STAT_IDS:

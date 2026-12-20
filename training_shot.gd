@@ -155,6 +155,9 @@ func _physics_process(delta: float) -> void:
 			if crimson_enhanced and is_instance_valid(skill_source):
 				skill_source.confirm_volley_damage()
 			if can_use_link:
+				var ally := combo_source.get_parent().get("team_companion") as Node2D
+				if is_instance_valid(ally):
+					ally.confirm_alise_hit(boss,combo_serial)
 				combo_source.accept(boss,kind,combo_airborne,combo_serial,finisher)
 				if finisher:
 					combo_source.get_parent().combat_sound.cue(3)

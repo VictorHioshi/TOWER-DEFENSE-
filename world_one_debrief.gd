@@ -84,6 +84,9 @@ func _metric(director: Node,row: HBoxContainer,id: String,caption: String,tint: 
 func show_report(report: Dictionary) -> void:
 	title_label.text = String(report.get("title","Misión completada"))
 	summary_label.text = String(report.get("summary","Objetivo completado."))
+	var team_links := int(report.get("team_links",0))
+	if team_links > 0:
+		summary_label.text += "\nEnlaces con el Lancero: %d" % team_links
 	xp_value.text = "+%d XP" % maxi(0,int(report.get("xp",0)))
 	var before := maxi(1,int(report.get("level_before",1)))
 	var after := maxi(before,int(report.get("level_after",before)))

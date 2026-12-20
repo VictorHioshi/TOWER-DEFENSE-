@@ -4,6 +4,7 @@ const DREARIA := preload("res://training.tscn")
 const STAGE_LAYOUT := preload("res://world_one_stage.gd")
 const PROGRESS_PANEL := preload("res://alise_progression_panel.gd")
 const LOBBY := preload("res://world_one_lobby.gd")
+const LANCER_SUPPORT := preload("res://alise_lancer_support.gd")
 const DEBRIEF := preload("res://world_one_debrief.gd")
 const FINALE := preload("res://plaza_final_golem.gd")
 const FINALE_MAP := 4
@@ -317,6 +318,8 @@ func _refresh_mission_cards() -> void:
 		var prize := "%d XP de salida" % progression.dungeon_clear_xp(id)
 		if id == FINALE_MAP:
 			prize = "Premio solar + XP en la primera victoria"
+		if id==1 and progression.lancer_support_enabled:
+			prize += "  ·  Lancero equipado"
 		mission_cards[i].text = state+prize
 
 func _sync_lobby() -> void:
@@ -709,6 +712,15 @@ func play_map(index: int) -> void:
 			roaming_patrol.back()["elite"] = true
 			_spawn_wave()
 			_update_roaming_patrol(0.0)
+			if start_in_lobby and progression.lancer_support_enabled:
+				var ally := LANCER_SUPPORT.new()
+				ally.hero = alise
+				ally.director = self
+				ally.floor_y = gate.position.y
+				ally.limits = STAGE_LAYOUT.playable_bounds(1)+Vector2(36,-36)
+				ally.position = Vector2(clampf(alise.position.x-106,ally.limits.x,ally.limits.y),ally.floor_y)
+				alise.team_companion = ally
+				arena.add_child(ally)
 		else:
 			for entry: Array in TRAVERSAL_PATROLS[index]:
 				var x := lerpf(alise.position.x,gate.position.x,float(entry[0]))
@@ -945,6 +957,7 @@ func finish_map() -> void:
 			"elapsed":mission_elapsed,
 			"summary":"%d esbirros derrotados  ·  %d sellos  ·  Gólem del Sol vencido" % [defeated,picked] if current_map == FINALE_MAP else ("%d esbirros derrotados en %d oleadas" % [defeated,WAVE_COUNTS.size()] if current_map==1 else "%d esbirros derrotados  ·  %d sellos" % [defeated,picked]),
 			"final_stage":current_map==FINALE_MAP,
+			"team_links":int(alise.team_companion.linked_count) if is_instance_valid(alise.team_companion) else 0,
 		})
 		_update_arena_pause()
 	if current_map==FINALE_MAP:

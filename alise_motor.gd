@@ -39,6 +39,7 @@ var health := 100
 var max_hp := 100
 var hurt_left := 0.0
 var combat_fx: Node2D
+var team_companion: Node2D
 var combo_ui := preload("res://alise_combo.gd").new()
 var combat_sound := preload("res://alise_combat_sound.gd").new()
 @onready var hd_visual: Node2D = get_node_or_null("HDVisual")

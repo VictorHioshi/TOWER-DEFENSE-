@@ -4,6 +4,7 @@ const LANDSCAPE := preload("res://assets/world1/map_11.jpg")
 const SKILL_ART := preload("res://crimson_skills_hud.gd")
 const GOLD := Color("#f3cc92")
 const PAPER := Color("#fff0e4")
+const AQUA_TEXT := Color("#a6eadb")
 const SOFT := Color("#e0c5c9")
 const VIOLET := Color("#241727")
 
@@ -60,6 +61,8 @@ var skill_cards: Array[TextureRect] = []
 var skill_labels: Array[Label] = []
 var shown_slots: Array[int] = [-1,-1,-1]
 var stats_button: Button
+var team_toggle: Button
+var team_note: Label
 var solar_prize: Button
 var selected_hero: StringName = &""
 var in_roster := false
@@ -163,6 +166,10 @@ func setup(owner_node: Node) -> void:
 		skill_labels.append(caption)
 	_action(right,"LobbyEditPowers","Cambiar poderes",director.open_lobby_gear.bind(1))
 	stats_button = _action(right,"LobbyStats","Estadísticas",director.open_lobby_stats)
+	team_toggle = _action(right,"LobbyLancerSupport","",_toggle_lancer)
+	team_note = _label("Apoyo local en 1-1. Dispara al esbirro cuando el Lancero lo levante.",15,AQUA_TEXT)
+	team_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right.add_child(team_note)
 	solar_prize = _action(right,"LobbyFinalePrize","Reclamar premio solar",director._show_finale_reward,true)
 	var note := _label("Los cambios se guardan y se aplican al entrar a una misión.",15,SOFT)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -247,10 +254,15 @@ func _select_alise() -> void:
 	hero_status.text = "ALISE LISTA PARA PARTIR"
 	select_button.disabled = false
 
+func _toggle_lancer() -> void:
+	director.progression.set_lancer_support(not director.progression.lancer_support_enabled)
+
 func refresh_loadout() -> void:
 	var p: Node = director.progression
 	build_level.text = "Nivel %d  ·  %d HP" % [p.level,p.max_health()]
 	weapon_button.text = "%s  ›" % p.WEAPON_NAMES[p.equipped_weapon]
+	team_toggle.text = "Apoyo 1-1: Lancero" if p.lancer_support_enabled else "Apoyo 1-1: Solo"
+	team_note.visible = p.lancer_support_enabled
 	stats_button.text = "Estadísticas  ·  %d pts." % p.available_stat_points()
 	solar_prize.visible = p.finale_defeated and p.finale_reward == &""
 	for i in 3:

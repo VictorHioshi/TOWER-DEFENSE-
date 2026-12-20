@@ -2,6 +2,7 @@ extends "res://training_boss.gd"
 ## Regular foes for 1-1 only. Original practice arena retains its independent Golem.
 ## Source drawings are keyed at render time and articulated procedurally; they are not sprite sheets.
 
+const TEAM_LIFT_DURATION := 1.30
 const GROUND_EDGE_CLEARANCE := 35.0
 const KEY := preload("res://assets/world1/world_boss_key.gdshader")
 const PORTRAITS := [
@@ -63,6 +64,8 @@ static var shared_skin: ArrayMesh
 var picture: MeshInstance2D
 var key_material: ShaderMaterial
 var flight_height := 0.0
+var team_lift_left := 0.0
+var team_lift_marked := false
 var roam_min := -420.0
 var roam_max := 1890.0
 var has_ground_lane := false
@@ -270,9 +273,30 @@ func _install_portrait() -> void:
 	key_material.set_shader_parameter("backdrop", BACKDROPS[art_index])
 	key_material.set_shader_parameter("silhouette",MATTES[art_index])
 
+func can_receive_team_lift() -> bool:
+	return world_variant==KNIGHT and hp>0 and not elite and team_lift_left<=0.0 and arrival_left<=0.0 and mode in [PURSUE,SLAM_RECOVER,CHARGE_RECOVER]
+
+func begin_team_lift() -> bool:
+	if not can_receive_team_lift():
+		return false
+	team_lift_left = TEAM_LIFT_DURATION
+	team_lift_marked = false
+	mode = SLAM_RECOVER
+	clock = 0.0
+	moving = false
+	queue_redraw()
+	return true
+
+func team_height() -> float:
+	if team_lift_left <= 0.0:
+		return 0.0
+	var progress := clampf(1.0-team_lift_left/TEAM_LIFT_DURATION,0.0,1.0)
+	return 72.0*sin(progress*PI)
+
 func _physics_process(dt: float) -> void:
 	# Campaign controller advances after defeat; don't auto-respawn the practice boss.
 	if hp <= 0:
+		team_lift_left = maxf(0.0,team_lift_left-dt)
 		_power_remaining = 0.0
 		_power_impact_left = 0.0
 		clock += dt
@@ -295,6 +319,15 @@ func _physics_process(dt: float) -> void:
 	guard_glint = maxf(0.0,guard_glint-dt)
 	mastery_guard_break = maxf(0.0,mastery_guard_break-dt)
 	moving = false
+	if team_lift_left > 0.0:
+		team_lift_left = maxf(0.0,team_lift_left-dt)
+		if team_lift_left <= 0.0:
+			team_lift_marked = false
+			clock = 0.0
+		_update_visual(dt)
+		_update_hud()
+		queue_redraw()
+		return
 	if arrival_left > 0.0:
 		arrival_left = maxf(0.0,arrival_left-dt)
 		_update_visual(dt)
@@ -581,7 +614,7 @@ func projectile_hitbox() -> Rect2:
 	# body. Include that silhouette so an early jump shot is not a ghost hit.
 	var height := (88.0 if air else 119.0 if world_variant==ARMORED else 111.0)*fit + (0.0 if air else 18.0*fit)
 	var width := (88.0 if air else 78.0 if world_variant==ARMORED else 62.0)*fit
-	var lift := flight_height*0.78 if air else 0.0
+	var lift := flight_height*0.78 if air else team_height()
 	var top := global_position+Vector2(-width*0.5,-height-5.0*fit-lift)
 	return Rect2(top,Vector2(width,height))
 
@@ -791,7 +824,7 @@ func _update_visual(dt: float) -> void:
 	var x_bias := (7.0 if air else 15.0)*facing*fit
 	var footwork := sin(stride*TAU*2.0)*3.0 if moving and not air else 0.0
 	var lunge := facing*14.0*sin(clampf(clock/0.24,0.0,1.0)*PI) if mode==SLAM_RECOVER else 0.0
-	picture.position = Vector2(x_bias+lunge,-(75.0 if air else 78.0 if world_variant==ARMORED else 69.0)*fit-flight_height+footwork)
+	picture.position = Vector2(x_bias+lunge,-(75.0 if air else 78.0 if world_variant==ARMORED else 69.0)*fit-flight_height-team_height()+footwork)
 	picture.rotation = lean
 	picture.scale = Vector2(-facing*art_scale*magnify.x,art_scale*magnify.y)
 	key_material.set_shader_parameter("grounded_pose",grounded_pose())
@@ -882,10 +915,19 @@ func _draw() -> void:
 		draw_forecast_on(self,Transform2D.IDENTITY)
 		_power_silhouettes()
 		_draw_power()
-		var y := (-168.0 if world_variant==GRYPHON else -144.0)*_body_art_scale()-flight_height
+		var y := (-168.0 if world_variant==GRYPHON else -144.0)*_body_art_scale()-flight_height-team_height()
 		var tint := ELITE_INK if elite else AIR_INK if world_variant==GRYPHON else GOLD_ART
 		draw_rect(Rect2(-24,y,48,5),Color("#131426"))
 		draw_rect(Rect2(-23,y+1,46.0*float(hp)/float(max_health()),3),tint)
+		if team_lift_left > 0.0:
+			var color := Color("#ffd895") if team_lift_marked else Color("#9ff5de")
+			var label := "MARCADO  ·  REMATE" if team_lift_marked else "ENLACE  ·  DISPARA ARRIBA"
+			var font := ThemeDB.fallback_font
+			var w := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x+14
+			draw_rect(Rect2(-w*0.5,y-25,w,19),Color("#142630ec"))
+			draw_rect(Rect2(-w*0.5,y-25,w,19),Color(color,0.8),false,1)
+			draw_string(font,Vector2(-w*0.5+7,y-12),label,HORIZONTAL_ALIGNMENT_LEFT,-1,12,color)
+			draw_line(Vector2(-w*0.5,y-6),Vector2(-w*0.5+w*team_lift_left/TEAM_LIFT_DURATION,y-6),color,2.0,true)
 		if mastery_guard_break > 0.0:
 			var opacity := smoothstep(0.0,0.24,mastery_guard_break)
 			var at := Vector2(30.0,y+2.0)
