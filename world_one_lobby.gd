@@ -167,13 +167,11 @@ func setup(owner_node: Node) -> void:
 	_action(right,"LobbyEditPowers","Cambiar poderes",director.open_lobby_gear.bind(1))
 	stats_button = _action(right,"LobbyStats","Estadísticas",director.open_lobby_stats)
 	team_toggle = _action(right,"LobbyLancerSupport","",_toggle_lancer)
-	team_note = _label("Apoyo local en 1-1. Dispara al esbirro cuando el Lancero lo levante.",15,AQUA_TEXT)
+	team_note = _label("",15,SOFT)
+	team_note.custom_minimum_size.y = 41
 	team_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	right.add_child(team_note)
 	solar_prize = _action(right,"LobbyFinalePrize","Reclamar premio solar",director._show_finale_reward,true)
-	var note := _label("Los cambios se guardan y se aplican al entrar a una misión.",15,SOFT)
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	right.add_child(note)
 	director.progression.changed.connect(refresh_loadout)
 	show_home()
 
