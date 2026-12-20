@@ -6,6 +6,7 @@ const PROGRESS_PANEL := preload("res://alise_progression_panel.gd")
 const LOBBY := preload("res://world_one_lobby.gd")
 const LANCER_SUPPORT := preload("res://alise_lancer_support.gd")
 const DEBRIEF := preload("res://world_one_debrief.gd")
+const LOADING := preload("res://world_one_loading.gd")
 const FINALE := preload("res://plaza_final_golem.gd")
 const FINALE_MAP := 4
 const PRACTICE_TARGETS := ["Catedral", "Lancero", "Acorazado", "Grifo"]
@@ -48,6 +49,8 @@ const GOLD := Color("#e8b67f")
 const PALE := Color("#fff0d9")
 @export var start_in_lobby := false
 var lobby: Control
+var departure: Control
+var loading_map := false
 var combat_menu_back: Button
 var lobby_hud: VBoxContainer
 var current_map := -1
@@ -229,7 +232,7 @@ func make_hud() -> void:
 		if i == 0:
 			row.pressed.connect(_open_practice)
 		else:
-			row.pressed.connect(func(): call_deferred("play_map",i))
+			row.pressed.connect(_depart.bind(i))
 		if start_in_lobby and i > 0:
 			var card := PanelContainer.new()
 			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -285,6 +288,12 @@ func make_hud() -> void:
 		lobby.setup(self)
 		frame.move_child(lobby,0)
 		lobby.hide()
+		var travel_layer := CanvasLayer.new()
+		travel_layer.layer = 40
+		add_child(travel_layer)
+		departure = LOADING.new()
+		travel_layer.add_child(departure)
+		departure.prepare()
 		progression.changed.connect(_refresh_mission_cards)
 		_refresh_mission_cards()
 
@@ -531,6 +540,9 @@ func button(caption: String) -> Button:
 	return result
 
 func _input(event: InputEvent) -> void:
+	if loading_map:
+		get_viewport().set_input_as_handled()
+		return
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if is_instance_valid(reward_panel) and reward_panel.visible:
@@ -561,7 +573,7 @@ func _update_arena_pause() -> void:
 	_sync_lobby()
 	if not is_instance_valid(arena):
 		return
-	var overlay_open: bool = menu.visible or (is_instance_valid(practice_panel) and practice_panel.visible) or (is_instance_valid(progression_panel) and progression_panel.visible) or (is_instance_valid(reward_panel) and reward_panel.visible) or (is_instance_valid(debrief) and debrief.visible)
+	var overlay_open: bool = loading_map or menu.visible or (is_instance_valid(practice_panel) and practice_panel.visible) or (is_instance_valid(progression_panel) and progression_panel.visible) or (is_instance_valid(reward_panel) and reward_panel.visible) or (is_instance_valid(debrief) and debrief.visible)
 	if overlay_open:
 		var touch := arena.get_node_or_null("HUD/Touch")
 		if touch != null:
@@ -623,6 +635,23 @@ func toggle_progression() -> void:
 		menu.hide()
 		progression_panel.tabs.current_tab = 0
 		progression_panel.refresh()
+	_update_arena_pause()
+
+func _depart(index: int) -> void:
+	if loading_map or index <= 0 or index >= MAPS.size():
+		return
+	if not start_in_lobby:
+		call_deferred("play_map",index)
+		return
+	loading_map = true
+	departure.begin(index,"%s  ·  %s" % MAPS[index],progression.lancer_support_enabled)
+	_update_arena_pause()
+	# Leave one render opportunity before building the new arena. No minimum timer.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	play_map(index)
+	loading_map = false
+	departure.ready_to_enter()
 	_update_arena_pause()
 
 func play_map(index: int) -> void:
@@ -891,7 +920,7 @@ func open_gate() -> void:
 		gate.queue_redraw()
 
 func _physics_process(dt: float) -> void:
-	if menu.visible or practice_panel.visible or reward_panel.visible or (is_instance_valid(progression_panel) and progression_panel.visible) or won or not is_instance_valid(alise):
+	if loading_map or menu.visible or practice_panel.visible or reward_panel.visible or (is_instance_valid(progression_panel) and progression_panel.visible) or won or not is_instance_valid(alise):
 		return
 	if current_map==0 and practice_target>0 and is_instance_valid(boss):
 		if practice_target==2 and boss.hp>0 and not alise.combat_fx.is_hitstopped():
@@ -978,4 +1007,4 @@ func advance() -> void:
 	if current_map >= 4:
 		toggle_menu()
 	else:
-		call_deferred("play_map",current_map+1)
+		_depart(current_map+1)

@@ -1,12 +1,32 @@
 extends Control
 ## Academy-style lobby, using the same character, saved loadout and game actions.
-const LANDSCAPE := preload("res://assets/world1/map_11.jpg")
+const LANDSCAPE := preload("res://assets/world1/map_14.jpg")
+const SEAL := preload("res://sun_seal.gd")
 const SKILL_ART := preload("res://crimson_skills_hud.gd")
 const GOLD := Color("#f3cc92")
 const PAPER := Color("#fff0e4")
 const AQUA_TEXT := Color("#a6eadb")
 const SOFT := Color("#e0c5c9")
 const VIOLET := Color("#241727")
+
+class HallGlass extends Control:
+	func _draw() -> void:
+		var cx := size.x*0.5
+		var h := size.y
+		var w := minf(210.0,size.x*0.2)
+		var rim := Color("#c1895769")
+		var silhouette := Color("#1c11267d")
+		var arch := PackedVector2Array([Vector2(cx-w,h),Vector2(cx-w,h*0.48),Vector2(cx-w*0.76,h*0.27),Vector2(cx,h*0.08),Vector2(cx+w*0.76,h*0.27),Vector2(cx+w,h*0.48),Vector2(cx+w,h)])
+		draw_colored_polygon(arch,Color("#4727402e"))
+		draw_polyline(arch,rim,2.0,true)
+		for side in [-1.0,1.0]:
+			var left: float = cx+float(side)*minf(size.x*0.40,535.0)-17.0
+			draw_rect(Rect2(left,h*0.1,34.0,h*0.9),silhouette)
+			draw_line(Vector2(left+17.0,h*0.1),Vector2(left+17.0,h),Color("#c1895746"),1.4,true)
+		draw_line(Vector2(cx-w*0.5,h*0.225),Vector2(cx-w*0.5,h*0.68),rim,1.2,true)
+		draw_line(Vector2(cx+w*0.5,h*0.225),Vector2(cx+w*0.5,h*0.68),rim,1.2,true)
+		draw_line(Vector2(cx-w,h*0.48),Vector2(cx+w,h*0.48),rim,1.2,true)
+		SEAL.paint(self,Vector2(cx,h*0.32),58.0,Color("#ffc88863"))
 
 class AliseDisplay extends Control:
 	const FRAMES: Array[Texture2D] = [
@@ -34,10 +54,7 @@ class AliseDisplay extends Control:
 		draw_set_transform(base,0.0,Vector2(1.0,0.29))
 		draw_circle(Vector2.ZERO,146.0,Color("#251827b5"),true)
 		draw_arc(Vector2.ZERO,146.0,0.0,TAU,64,Color(rune,0.72),3.0,true)
-		draw_arc(Vector2.ZERO,130.0,0.0,TAU,60,Color(rune,0.42),1.5,true)
-		for index in 12:
-			var at := Vector2.from_angle(float(index)*TAU/12.0)
-			draw_line(at*136,at*143,Color(rune,0.72),2,true)
+		SEAL.paint(self,Vector2.ZERO,126.0,Color(rune,0.72),clock*0.12)
 		draw_arc(Vector2.ZERO,119.0,clock*0.7,clock*0.7+1.65,25,Color("#ffdb9c"),2.2,true)
 		draw_arc(Vector2.ZERO,119.0,clock*0.7+PI,clock*0.7+PI+1.65,25,Color("#ffdb9c"),2.2,true)
 		draw_set_transform(Vector2.ZERO)
@@ -55,6 +72,7 @@ var content: CenterContainer
 var actions: VBoxContainer
 var roster: HBoxContainer
 var hero_status: Label
+var title_progress: Label
 var build_level: Label
 var weapon_button: Button
 var skill_cards: Array[TextureRect] = []
@@ -79,7 +97,7 @@ func setup(owner_node: Node) -> void:
 	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_fill(backdrop)
 	var shade := Gradient.new()
-	shade.colors = PackedColorArray([Color("#1c1026f4"),Color("#381d37a5"),Color("#3c202adf")])
+	shade.colors = PackedColorArray([Color("#180d21f4"),Color("#512e415c"),Color("#221523ed")])
 	shade.offsets = PackedFloat32Array([0.0,0.49,1.0])
 	var wash := GradientTexture2D.new()
 	wash.gradient = shade
@@ -90,6 +108,10 @@ func setup(owner_node: Node) -> void:
 	tint.texture = wash
 	tint.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_fill(tint)
+	var glass := HallGlass.new()
+	glass.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fill(glass)
+	glass.resized.connect(glass.queue_redraw)
 	content = CenterContainer.new()
 	_fill(content)
 	var root := VBoxContainer.new()
@@ -98,10 +120,11 @@ func setup(owner_node: Node) -> void:
 	content.add_child(root)
 	var top := HBoxContainer.new()
 	root.add_child(top)
-	var brand := _label("AGE OF DEFENDERS",24,PAPER)
+	var brand := _label("AGE OF DEFENDERS   /   DEMON SOULS",24,PAPER)
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(brand)
-	top.add_child(_label("DEMON SOULS    /    MUNDO I",16,GOLD))
+	title_progress = _label("MUNDO I",16,GOLD)
+	top.add_child(title_progress)
 	var rule := ColorRect.new()
 	rule.custom_minimum_size.y = 2
 	rule.color = Color("#b18160")
@@ -113,8 +136,8 @@ func setup(owner_node: Node) -> void:
 	root.add_child(layout)
 	var left := _panel(layout,254)
 	left.add_child(_label("SALÓN DEL ALBA",16,GOLD))
-	left.add_child(_label("La expedición\ncomienza aquí",29,PAPER))
-	var opening := _label("Elige a tu heroína, prepara el equipo y parte al Mundo I.",16,SOFT)
+	left.add_child(_label("La próxima\nexpedición",29,PAPER))
+	var opening := _label("Elige a tu heroína, prepara el equipo y cruza las puertas del Alba.",16,SOFT)
 	opening.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(opening)
 	actions = VBoxContainer.new()
@@ -228,10 +251,10 @@ func show_home() -> void:
 	_empty(actions)
 	_empty(roster)
 	hero_status.text = "CRIMSON BURST  ·  PERSONAJE DISPONIBLE"
-	_action(actions,"OpenRoster","Jugar   ›",show_roster,true)
+	_action(actions,"OpenRoster","Jugar   ›",func(): show_roster.call_deferred(),true)
 	_action(actions,"LobbyAbilityTree","Árbol de habilidades",director.toggle_progression)
 	_action(actions,"LobbyPractice","Entrenamiento",director._open_practice)
-	_action(roster,"LobbyRosterPeek","Plantel  ·  1 disponible",show_roster)
+	_action(roster,"LobbyRosterPeek","Plantel  ·  1 disponible",func(): show_roster.call_deferred())
 	refresh_loadout()
 
 func show_roster() -> void:
@@ -241,7 +264,7 @@ func show_roster() -> void:
 	hero_status.text = "ELIGE A TU PERSONAJE"
 	var choose := _action(roster,"SelectAlise","01   Alise  ·  Pistolera",_select_alise,true)
 	select_button = _action(actions,"ConfirmHero","Elegir misión   ›",director._open_lobby_maps,true)
-	_action(actions,"RosterBack","Volver al inicio",show_home)
+	_action(actions,"RosterBack","Volver al inicio",func(): show_home.call_deferred())
 	select_button.disabled = selected_hero != &"alise"
 	if not select_button.disabled:
 		choose.text = "01   Alise  ·  Seleccionada"
@@ -257,7 +280,8 @@ func _toggle_lancer() -> void:
 
 func refresh_loadout() -> void:
 	var p: Node = director.progression
-	build_level.text = "Nivel %d  ·  %d HP" % [p.level,p.max_health()]
+	title_progress.text = "MUNDO I   /   PROGRESO NV. %d" % p.level
+	build_level.text = "Alise Nv. %d  ·  %d HP" % [p.level,p.max_health()]
 	weapon_button.text = "%s  ›" % p.WEAPON_NAMES[p.equipped_weapon]
 	team_toggle.text = "Compañero: Lancero" if p.lancer_support_enabled else "Compañero: Solo"
 	team_note.text = "Mundo I · Dispara cuando el Lancero levante a un esbirro." if p.lancer_support_enabled else "Los cambios se aplican al entrar a una misión."
