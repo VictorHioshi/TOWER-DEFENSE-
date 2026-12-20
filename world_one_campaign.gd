@@ -11,7 +11,13 @@ const MAPS := [
 const EXIT_X := 2030.0
 const PATROL_VARIANTS := [0,1,0,1,2]
 const PATROL_HEALTH := [350,350,350,500,500]
-const PATROL_POSITIONS := [760.0,1015.0,1240.0,1495.0,1765.0]
+const WAVE_COUNTS := [5,6,9]
+const WAVE_GAP := 0.36
+# Variant, vitality. The final entry is the sole elite.
+const REINFORCEMENTS := [
+	[[0,350],[1,350],[2,430],[0,350],[1,410],[0,350]],
+	[[1,390],[0,350],[2,440],[0,370],[1,450],[0,390],[1,500],[0,400],[2,500]],
+]
 # Traversal patrols use relative positions so a shorter map preserves cadence.
 # [position fraction, fighter variant, HP]; each fight is a regular esbirro.
 const TRAVERSAL_PATROLS := {
@@ -36,6 +42,8 @@ var cleared: Dictionary
 var roaming_patrol: Array[Dictionary] = []
 var live_foes: Array[Dictionary] = []
 var next_patrol := 0
+var wave_number := 0
+var wave_gap_left := WAVE_GAP
 var primary_foe: Node
 var patrol_engaged := false
 var seals: Array[Node2D] = []
@@ -269,6 +277,8 @@ func play_map(index: int) -> void:
 	roaming_patrol.clear()
 	live_foes.clear()
 	next_patrol = 0
+	wave_number = 0
+	wave_gap_left = WAVE_GAP
 	patrol_engaged = false
 	seals.clear()
 	gate = null
@@ -305,8 +315,13 @@ func play_map(index: int) -> void:
 		gate.position = Vector2(EXIT_X,610.0)
 		arena.add_child(gate)
 		if index == 1:
-			for i in range(PATROL_VARIANTS.size()):
-				roaming_patrol.append({"x":PATROL_POSITIONS[i],"variant":PATROL_VARIANTS[i],"hp":PATROL_HEALTH[i]})
+			for i in PATROL_VARIANTS.size():
+				roaming_patrol.append({"variant":PATROL_VARIANTS[i],"hp":PATROL_HEALTH[i]})
+			for wave in REINFORCEMENTS:
+				for fighter in wave:
+					roaming_patrol.append({"variant":fighter[0],"hp":fighter[1]})
+			roaming_patrol.back()["elite"] = true
+			_spawn_wave()
 			_update_roaming_patrol(0.0)
 		else:
 			for entry: Array in TRAVERSAL_PATROLS[index]:
@@ -325,14 +340,35 @@ func _hide_foe(actor: Node) -> void:
 	actor.hp = 0
 	actor.remove_from_group(&"training_boss")
 
-func _spawn_foe(encounter: Dictionary) -> void:
+func _spawn_wave() -> void:
+	var count: int = WAVE_COUNTS[wave_number]
+	# Keep every reinforcement outside Alise's immediate melee circle.
+	# Spare slots let the same formation work when she is against either wall.
+	var center := clampf(alise.position.x,790.0,1450.0)
+	var slots: Array[float] = []
+	for i in range(-6,7):
+		var x := center + float(i)*82.0
+		if absf(x-alise.position.x)>=125.0:
+			slots.append(x)
+	var start := maxi(0,floori((slots.size()-count)*0.5))
+	wave_number += 1
+	wave_gap_left = WAVE_GAP
+	for i in count:
+		var encounter: Dictionary = roaming_patrol[next_patrol]
+		encounter["x"] = slots[start+i]
+		next_patrol += 1
+		_spawn_foe(encounter,i)
+
+func _spawn_foe(encounter: Dictionary, wave_slot := -1) -> void:
 	var actor: Node2D = Node2D.new()
 	actor.name = "Esbirro%d" % next_patrol
 	actor.set_script(load("res://world_one_boss.gd"))
 	var x: float = encounter.x
 	actor.position = Vector2(x,gate.position.y)
 	actor.facing = -1.0 if alise.position.x <= x else 1.0
-	actor.configure_world_variant(encounter.variant,encounter.hp)
+	actor.configure_world_variant(encounter.variant,encounter.hp,encounter.get("elite",false))
+	if wave_slot >= 0:
+		actor.set_wave_arrival(wave_slot)
 	actor.set_roam_window(x-204.0,minf(x+226.0,gate.position.x-36.0))
 	arena.add_child(actor)
 	actor.reset_physics_interpolation()
@@ -366,7 +402,7 @@ func _update_roaming_patrol(dt: float) -> void:
 			hud_owner = actor
 			near = dx
 			danger = warning
-	while live_foes.size()<ACTIVE_CAP and next_patrol<roaming_patrol.size():
+	while current_map!=1 and live_foes.size()<ACTIVE_CAP and next_patrol<roaming_patrol.size():
 		var entry := roaming_patrol[next_patrol]
 		if alise.position.x < float(entry.x)-PATROL_WAKE_RANGE:
 			break
@@ -374,6 +410,12 @@ func _update_roaming_patrol(dt: float) -> void:
 		_spawn_foe(entry)
 		if not is_instance_valid(hud_owner):
 			hud_owner = live_foes.back().node
+	if current_map == 1 and live_foes.is_empty() and wave_number < WAVE_COUNTS.size():
+		wave_gap_left = maxf(0.0,wave_gap_left-dt)
+		if wave_gap_left == 0.0:
+			_spawn_wave()
+			hud_owner = live_foes.front().node
+		refresh_goal()
 	patrol_engaged = not live_foes.is_empty()
 	boss = hud_owner if is_instance_valid(hud_owner) else primary_foe
 	if is_instance_valid(hud_owner):
@@ -408,18 +450,19 @@ func refresh_goal() -> void:
 	match current_map:
 		0: status_label.text = "Arena de siempre"
 		1:
-			status_label.text = "Esbirros  ·  %d/%d%s" % [defeated,PATROL_VARIANTS.size(),"  ·  Salida abierta" if gate.unlocked else ""]
+			var extra := "  ·  Salida abierta" if gate.unlocked else ("  ·  Refuerzos" if live_foes.is_empty() else "")
+			status_label.text = "Oleada %d/%d  ·  Enemigos %d/%d%s" % [wave_number,WAVE_COUNTS.size(),defeated,roaming_patrol.size(),extra]
 		_: status_label.text = "Sellos %d/%d  ·  Esbirros %d/%d%s" % [picked,seals.size(),defeated,roaming_patrol.size(),
 			"  ·  Salida abierta" if gate.unlocked else ""]
 
 func finish_map() -> void:
-	if won:
+	if won or (current_map>0 and (not is_instance_valid(gate) or not gate.unlocked)):
 		return
 	won = true
 	progression.gain_xp(progression.dungeon_clear_xp(current_map))
 	cleared[current_map] = true
 	status_label.text = "Mundo I completado" if cleared.size() == 4 else "%s completado" % MAPS[current_map][0]
-	next_button.text = "Ver mapas" if current_map == 4 else "Siguiente etapa  →"
+	next_button.text = "Ver mapas" if current_map == 4 else "Siguiente etapa"
 	next_button.show()
 
 func advance() -> void:

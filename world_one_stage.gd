@@ -174,6 +174,11 @@ func _ready() -> void:
 	# Run after camera updates but do not mutate the camera/interpolation or game state.
 	process_priority = 90
 
+## The real landing deck remains the camera's lower visual anchor even after
+## the last esbirro disappears. Stages can move without assuming global Y=610.
+func landing_deck_world_y() -> float:
+	return to_global(Vector2(0.0,FLOOR_Y)).y
+
 func _process(_delta: float) -> void:
 	if panorama == null:
 		return

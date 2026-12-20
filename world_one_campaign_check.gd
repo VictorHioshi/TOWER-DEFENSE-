@@ -15,42 +15,58 @@ func ticks(count: int) -> void:
 		await physics_frame
 
 func verify() -> void:
-	var world = preload("res://world_one_campaign.tscn").instantiate()
+	var world = load("res://world_one_campaign.tscn").instantiate()
 	root.add_child(world)
 	await ticks(48)
 	check(world.current_map == 1 and world.alise.is_on_floor(), "World 1-1 is the playable starting stage")
 	check(world.boss.world_variant == 0 and world.boss.encounter_role() == &"esbirro"
 		and world.boss.hp == world.boss.max_health() and world.boss.hp == 350
-		and world.status_label.text.begins_with("Esbirros") and not world.gate.unlocked, "1-1 opens on a regular ivory unit, not a boss")
+		and world.status_label.text.begins_with("Oleada 1/3") and not world.gate.unlocked, "1-1 opens on a regular ivory unit, not a boss")
 	var p: Vector2 = world.alise.position
 	world.toggle_menu()
 	check(world.menu.visible and world.arena.process_mode == Node.PROCESS_MODE_DISABLED, "map menu pauses gameplay without remaking the arena")
 	await ticks(10)
 	check(world.alise.position.is_equal_approx(p), "menu leaves the player's position alone")
 	world.toggle_menu()
+	var counts := [5,6,9]
 	var wanted_health := [350,350,350,500,500]
-	check(world.PATROL_VARIANTS.size()==wanted_health.size(), "five regular foes")
-	var cap := 0
+	check(world.roaming_patrol.size()==20, "twenty total combatants")
 	world.alise.set_physics_process(false)
-	for i in range(wanted_health.size()):
-		world.alise.position.x = world.PATROL_POSITIONS[mini(i+1,wanted_health.size()-1)]-140.0
-		await ticks(3)
-		cap = maxi(cap,world.live_foes.size())
-		check(world.live_foes.size()<=2 and not world.live_foes.is_empty(),"bounded live encounter")
-		var enemy = world.live_foes[0].node
-		check(enemy.world_variant==world.PATROL_VARIANTS[i] and enemy.hp==wanted_health[i] and enemy.armor_protecting()==(i==4),
-			"correct variant and exact health for each of five original foes")
-		if i==0 and world.live_foes.size()==2:
-			var other = world.live_foes[1].node
-			check(is_instance_valid(other) and other!=enemy and other.flight_height>70,"two separate enemies with a visibly high Gryphon")
-			enemy.mode = enemy.SLAM_READY
-			check(not other._has_attack_slot(),"one committed telegraph at a time")
-			enemy.mode = enemy.PURSUE
-		enemy.accept_damage(10_000)
-		await ticks(29)
-		check(world.defeated==i+1,"each independent defeat counted once")
-	check(cap==2,"two foes appear together")
-	check(not world.won and world.gate.unlocked, "clearing the patrol opens the 1-1 exit, not an automatic victory")
+	var cumulative := 0
+	for wave in counts.size():
+		check(world.wave_number==wave+1 and world.live_foes.size()==counts[wave]
+			and get_nodes_in_group("training_boss").size()==counts[wave],
+			"wave %d spawns every member together" % (wave+1))
+		var snapshot: Array = world.live_foes.duplicate()
+		if snapshot.size() != counts[wave]: break
+		var slots := {}
+		for i in snapshot.size():
+			var enemy = snapshot[i].node
+			check(not slots.has(enemy.position.x),"each wave slot has its own starting position")
+			slots[enemy.position.x] = true
+			if wave==0:
+				check(enemy.world_variant==world.PATROL_VARIANTS[i] and enemy.hp==wanted_health[i],
+					"first wave preserves exact original HP and variants")
+			var special: bool = wave==2 and i==snapshot.size()-1
+			check(enemy.encounter_role()==(&"especial" if special else &"esbirro"),"only the last actor is special")
+			if special:
+				check(enemy.hp==500 and enemy.armor_protecting() and enemy._lance_reach()>enemy.GUARD_REACH,
+					"elite has armor and a distinct, longer attack")
+				enemy.mode = enemy.SLAM_READY
+				check(enemy.forecast_progress()>=0.0 and not snapshot[0].node._has_attack_slot(),
+					"elite uses the same exclusive attack telegraph")
+				enemy.mode = enemy.PURSUE
+		for i in snapshot.size()-1:
+			snapshot[i].node.accept_damage(10_000)
+		await ticks(73)
+		check(world.defeated==cumulative+snapshot.size()-1 and world.wave_number==wave+1 and not world.gate.unlocked
+			and world.live_foes.size()==1,"last living foe prevents reinforcements and exit")
+		snapshot.back().node.accept_damage(10_000)
+		await ticks(49)
+		cumulative += counts[wave]
+		check(world.defeated==cumulative,"each casualty counted once")
+	check(not world.won and world.gate.unlocked and world.defeated==20,"all three waves open the gate without automatically finishing")
+
 	world.alise.position.x = world.EXIT_X
 	await ticks(3)
 	check(world.won and world.next_button.visible and world.cleared.has(1), "reaching the open exit completes 1-1")
@@ -87,5 +103,5 @@ func verify() -> void:
 	check(world.current_map == 0 and world.alise.is_on_floor() and world.boss.hud.visible
 		and world.boss.hud.text.begins_with("GÓLEM CATEDRAL") and get_nodes_in_group("training_boss").size() == 1, "original cathedral is intact and reachable from selector")
 	if not failed:
-		print("Mundo I: patrulla de cinco en 1-1; 3/4/4 encuentros por aproximación en 1-2/3/4; sellos, guardas y salida; Catedral original.")
+		print("Mundo I: oleadas 5/6/9 con un solo especial en 1-1; 3/4/4 encuentros por aproximación en 1-2/3/4; sellos, guardas y salida; Catedral original.")
 	quit(1 if failed else 0)

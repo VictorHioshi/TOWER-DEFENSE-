@@ -23,6 +23,10 @@ const GUARD_WARNING := 0.83
 const GUARD_REACH := 129.0
 const GUARD_RECOVERY := 0.99
 const ROLE: StringName = &"esbirro"
+const ELITE_INK := Color("#ff9eec")
+const ELITE_WARNING := 1.02
+const ELITE_REACH := 158.0
+const ELITE_RECOVERY := 1.17
 const LANCE_WARNING := 0.62
 const LANCE_RECOVERY := 0.74
 const LANCE_RANGE := 101.0
@@ -49,11 +53,17 @@ var ground_min := -420.0
 var ground_max := 1890.0
 var wave_health := 350
 var approach_speed := 0.0
+var elite := false
+var wave_participant := false
+var arrival_left := 0.0
 var guard_glint := 0.0
 var gust_resolved := false
 
-func configure_world_variant(variant: int, vitality := 0) -> void:
+func configure_world_variant(variant: int, vitality := 0, special := false) -> void:
 	world_variant = clampi(variant,KNIGHT,ARMORED)
+	elite = special and world_variant == ARMORED
+	wave_participant = false
+	arrival_left = 0.0
 	wave_health = vitality if vitality>0 else VITALITY[world_variant]
 	hp = max_health()
 	mode = PURSUE
@@ -85,22 +95,28 @@ func set_roam_window(min_x: float,max_x: float) -> void:
 		ground_min = roam_min
 		ground_max = roam_max
 
+func set_wave_arrival(slot: int) -> void:
+	wave_participant = true
+	arrival_left = 0.27+float(slot%4)*0.13
+	charge_cooldown += float(slot%4)*0.34 if world_variant==GRYPHON else 0.0
+
 func max_health() -> int:
 	return wave_health
 
 func encounter_role() -> StringName:
-	return ROLE
+	return &"especial" if elite else ROLE
 
 func variant_name() -> String:
+	if elite: return "CENTINELA DE MARFIL"
 	match world_variant:
 		GRYPHON: return "GRIFO DE ZAFIRO"
 		ARMORED: return "GUARDIA ACORAZADO"
 	return "LANCERO DE MARFIL"
 
 func _lance_windup() -> float:
-	return GUARD_WARNING if world_variant==ARMORED else LANCE_WARNING
+	return ELITE_WARNING if elite else GUARD_WARNING if world_variant==ARMORED else LANCE_WARNING
 func _lance_reach() -> float:
-	return GUARD_REACH if world_variant==ARMORED else LANCE_RANGE
+	return ELITE_REACH if elite else GUARD_REACH if world_variant==ARMORED else LANCE_RANGE
 func armor_protecting() -> bool:
 	return world_variant==ARMORED and hp>0 and mode!=SLAM_RECOVER
 
@@ -163,6 +179,11 @@ func _physics_process(dt: float) -> void:
 	charge_cooldown = maxf(0.0,charge_cooldown-dt)
 	guard_glint = maxf(0.0,guard_glint-dt)
 	moving = false
+	if arrival_left > 0.0:
+		arrival_left = maxf(0.0,arrival_left-dt)
+		_update_visual(dt)
+		queue_redraw()
+		return
 	var dx: float = player.global_position.x-global_position.x
 	if world_variant != GRYPHON:
 		_lancer_step(dt,dx)
@@ -183,13 +204,25 @@ func _has_attack_slot() -> bool:
 			return false
 	return true
 
+func _ground_wave_pace(dx: float, pace: float) -> float:
+	if not wave_participant:
+		return pace
+	var nearest := INF
+	for peer in get_tree().get_nodes_in_group(&"training_boss"):
+		if peer == self or peer.hp<=0 or not peer.has_method(&"encounter_role") or peer.world_variant==GRYPHON:
+			continue
+		var step: float = (peer.global_position.x-global_position.x)*facing
+		if step>0.0 and step<absf(dx):
+			nearest = minf(nearest,step)
+	return pace*smoothstep(51.0,94.0,nearest) if nearest<94.0 else pace
+
 func _lancer_step(dt: float, dx: float) -> void:
 	match mode:
 		PURSUE:
 			facing = signf(dx) if absf(dx)>1.0 else facing
 			if absf(dx)>_lance_reach()*0.76:
 				var pace := 79.0 if world_variant==ARMORED else 108.0
-				approach_speed = move_toward(approach_speed,facing*pace,dt*510.0)
+				approach_speed = move_toward(approach_speed,facing*_ground_wave_pace(dx,pace),dt*510.0)
 				var before := position.x
 				position.x = clampf(position.x+approach_speed*dt,ground_min,ground_max)
 				var travelled := absf(position.x-before)
@@ -208,9 +241,9 @@ func _lancer_step(dt: float, dx: float) -> void:
 				clock = 0.0
 				var along := dx*facing
 				if along >= -14.0 and along <= _lance_reach() and _in_lance_height():
-					player.receive_hit(13 if world_variant==ARMORED else LANCE_DAMAGE,global_position+Vector2(facing*17.0,-42.0))
+					player.receive_hit(17 if elite else 13 if world_variant==ARMORED else LANCE_DAMAGE,global_position+Vector2(facing*17.0,-42.0))
 		SLAM_RECOVER:
-			if clock >= (GUARD_RECOVERY if world_variant==ARMORED else LANCE_RECOVERY):
+			if clock >= (ELITE_RECOVERY if elite else GUARD_RECOVERY if world_variant==ARMORED else LANCE_RECOVERY):
 				mode = PURSUE
 				clock = 0.0
 
@@ -350,7 +383,7 @@ func _lance_forecast(on: CanvasItem,basis: Transform2D,t: float,foreground: bool
 	on.draw_set_transform_matrix(basis)
 	var near := -14.0*facing
 	var far := _lance_reach()*facing
-	var ink := Color(GOLD_ART,0.17+0.15*t)
+	var ink := Color(ELITE_INK if elite else GOLD_ART,0.17+0.15*t)
 	on.draw_colored_polygon(PackedVector2Array([Vector2(near,-13),Vector2(far,-13),Vector2(far,3),Vector2(near,3)]),ink)
 	if foreground:
 		on.draw_line(Vector2(near,-8),Vector2(far,-8),Color("#131426"),6.0,true)
@@ -360,7 +393,11 @@ func _lance_forecast(on: CanvasItem,basis: Transform2D,t: float,foreground: bool
 		var arrow := PackedVector2Array([Vector2(x-10.0*facing,-20),Vector2(x,-7),Vector2(x-10.0*facing,7)])
 		if foreground:
 			on.draw_polyline(arrow,Color("#131426"),6.0,true)
-		on.draw_polyline(arrow,GOLD_ART,2.4,true)
+		on.draw_polyline(arrow,ELITE_INK if elite else GOLD_ART,2.4,true)
+	if elite:
+		on.draw_line(Vector2(near,0),Vector2(far,0),Color(ELITE_INK,0.7),2.0,true)
+		for edge in [near,far]:
+			on.draw_line(Vector2(edge,-18),Vector2(edge,4),ELITE_INK,2.4,true)
 	on.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 func _place_hud() -> void:
@@ -370,7 +407,7 @@ func _place_hud() -> void:
 func _update_hud() -> void:
 	if not is_instance_valid(hud):
 		return
-	hud.text = "ESBIRRO · %s\nALISE %d/100" % [variant_name(),player.health]
+	hud.text = "%s · %s\nALISE %d/100" % ["ESPECIAL" if elite else "ESBIRRO",variant_name(),player.health]
 	health_bar.value = hp
 	var cue := ""
 	var color := Color("#ffd8a9")
@@ -381,7 +418,11 @@ func _update_hud() -> void:
 		cue = "PICADO DEL GRIFO  ·  SALTA O ESQUIVA" if world_variant == GRYPHON else "CARGA DE LA LANZA  ·  SALTA O ESQUIVA"
 		color = AIR_INK if world_variant == GRYPHON else GOLD_ART
 	elif mode == SLAM_READY:
-		cue = "GOLPE ACORAZADO  ·  SALTA O RETROCEDE" if world_variant==ARMORED else "LANZA A RAS DE SUELO  ·  SALTA O RETROCEDE"
+		if elite:
+			cue = "ESTOCADA DEL CENTINELA  ·  SALTA O RETROCEDE"
+			color = ELITE_INK
+		else:
+			cue = "GOLPE ACORAZADO  ·  SALTA O RETROCEDE" if world_variant==ARMORED else "LANZA A RAS DE SUELO  ·  SALTA O RETROCEDE"
 	elif mode==CHARGE_RECOVER and empowered_dive() and not gust_resolved:
 		cue = "RÁFAGA DE VIENTO  ·  SALTA O RETROCEDE"
 		color = AIR_INK
@@ -415,7 +456,7 @@ func _update_visual(dt: float) -> void:
 		var breath := 0.022*sin(visual_time*9.0)
 		magnify = Vector2(1.0+breath,1.0-breath*0.63)
 	else:
-		picture.modulate = Color("#d0afb0") if world_variant==ARMORED else Color.WHITE
+		picture.modulate = Color("#e7b2e6") if elite else Color("#d0afb0") if world_variant==ARMORED else Color.WHITE
 		var weight := sin(stride*TAU*2.0) if moving else sin(visual_time*3.4)*0.24
 		magnify = Vector2(1.0+weight*0.015,1.0-weight*0.025)
 		if mode == SLAM_READY or mode == CHARGE_READY:
@@ -455,23 +496,25 @@ func _power_silhouettes() -> void:
 		var hit := 1.0-smoothstep(0.025,0.23,clock)
 		var head := Vector2(facing*_lance_reach(),-28.0)
 		var hilt := Vector2(facing*17.0,-43.0)
-		var tint := ARMOR_INK if world_variant==ARMORED else GOLD_ART
+		var tint := ELITE_INK if elite else ARMOR_INK if world_variant==ARMORED else GOLD_ART
 		draw_line(hilt,head,Color(tint,hit*0.75),7.0 if world_variant==ARMORED else 4.2,true)
 		draw_line(hilt.lerp(head,0.45),head,Color("#fff3d7",hit),2.2,true)
 	if world_variant == ARMORED and armor_protecting():
 		var hub := Vector2(facing*31.0,-71.0)
 		var shine := clampf(guard_glint/0.17,0.0,1.0)
 		draw_arc(hub,24.0,-1.08+PI*(0.0 if facing>0.0 else 1.0),1.08+PI*(0.0 if facing>0.0 else 1.0),
-			20,Color(ARMOR_INK,0.51+shine*0.46),2.8+shine*2.5,true)
+			20,Color(ELITE_INK if elite else ARMOR_INK,0.51+shine*0.46),2.8+shine*2.5,true)
 
 func _draw() -> void:
 	if hp > 0:
 		draw_forecast_on(self,Transform2D.IDENTITY)
 		_power_silhouettes()
 		var y := (-168.0 if world_variant==GRYPHON else -144.0)-flight_height
-		var tint := AIR_INK if world_variant==GRYPHON else GOLD_ART
+		var tint := ELITE_INK if elite else AIR_INK if world_variant==GRYPHON else GOLD_ART
 		draw_rect(Rect2(-24,y,48,5),Color("#131426"))
 		draw_rect(Rect2(-23,y+1,46.0*float(hp)/float(max_health()),3),tint)
+		if elite:
+			draw_polyline(PackedVector2Array([Vector2(0,y-18),Vector2(7,y-12),Vector2(0,y-5),Vector2(-7,y-12),Vector2(0,y-18)]),ELITE_INK,2.4,true)
 	draw_set_transform(Vector2(0,1),0.0,Vector2(1.0,0.19))
 	draw_circle(Vector2.ZERO,33.0+flight_height*0.12,Color(0.06,0.10,0.13,0.56-flight_height*0.004),true)
 	draw_set_transform(Vector2.ZERO)

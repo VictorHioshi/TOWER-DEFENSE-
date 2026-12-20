@@ -9,12 +9,17 @@ const MAX_PAN := 142.0
 # and the telegraph/landing floor below, not only the two actor centers.
 const AIR_MIN_ZOOM := 1.30
 const AIR_COMFORT_ZOOM := 1.44
+# Open playground framing is only for traversal between fights and cleared
+# gates: no foe needs to be held large, so the camera can show the full deck.
+const ROUTE_AIR_MIN_ZOOM := 1.12
+const ROUTE_FLOOR_ROOM := 80.0
 const AIR_ACTOR_HEAD := 66.0
 const AIR_FLOOR_ROOM := 52.0
 const AIR_X_EDGE := 60.0
 const BOOTS_Y := 50.0
 @onready var alise = get_parent()
 @onready var golem = get_node_or_null("../../Golem")
+@onready var world_terrain = get_node_or_null("../../WorldOneTerrain")
 
 func _ready() -> void:
 	process_physics_priority = 18
@@ -52,14 +57,15 @@ static func framing(view_width: float, vx: float, intent: float, dash: bool,
 	return Vector2(clampf(lead,-MAX_PAN,MAX_PAN),target_zoom)
 
 static func aerial_framing(view_height: float, ground_zoom: float, floor_delta: float, vertical_speed: float,
-		current_zoom: float = INF) -> Vector2:
+		current_zoom: float = INF, minimum_zoom: float = AIR_MIN_ZOOM,
+		floor_room: float = AIR_FLOOR_ROOM) -> Vector2:
 	var rising_hint := clampf(minf(0.0, vertical_speed) * 0.10, -44.0, 0.0)
 	var head := -AIR_ACTOR_HEAD + rising_hint
-	var floor_line := floor_delta + AIR_FLOOR_ROOM
+	var floor_line := floor_delta + floor_room
 	var fit := view_height / maxf(1.0, floor_line - head + 24.0)
 	var progress := smoothstep(28.0, 108.0, floor_delta - BOOTS_Y)
 	var comfort := lerpf(ground_zoom, AIR_COMFORT_ZOOM, progress)
-	var zoom_target := clampf(minf(comfort, fit), AIR_MIN_ZOOM, ground_zoom)
+	var zoom_target := clampf(minf(comfort, fit), minimum_zoom, ground_zoom)
 	var half := view_height / (2.0 * (current_zoom if is_finite(current_zoom) else zoom_target))
 	var lowest_center := floor_line - half
 	var highest_center := head + half
@@ -113,11 +119,29 @@ func _physics_process(dt: float) -> void:
 	var plan := framing(view.x, alise.get_real_velocity().x, alise.intent_axis, alise.state == &"dash", dx, lane)
 	var near := is_finite(dx) and absf(dx) <= 580.0
 	var floor_delta: float = (target.global_position.y - alise.global_position.y) if is_instance_valid(target) and near else 0.0
-	var is_aerial: bool = near and not alise.is_on_floor() and floor_delta > BOOTS_Y + 12.0
+	var world_stage := is_instance_valid(world_terrain)
+	var route_only := not near and world_stage
+	if world_stage:
+		floor_delta = world_terrain.landing_deck_world_y() - alise.global_position.y
+	var on_floor: bool = alise.is_on_floor()
+	# A hero already standing on one of World 1's raised ledges still needs the
+	# deck below as context. At deck level or in ordinary combat, retain parity.
+	var elevated_route: bool = world_stage and floor_delta > BOOTS_Y + 72.0
+	var combat_air: bool = near and (not on_floor or elevated_route) and floor_delta > BOOTS_Y + 12.0
+	var route_air: bool = route_only and floor_delta > BOOTS_Y + 12.0 and (not on_floor or floor_delta > BOOTS_Y + 72.0)
+	var is_aerial := combat_air or route_air
+	# High platforms in World 1 can add a full ledge's height to the double
+	# jump during an active fight. Widen progressively only in that case:
+	# ground duels, ordinary jumps, and Cathedral keep their authored size.
+	var route_fit := 1.0 if route_air else 0.0
+	if combat_air and world_stage:
+		route_fit = smoothstep(185.0,345.0,floor_delta)
+	var air_minimum := lerpf(AIR_MIN_ZOOM,ROUTE_AIR_MIN_ZOOM,route_fit)
+	var lower_room := lerpf(AIR_FLOOR_ROOM,ROUTE_FLOOR_ROOM,route_fit)
 	var vertical_speed: float = alise.get_real_velocity().y
 	var zoom_target := plan.y
 	if is_aerial:
-		zoom_target = aerial_framing(view.y, plan.y, floor_delta, vertical_speed).y
+		zoom_target = aerial_framing(view.y, plan.y, floor_delta, vertical_speed, INF, air_minimum, lower_room).y
 	# Open briskly for ascending Alise, but return gradually to the normal
 	# duel view. No writer of `offset` other than existing CombatFX.
 	var speed := (14.0 if is_aerial else 9.5) if zoom_target < zoom.x else 4.5
@@ -126,8 +150,9 @@ func _physics_process(dt: float) -> void:
 	var x := plan.x
 	var y := Y_ANCHOR
 	if is_aerial:
-		y = aerial_framing(view.y, plan.y, floor_delta, vertical_speed, next_zoom).x
-		x = _aerial_look_ahead(view.x, next_zoom, plan.x, dx, lane)
+		y = aerial_framing(view.y, plan.y, floor_delta, vertical_speed, next_zoom, air_minimum, lower_room).x
+		if combat_air:
+			x = _aerial_look_ahead(view.x, next_zoom, plan.x, dx, lane)
 	elif active_warning and near:
 		# Retain the published warning composition on the ground.
 		var up_lead := clampf(minf(0.0, vertical_speed) * 0.12, -52.0, 0.0)

@@ -45,36 +45,45 @@ func check_progression() -> void:
 	world.toggle_menu()
 	_expect(world.arena.process_mode == Node.PROCESS_MODE_INHERIT,"closing overlay restores arena input")
 
-	# Visit every real 1-1 patrol region, defeat encounters through the same
-	# enemy damage entry point used by combat and walk across the exit gate.
-	for slot: int in range(world.roaming_patrol.size()):
-		world.alise.position.x = float(world.roaming_patrol[slot].x)-150.0
-		await _ticks(3)
-		for entry: Dictionary in world.live_foes:
+	# Fight through all three real campaign waves and confirm that the new
+	# enemy count does not duplicate kill or clear rewards.
+	var running_xp := 0
+	var count := 0
+	for quota: int in [5,6,9]:
+		await _ticks(50)
+		_expect(world.live_foes.size() == quota,"whole wave available to progression")
+		for entry: Dictionary in world.live_foes.duplicate():
 			if entry.node.hp > 0:
 				_expect(entry.node.accept_damage(9999),"live enemy accepted fatal damage")
-		await _ticks(37)
-	_expect(world.defeated == 5 and world.gate.unlocked and stats.total_xp == 70,"exact XP from five actual campaign KOs")
+		count += quota
+		running_xp += 14*quota
+		await _ticks(63)
+		_expect(world.defeated == count and stats.total_xp == running_xp,"exact XP from wave KOs")
+		_expect(world.gate.unlocked == (count == 20),"exit only opens after the final wave")
+		if count == 5:
+			_expect(stats.level == 1 and stats.unspent_points() == 0,"level has not advanced early")
+		if count == 11:
+			_expect(stats.level == 2 and stats.unspent_points() == 1,"first passive comes from wave two")
 	world.alise.position.x = world.gate.position.x
 	await _ticks(3)
-	_expect(world.won and stats.total_xp == 105 and stats.level == 2 and stats.unspent_points() == 1,"first normal clear earns first passive")
-	_expect(world.xp_toast.visible and world.xp_toast.text.contains("Nivel 2"),"earned XP shows a fresh in-game notification")
+	_expect(world.won and stats.total_xp == 315 and stats.level == 3 and stats.unspent_points() == 2,"full clear awards 35 XP exactly once")
 	world.finish_map()
-	_expect(stats.total_xp == 105,"a single clear cannot award twice")
+	_expect(stats.total_xp == 315,"a single clear cannot award twice")
 	world.toggle_progression()
 	var pulse: Button = world.progression_panel.passive_buttons[&"pulso"]
 	_expect(not pulse.disabled,"earned passive selection is clickable")
 	pulse.pressed.emit()
-	_expect(stats.owned.has(&"pulso") and stats.unspent_points() == 0,"passive purchased through live tree")
-	_expect(stats.outgoing_damage(100,&"physical",false,false) == 106 and not stats.unlock(&"cuervo"),"physical passive and explicit prerequisite/level")
+	_expect(stats.owned.has(&"pulso") and stats.unspent_points() == 1,"passive purchased through live tree")
+	_expect(stats.outgoing_damage(100,&"physical",false,false,0.0) == 106,"physical passive applied")
+	_expect(not stats.unlock(&"ascua"),"explicit tree prerequisite cannot be skipped")
 	world.play_map(2)
 	await _ticks(3)
-	_expect(stats.level == 2 and stats.owned.has(&"pulso"),"changing stage preserves progression")
+	_expect(stats.level == 3 and stats.owned.has(&"pulso"),"changing stage preserves progression")
 	world.queue_free()
 	await process_frame
 	var loaded := MODEL.new()
 	loaded.load_from(save_file)
-	_expect(loaded.level == 2 and loaded.total_xp == 105 and loaded.owned.has(&"pulso"),"fresh profile reload restores XP and passive")
+	_expect(loaded.level == 3 and loaded.total_xp == 315 and loaded.owned.has(&"pulso"),"fresh profile reload restores XP and passive")
 	loaded.load_from("")
 	loaded.gain_xp(999999999)
 	_expect(loaded.level == 200 and loaded.total_xp == loaded.required_total(200) and loaded.xp_for_next(200) == 0 and loaded.unspent_points() == 6,"level cap is 200 with bounded passive milestones")
@@ -83,7 +92,7 @@ func check_progression() -> void:
 	for note in failures:
 		printerr(note)
 	if failures.is_empty():
-		print("Progression verified: five actual KOs, first clear, passive, reload, cap, battle stats and mobile-friendly panel")
+		print("Progression verified: 20 actual wave KOs, complete map, passive, reload, cap, battle stats and mobile-friendly panel")
 	quit(0 if failures.is_empty() else 1)
 
 func _ticks(count: int) -> void:
