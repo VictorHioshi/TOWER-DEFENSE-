@@ -39,7 +39,7 @@ func verify() -> void:
 		var texture: Texture2D = rig.BURST_DASH if burst else rig.ArtFit.DASH_ATLAS
 		var image := texture.get_image()
 		var bounds: Array[Rect2i] = []
-		for i in range(6 if burst else 8):
+		for i in range(6 if burst else rig.ArtFit.DASH_COUNT):
 			bounds.append(solid_bounds(image, Rect2i(rig.atlas_cel_rect(texture, i) if burst else rig.ArtFit.dash_recipe(i).source)))
 		for direction in [1.0, -1.0]:
 			motor.position = Vector2(600, 560)
@@ -52,6 +52,7 @@ func verify() -> void:
 			motor.touch_dash = true
 			var all_cels := {}
 			var telemetry := []
+			var had_arc := false
 			var peak_crown := 0.0
 			var peak_width := 0.0
 			for _step in range(14):
@@ -59,6 +60,13 @@ func verify() -> void:
 				if rig.sprite_state != "dash":
 					continue
 				var frame: int = rig.sprite_frame
+				var fx = motor.get_node("HDVisual").motion_fx
+				var active_arc_count := 0
+				for mark in fx._marks:
+					if mark.life > 0.0 and mark.cue == fx.Cue.DASH_SLASH:
+						active_arc_count += 1
+				check(active_arc_count <= 1, "normal dash allocates at most one pooled arc")
+				had_arc = had_arc or active_arc_count == 1
 				var recipe: Dictionary = rig.burst_dash_echo() if burst else rig.base_dash_echo()
 				var other: Dictionary = rig.base_dash_echo() if burst else rig.burst_dash_echo()
 				check(rig.visual_facing == direction and signf(rig.global_transform.x.x) == direction,
@@ -77,7 +85,7 @@ func verify() -> void:
 				var crest := dest.position.y + (float(body.position.y) / source.size.y) * dest.size.y
 				var feet := dest.position.y + (float(body.end.y) / source.size.y) * dest.size.y
 				var width := float(body.size.x) / source.size.x * dest.size.x
-				var boot_plane := dest.position.y + (320.0 if burst else 296.0) / source.size.y * dest.size.y
+				var boot_plane: float = dest.position.y + (320.0 if burst else rig.ArtFit.DASH_BOOT_Y) / source.size.y * dest.size.y
 				var lift: float = rig.burst_hover_offset if burst else 0.0
 				check(absf(boot_plane - (50.0 - lift)) < 0.01 and absf(feet - (50.0 - lift)) < 1.5,
 					"live boot plane and recorded echo have the same exact art lift")
@@ -89,7 +97,8 @@ func verify() -> void:
 				peak_width = maxf(peak_width, width)
 				all_cels[art_frame] = true
 				telemetry.append([absf(float(motor.position.x) - x0), absf(motor.velocity.x), motor.dash_left, frame])
-			check(all_cels.size() == (6 if burst else 8), "all authored dash cels remain visible")
+			check(all_cels.size() == (6 if burst else rig.ArtFit.DASH_COUNT), "all authored dash cels remain visible")
+			check(had_arc != burst, "mid-dash arc is present only on the normal dash")
 			check(peak_crown < 101.0 and peak_width < 117.0, "oversized dash body escaped the fit")
 			if not trace.has(direction):
 				trace[direction] = telemetry

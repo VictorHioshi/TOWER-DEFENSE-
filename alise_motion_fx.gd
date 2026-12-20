@@ -8,8 +8,11 @@ const ROSE := Color("#ff929d")
 const GOLD := Color("#ffc06f")
 const CRIMSON := Color("#bd2b47")
 const DUST := Color("#b796aa")
+const DASH_DUST := Color("#d3b294")
+const SLASH_DARK := Color("#8f1439")
+const SLASH_HOT := Color("#ff365e")
 const CORE := Color("#ffe9be")
-enum Cue { START, END, DODGE, DOUBLE_JUMP, LAND, DEATH }
+enum Cue { START, END, DODGE, DOUBLE_JUMP, LAND, DEATH, DASH_SLASH }
 
 class Echo:
 	var life := 0.0
@@ -44,6 +47,7 @@ var _echo_cursor := 0
 var _mark_cursor := 0
 var _dust_cursor := 0
 var _last_echo := Vector2.INF
+var _slashed := false
 var _seed := 0
 
 func _ready() -> void:
@@ -60,9 +64,12 @@ func _wake() -> void:
 	set_process(true)
 	queue_redraw()
 
-func dash_sample(world_from_rig: Transform2D, texture: Texture2D, source: Rect2, dest: Rect2) -> void:
+func dash_sample(world_from_rig: Transform2D, texture: Texture2D, source: Rect2, dest: Rect2, pose_index := -1) -> void:
 	if not is_instance_valid(texture) or source.size.x <= 0.0 or source.size.y <= 0.0:
 		return
+	if pose_index >= 2 and not _slashed:
+		_slashed = true
+		_mark(world_from_rig.origin,signf(world_from_rig.x.x),Cue.DASH_SLASH,0.175,1.0)
 	if _last_echo != Vector2.INF and _last_echo.distance_squared_to(world_from_rig.origin) < ECHO_SPACING * ECHO_SPACING:
 		return
 	_last_echo = world_from_rig.origin
@@ -84,13 +91,14 @@ func _echo(world_from_rig: Transform2D, texture: Texture2D, source: Rect2, dest:
 
 func dash_start(at: Vector2, direction: float) -> void:
 	_last_echo = Vector2.INF
+	_slashed = false
 	_mark(at, direction, Cue.START, 0.19, 1.0)
-	_burst(at + Vector2(0, 35), direction, 8, 93.0, 0.27, 1.0, false)
+	_burst(at + Vector2(0, 35), direction, 8, 93.0, 0.27, 1.0, false, DASH_DUST)
 
 func dash_end(at: Vector2, direction: float) -> void:
 	_last_echo = Vector2.INF
 	_mark(at, direction, Cue.END, 0.22, 0.68)
-	_burst(at + Vector2(0, 32), direction, 5, 78.0, 0.22, 0.65, false)
+	_burst(at + Vector2(0, 32), direction, 5, 78.0, 0.22, 0.65, false, DASH_DUST)
 
 func dodge(at: Vector2, direction: float) -> void:
 	_mark(at, direction, Cue.DODGE, 0.22, 1.0)
@@ -129,7 +137,7 @@ func _mark(at: Vector2, direction: float, cue: int, duration: float, power: floa
 func _noise(index: int) -> float:
 	return fposmod(sin(float(index) * 21.78345) * 964.312, 1.0)
 
-func _burst(at: Vector2, direction: float, count: int, speed: float, duration: float, power: float, shard: bool) -> void:
+func _burst(at: Vector2, direction: float, count: int, speed: float, duration: float, power: float, shard: bool, base_tint := DUST) -> void:
 	if _dust.is_empty():
 		return
 	var origin := to_local(at)
@@ -145,7 +153,7 @@ func _burst(at: Vector2, direction: float, count: int, speed: float, duration: f
 		dust.duration = duration * lerpf(0.6, 1.0, q)
 		dust.life = dust.duration
 		dust.radius = lerpf(1.6, 5.7, k) * power
-		dust.tint = GOLD.lerp(CRIMSON, k * 0.76) if shard else DUST
+		dust.tint = GOLD.lerp(CRIMSON, k * 0.76) if shard else base_tint
 		dust.shard = shard
 	_wake()
 
@@ -208,6 +216,25 @@ func _draw_mark(mark: Mark) -> void:
 				var from := p + Vector2(s * -13.0*d, 11.0 + s*12.0)
 				draw_line(from, from + Vector2(-d*length*(1.0-absf(s)*0.25), s*6.0), Color(tint, a*0.70), 1.45, true)
 			draw_line(p + Vector2(-18*d, 4), p + Vector2(23*d, 0), Color(CORE, a*a*0.62), 2.6, true)
+		Cue.DASH_SLASH:
+			# Separate from the keyed character, so echoes never repeat the arc.
+			var radius := lerpf(40.0,59.0,t)
+			var turn := lerpf(-0.25,0.29,t)
+			var center := p + Vector2(-8.0*d*(0.65+t),3.0)
+			draw_set_transform(center, -0.21*d, Vector2(d*1.39,0.78))
+			var segments := [Vector2(3.38+turn,5.77+turn),Vector2(0.12+turn,1.98+turn)]
+			for segment: Vector2 in segments:
+				for j in 15:
+					var u := float(j)/15.0
+					var v := float(j+1)/15.0
+					var p0 := Vector2.from_angle(lerpf(segment.x,segment.y,u))*radius
+					var p1 := Vector2.from_angle(lerpf(segment.x,segment.y,v))*radius
+					var taper := pow(sin(PI*(u+v)*0.5),0.9)
+					draw_line(p0,p1,Color(SLASH_DARK,a*0.82),maxf(1.0,taper*9.0),true)
+					draw_line(p0,p1,Color(SLASH_HOT,a*0.92),maxf(1.0,taper*5.6),true)
+					if j > 3 and j < 11:
+						draw_line(p0,p1,Color(ROSE,a*0.86),maxf(0.8,taper*1.7),true)
+			draw_set_transform_matrix(Transform2D.IDENTITY)
 		Cue.DOUBLE_JUMP, Cue.LAND:
 			var extent := lerpf(13.0, 60.0 if mark.cue == Cue.DOUBLE_JUMP else 47.0, t) * mark.power
 			var tint := GOLD if mark.cue == Cue.DOUBLE_JUMP else DUST

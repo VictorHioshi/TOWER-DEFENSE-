@@ -93,12 +93,12 @@ func run() -> void:
 	await ticks(25)
 	check(kit.try_cast(&"recarga"), "buff activation accepted")
 	await ticks(3)
-	check(v.pose == v.Pose.SKILL and v.body.animation == &"habilidades_poses" and v.body.frame == 4 and kit.reload_left > 3.0,
+	check(v.pose == v.Pose.SKILL and v.body.animation == &"habilidades_referencia" and v.body.frame == 2 and kit.reload_left > 3.0,
 		"reuse supplied loading pose and original active buff")
 	await ticks(18)
 	var pos: Vector2 = p.global_position
 	p.receive_hit(20, pos + Vector2.RIGHT * 50)
-	check(v.body.animation == &"habilidades_poses" and v.body.frame == 3 and v.body.material != null and p.health == 80,
+	check(v.body.animation == &"golpe_recibido" and v.body.frame == 0 and v.body.material != null and p.health == 80,
 		"hurt presentation and single damage")
 	await ticks(58)
 	p.receive_hit(900, pos + Vector2.RIGHT * 50)

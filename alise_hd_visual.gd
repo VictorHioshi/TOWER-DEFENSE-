@@ -8,14 +8,18 @@ const RifleLook := preload("res://rifle_shot_presentation.gd")
 const FRAMES_PATH := "res://assets/alise/alise_active_sprite_frames.tres"
 const PROVISIONAL := {
 	Pose.IDLE: [&"ataque_pistola", 0],
-	Pose.HURT: [&"habilidades_poses", 3],
 }
 const SKILLS := {
-	&"reticula": Vector2(1, 0.25), &"ascuas": Vector2(2, 0.24),
-	&"recarga": Vector2(4, 0.14), &"danza": Vector2(0, 0.13),
-	&"ejecucion": Vector2(5, 0.25), &"escudo": Vector2(3, 0.13),
+	&"reticula": Vector2(1, 0.69), &"ascuas": Vector2(2, 0.24),
+	&"recarga": Vector2(4, 0.24), &"danza": Vector2(0, 0.13),
+	&"ejecucion": Vector2(5, 0.36), &"escudo": Vector2(3, 0.13),
 	&"burst": Vector2(7, 0.22), &"rafaga": Vector2(0, 0.12),
 }
+const HURT_CLIP := &"golpe_recibido"
+const SKILL_CLIP := &"habilidades_referencia"
+# Shared atlas coordinates measured from the character, not from the force of a VFX.
+const HURT_PIVOTS := [Vector2(200,429),Vector2(186,429),Vector2(179,428),Vector2(193,429)]
+const SKILL_PIVOTS := [Vector2(183,432),Vector2(175,432),Vector2(165,433),Vector2(167,433),Vector2(170,432),Vector2(160,432),Vector2(170,433),Vector2(171,431)]
 const DEFAULT_MUZZLE := Vector2(40.0, -25.0)
 const FOOT := Vector2(0.0, 50.0)
 const MEDIA_SIZE := {&"ataque_pistola": Vector2(298,319), &"ataque_pistola_b": Vector2(337,339)}
@@ -72,6 +76,7 @@ var shooting_dir := 1.0
 var shot_clip: StringName = ATTACKS[0]
 var skill_id: StringName = &""
 var skill_left := 0.0
+var reticle_pose_pulse := 0.0
 var skill_direction := 1.0
 var prev_grounded := false
 var prev_dash := false
@@ -119,6 +124,7 @@ func _ready() -> void:
 	material = glow # Only custom draw on this node; Body has its own blend/flash.
 	muzzle.position = DEFAULT_MUZZLE
 	kit.ability_fx.connect(_skill)
+	kit.reticle_round.connect(_on_reference_reticle_round)
 	_play_frame(PROVISIONAL[Pose.IDLE][0], 0, false)
 	_install_world_presenters.call_deferred()
 
@@ -166,12 +172,40 @@ func _skill(id: StringName, _at: Vector2, _target: Vector2, direction: float) ->
 		skill_left = SKILLS[id].y
 		skill_direction = direction
 
+func _on_reference_reticle_round(_a: Vector2, _b: Vector2, _dir: float, _index: int, _hit: bool) -> void:
+	if skill_id == &"reticula" and skill_left > 0.0:
+		reticle_pose_pulse = 0.065
+
+func _present_reference_skill(left: bool) -> void:
+	var elapsed: float = SKILLS[skill_id].y-skill_left
+	var cell := -1
+	match skill_id:
+		&"ejecucion":
+			cell = 0 if elapsed < 0.25 else 1
+		&"recarga":
+			cell = 2 if elapsed < 0.15 else 3
+		&"reticula":
+			cell = 5 if reticle_pose_pulse > 0.0 else 4
+		&"burst":
+			cell = 6 if elapsed < 0.08 else 7
+	var faces_left := skill_direction < 0.0 if skill_id in [&"reticula",&"ascuas"] else left
+	if cell < 0:
+		_play_frame(&"habilidades_poses",int(SKILLS[skill_id].x),faces_left)
+		return
+	_play_frame(SKILL_CLIP,cell,faces_left)
+	if skill_id == &"burst":
+		body.position.y -= 12.0*smoothstep(0.065,0.22,elapsed)
+
 func has_hd_body() -> bool:
 	return frames != null and body.visible
 
 func _clip_scale(clip: StringName) -> float:
 	# Keep the standing HD pack at the original locomotion body height.
 	var height_match: float = STANDING_SCALE[ATTACKS.find(clip)] if clip in ATTACKS else 1.0
+	if clip == HURT_CLIP:
+		height_match = 0.66
+	if clip == SKILL_CLIP:
+		height_match = 1.30
 	if clip == &"muerte" or clip == &"esquiva" or clip == &"habilidades_poses":
 		height_match = 0.77
 	return alise_screen_scale * ArtFit.SIZE * height_match / _source_density(clip).y
@@ -190,6 +224,9 @@ func _play_frame(clip: StringName, cell: int, left: bool) -> void:
 	body.offset = Vector2(0.0, -tex.get_height() * 0.5)
 	body.scale = Vector2(_source_density(clip).y / _source_density(clip).x, 1.0) * _clip_scale(clip)
 	body.position = FOOT
+	if clip in [HURT_CLIP,SKILL_CLIP]:
+		var anchor: Vector2 = (HURT_PIVOTS if clip == HURT_CLIP else SKILL_PIVOTS)[body.frame]
+		body.position += Vector2((tex.get_width()*0.5-anchor.x)*(-1.0 if left else 1.0),tex.get_height()-anchor.y)*body.scale
 	# Feet midpoint in atlas pixels (not a changing alpha box). B's wide
 	# drawing uses a shifted canvas origin; flip that correction explicitly.
 	var slot := ATTACKS.find(clip)
@@ -432,8 +469,8 @@ func notify_hurt(fatal: bool, source: Vector2) -> void:
 			vfx.flash_enemy(legacy if keep_stride and not body.visible else body)
 
 func _present_hurt(elapsed: float) -> void:
-	var tmp: Array = PROVISIONAL[Pose.HURT]
-	_play_frame(tmp[0], tmp[1] if elapsed < 0.12 else 6, motor.facing < 0.0)
+	var cell := 0 if elapsed < 0.04 else (1 if elapsed < 0.095 else (2 if elapsed < 0.145 else 3))
+	_play_frame(HURT_CLIP,cell,motor.facing < 0.0)
 	# The sheet supplies the reaction. Do not add a second full-body kick.
 	body.skew = 0.0
 
@@ -479,6 +516,7 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 	dodge_left = maxf(dodge_left-dt, 0.0)
 	land_left = maxf(land_left-dt, 0.0)
 	skill_left = maxf(skill_left-dt, 0.0)
+	reticle_pose_pulse = maxf(0.0,reticle_pose_pulse-dt)
 
 	var feet := to_global(FOOT)
 	if is_instance_valid(contact_shadow):
@@ -567,7 +605,7 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 		Pose.HURT:
 			_present_hurt(0.20 - hurt_left)
 		Pose.SKILL:
-			_play_frame(&"habilidades_poses", int(SKILLS[skill_id].x), skill_direction < 0.0 if skill_id in [&"reticula",&"ascuas"] else left)
+			_present_reference_skill(left)
 		_:
 			pass
 	_present_held_weapon()
@@ -606,7 +644,7 @@ func _resolve(vx: float, vy: float, grounded: bool, dashing: bool, jump_availabl
 		return Pose.LEGACY if kit.burst_left > 0.0 else Pose.RUN
 	if hurt_left > 0.0:
 		return Pose.HURT
-	if skill_left > 0.0 and (skill_id == &"burst" or kit.burst_left <= 0.0):
+	if skill_left > 0.0 and (skill_id == &"burst" or (kit.burst_left <= 0.0 and not (motor.attack_left > 0.0 and hd_stationary_shot))):
 		return Pose.SKILL
 	if kit.burst_left > 0.0:
 		return Pose.LEGACY
@@ -623,7 +661,7 @@ func _echo_dash() -> void:
 		return
 	var cel: Dictionary = legacy.base_dash_echo()
 	if not cel.is_empty():
-		motion_fx.dash_sample(legacy.global_transform, cel.texture, cel.source, cel.dest)
+		motion_fx.dash_sample(legacy.global_transform, cel.texture, cel.source, cel.dest, ArtFit.dash_frame(1.0-motor.dash_left/motor.DASH_TIME))
 
 func _draw() -> void:
 	if frames == null or pose != Pose.ATTACK or landing_shot_bridge:

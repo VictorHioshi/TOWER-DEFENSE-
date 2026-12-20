@@ -1,4 +1,4 @@
-[gd_resource type="SpriteFrames" load_steps=64 format=3]
+[gd_resource type="SpriteFrames" load_steps=78 format=3]
 
 [ext_resource type="Texture2D" path="res://assets/alise/ataque_pistola/atlas_detalle.png" id="1_ataque_pistola"]
 [ext_resource type="Texture2D" path="res://assets/alise/ataque_pistola_b/atlas_detalle.png" id="2_ataque_pistola_b"]
@@ -8,6 +8,9 @@
 [ext_resource type="Texture2D" path="res://assets/alise/salto/atlas_media.png" id="9_salto"]
 
 [ext_resource type="Texture2D" path="res://assets/alise/doble_salto/atlas_media.png" id="5_doble_salto"]
+
+[ext_resource type="Texture2D" path="res://assets/alise/reference/hurt_atlas.png" id="hurt_atlas"]
+[ext_resource type="Texture2D" path="res://assets/alise/reference/skill_atlas.png" id="skill_atlas"]
 
 [sub_resource type="AtlasTexture" id="doble_salto_00"]
 atlas = ExtResource("5_doble_salto")
@@ -313,6 +316,66 @@ atlas = ExtResource("9_salto")
 region = Rect2(884, 375, 276, 351)
 filter_clip = true
 
+[sub_resource type="AtlasTexture" id="golpe_recibido_0"]
+atlas = ExtResource("hurt_atlas")
+region = Rect2(0, 0, 360, 448)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="golpe_recibido_1"]
+atlas = ExtResource("hurt_atlas")
+region = Rect2(360, 0, 360, 448)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="golpe_recibido_2"]
+atlas = ExtResource("hurt_atlas")
+region = Rect2(720, 0, 360, 448)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="golpe_recibido_3"]
+atlas = ExtResource("hurt_atlas")
+region = Rect2(1080, 0, 360, 448)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="habilidades_referencia_0"]
+atlas = ExtResource("skill_atlas")
+region = Rect2(0, 0, 360, 448)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="habilidades_referencia_1"]
+atlas = ExtResource("skill_atlas")
+region = Rect2(360, 0, 360, 448)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="habilidades_referencia_2"]
+atlas = ExtResource("skill_atlas")
+region = Rect2(720, 0, 360, 448)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="habilidades_referencia_3"]
+atlas = ExtResource("skill_atlas")
+region = Rect2(1080, 0, 360, 448)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="habilidades_referencia_4"]
+atlas = ExtResource("skill_atlas")
+region = Rect2(0, 448, 360, 448)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="habilidades_referencia_5"]
+atlas = ExtResource("skill_atlas")
+region = Rect2(360, 448, 360, 448)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="habilidades_referencia_6"]
+atlas = ExtResource("skill_atlas")
+region = Rect2(720, 448, 360, 448)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="habilidades_referencia_7"]
+atlas = ExtResource("skill_atlas")
+region = Rect2(1080, 448, 360, 448)
+filter_clip = true
+
 [resource]
 animations = [{"frames": [{"duration": 1.0, "texture": SubResource("doble_salto_00")}, {"duration": 1.0, "texture": SubResource("doble_salto_01")}, {"duration": 1.0, "texture": SubResource("doble_salto_02")}, {"duration": 1.0, "texture": SubResource("doble_salto_03")}, {"duration": 1.0, "texture": SubResource("doble_salto_04")}, {"duration": 1.0, "texture": SubResource("doble_salto_05")}, {"duration": 1.0, "texture": SubResource("doble_salto_06")}, {"duration": 1.0, "texture": SubResource("doble_salto_07")}], "loop": false, "name": &"doble_salto", "speed": 12.0},
 {"frames": [{"duration": 1.0, "texture": SubResource("ataque_pistola_00")}, {"duration": 1.0, "texture": SubResource("ataque_pistola_01")}, {"duration": 1.0, "texture": SubResource("ataque_pistola_02")}, {"duration": 1.0, "texture": SubResource("ataque_pistola_03")}, {"duration": 1.0, "texture": SubResource("ataque_pistola_04")}, {"duration": 1.0, "texture": SubResource("ataque_pistola_05")}, {"duration": 1.0, "texture": SubResource("ataque_pistola_06")}, {"duration": 1.0, "texture": SubResource("ataque_pistola_07")}], "loop": false, "name": &"ataque_pistola", "speed": 14.0},
@@ -320,4 +383,7 @@ animations = [{"frames": [{"duration": 1.0, "texture": SubResource("doble_salto_
 {"frames": [{"duration": 1.0, "texture": SubResource("esquiva_00")}, {"duration": 1.0, "texture": SubResource("esquiva_01")}, {"duration": 1.0, "texture": SubResource("esquiva_02")}, {"duration": 1.0, "texture": SubResource("esquiva_03")}, {"duration": 1.0, "texture": SubResource("esquiva_04")}, {"duration": 1.0, "texture": SubResource("esquiva_05")}, {"duration": 1.0, "texture": SubResource("esquiva_06")}, {"duration": 1.0, "texture": SubResource("esquiva_07")}], "loop": false, "name": &"esquiva", "speed": 14.0},
 {"frames": [{"duration": 1.0, "texture": SubResource("habilidades_poses_00")}, {"duration": 1.0, "texture": SubResource("habilidades_poses_01")}, {"duration": 1.0, "texture": SubResource("habilidades_poses_02")}, {"duration": 1.0, "texture": SubResource("habilidades_poses_03")}, {"duration": 1.0, "texture": SubResource("habilidades_poses_04")}, {"duration": 1.0, "texture": SubResource("habilidades_poses_05")}, {"duration": 1.0, "texture": SubResource("habilidades_poses_06")}, {"duration": 1.0, "texture": SubResource("habilidades_poses_07")}], "loop": false, "name": &"habilidades_poses", "speed": 8.0},
 {"frames": [{"duration": 1.0, "texture": SubResource("muerte_00")}, {"duration": 1.0, "texture": SubResource("muerte_01")}, {"duration": 1.0, "texture": SubResource("muerte_02")}, {"duration": 1.0, "texture": SubResource("muerte_03")}, {"duration": 1.0, "texture": SubResource("muerte_04")}, {"duration": 1.0, "texture": SubResource("muerte_05")}, {"duration": 1.0, "texture": SubResource("muerte_06")}, {"duration": 1.0, "texture": SubResource("muerte_07")}], "loop": false, "name": &"muerte", "speed": 10.0},
-{"frames": [{"duration": 1.0, "texture": SubResource("salto_00")}, {"duration": 1.0, "texture": SubResource("salto_01")}, {"duration": 1.0, "texture": SubResource("salto_02")}, {"duration": 1.0, "texture": SubResource("salto_03")}, {"duration": 1.0, "texture": SubResource("salto_04")}, {"duration": 1.0, "texture": SubResource("salto_05")}, {"duration": 1.0, "texture": SubResource("salto_06")}, {"duration": 1.0, "texture": SubResource("salto_07")}], "loop": false, "name": &"salto", "speed": 10.0}]]
+{"frames": [{"duration": 1.0, "texture": SubResource("salto_00")}, {"duration": 1.0, "texture": SubResource("salto_01")}, {"duration": 1.0, "texture": SubResource("salto_02")}, {"duration": 1.0, "texture": SubResource("salto_03")}, {"duration": 1.0, "texture": SubResource("salto_04")}, {"duration": 1.0, "texture": SubResource("salto_05")}, {"duration": 1.0, "texture": SubResource("salto_06")}, {"duration": 1.0, "texture": SubResource("salto_07")}], "loop": false, "name": &"salto", "speed": 10.0},
+{"frames": [{"duration": 1.0, "texture": SubResource("golpe_recibido_0")}, {"duration": 1.0, "texture": SubResource("golpe_recibido_1")}, {"duration": 1.0, "texture": SubResource("golpe_recibido_2")}, {"duration": 1.0, "texture": SubResource("golpe_recibido_3")}], "loop": false, "name": &"golpe_recibido", "speed": 20.0},
+{"frames": [{"duration": 1.0, "texture": SubResource("habilidades_referencia_0")}, {"duration": 1.0, "texture": SubResource("habilidades_referencia_1")}, {"duration": 1.0, "texture": SubResource("habilidades_referencia_2")}, {"duration": 1.0, "texture": SubResource("habilidades_referencia_3")}, {"duration": 1.0, "texture": SubResource("habilidades_referencia_4")}, {"duration": 1.0, "texture": SubResource("habilidades_referencia_5")}, {"duration": 1.0, "texture": SubResource("habilidades_referencia_6")}, {"duration": 1.0, "texture": SubResource("habilidades_referencia_7")}], "loop": false, "name": &"habilidades_referencia", "speed": 15.0}
+]

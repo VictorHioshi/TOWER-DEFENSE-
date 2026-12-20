@@ -12,6 +12,10 @@ const GOLD := Color("#ffd274")
 const CORE := Color("#fff0ca")
 const ASH := Color("#82586b")
 const GLASS := Color("#ffc4a9")
+const CRIMSON_INK := Color("#24091c")
+const CRIMSON_EDGE := Color("#ff3964")
+const ROSE := Color("#ff80ac")
+const ROSE_CORE := Color("#fff1f8")
 const MAX_PARTICLES := 144
 const MAX_MOTIFS := 15
 const BURST_RELEASE := 0.22
@@ -828,6 +832,7 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 		&"recarga":
 			var chamber := _reload_chamber(player_at,d)
 			_infernal_ignition(chamber,d,t)
+			_draw_infernal_coat(player_at,d,t)
 			_reload_seal(chamber,t)
 		&"recarga_tiro":
 			var hot := 1.0-smoothstep(0.014,0.13,t)
@@ -851,6 +856,7 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 						GOLD,0.61+focus*0.34,2.2)
 				ray(a,b,(1.0-focus)*0.50,1.65,EMBER)
 			else:
+				_draw_ash_jet(a,b,d,t-0.25)
 				var after := clampf((t-0.25)/0.57,0.0,1.0)
 				_cracks(floor_at, after, fx.seed)
 				var fracture := 1.0-smoothstep(0.04,0.39,after)
@@ -984,6 +990,25 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 
 # The shield reads as a volume: dark refracted edge, thin rim, curved meridians,
 # and moving edge caustics. A clear center preserves Alise's silhouette.
+func _draw_ash_jet(origin: Vector2, impact: Vector2, heading: float, age: float) -> void:
+	var fade := 1.0-smoothstep(0.045,0.18,age)
+	if fade <= 0.025:
+		return
+	var delta := impact-origin
+	var axis := delta.normalized() if delta.length_squared() > 1.0 else Vector2(heading,0.0)
+	var normal := axis.orthogonal()
+	var nozzle := origin+axis*21.0+Vector2(0,-8.0)
+	var span := minf(240.0,maxf(36.0,delta.length()-21.0))
+	var tip := nozzle+axis*span*lerpf(0.72,1.0,smoothstep(0.0,0.075,age))
+	for i in range(3):
+		var side := float(i)-1.0
+		var bend := nozzle.lerp(tip,0.39+0.09*float(i))+normal*side*(9.0+24.0*age)
+		var edge := tip.lerp(nozzle,absf(side)*0.23)+normal*side*10.0
+		tapered_flame(nozzle,bend,edge,18.0-5.0*absf(side),Color(CRIMSON_INK,fade*0.76))
+		tapered_flame(nozzle,bend,edge,8.1-4.2*absf(side),Color(CRIMSON_EDGE,fade*0.72))
+	draw_line(nozzle,nozzle.lerp(tip,0.54),Color(ROSE_CORE,fade*0.83),1.8,true)
+	flare(nozzle,13.0,fade*0.72,CRIMSON_EDGE)
+
 func _reticle_mark(fx: Dictionary, age: float) -> void:
 	var beat: int = fx.last_shot
 	var aim: Vector2 = fx.to
@@ -1001,20 +1026,24 @@ func _reticle_mark(fx: Dictionary, age: float) -> void:
 	if beat < 3:
 		draw_line(muzzle,aim,Color(EMBER,beam*0.35),1.9,true)
 		draw_line(muzzle,aim,Color(CORE,beam),0.65,true)
+	# An upright oval seal and intersecting petals keep the target readable.
+	var ellipse := Vector2(0.61,1.0)
+	var outline := PackedVector2Array()
+	var petals := PackedVector2Array()
+	for i in range(29):
+		var angle := TAU*float(i)/28.0
+		outline.append(aim+Vector2.from_angle(angle)*ellipse*(r+5.0))
+	for i in range(5):
+		var angle := TAU*float(i)/4.0+spin*0.065
+		var spoke := Vector2.from_angle(angle)
+		petals.append(aim+spoke*ellipse*(r+11.0))
+	aura_line(outline,ROSE,fade*0.77,1.45)
+	aura_line(petals,ROSE,fade*0.77,1.25)
 	for i in range(4):
-		var angle := float(i)*PI*0.5+spin
-		arc(aim,r+9.0,angle-0.63,angle+0.07,EMBER,fade*0.94,4.5)
-		arc(aim,r,angle-0.44,angle+0.36,ORANGE,fade*0.94,1.65)
-		var spoke := Vector2.from_angle(float(i)*PI*0.5-spin)
-		var side := spoke.orthogonal()
-		var claw := aim+spoke*lerpf(47.0,16.0,lock)
-		aura_line(PackedVector2Array([claw+side*10+spoke*6,claw+side*6,claw-spoke*4,
-			claw-side*6,claw-side*10+spoke*6]),GLASS,fade*0.87,1.65)
-		var pip := aim+Vector2.from_angle(float(i)*PI*0.5+PI*0.25)*(r+15.0)
-		draw_circle(pip,3.1 if i > beat else 1.45,Color(GOLD if i==3 else CORE,fade*(0.82 if i>beat else 0.26)),true)
-	draw_line(aim-axis*8.0,aim+axis*8.0,Color(CORE,fade*0.82),1.1,true)
-	var normal := axis.orthogonal()
-	draw_line(aim-normal*8.0,aim+normal*8.0,Color(CORE,fade*0.82),1.1,true)
+		var pip := aim.lerp(petals[i],0.78)
+		draw_circle(pip,2.65 if i>beat else 1.35,Color(ROSE_CORE,fade*(0.85 if i>beat else 0.28)),true)
+	draw_line(aim-Vector2(r*0.77,0.0),aim+Vector2(r*0.77,0.0),Color(ROSE_CORE,fade*0.78),1.1,true)
+	draw_line(aim-Vector2(0.0,r*1.09),aim+Vector2(0.0,r*1.09),Color(ROSE_CORE,fade*0.63),1.1,true)
 
 func _reticle_discharge(from: Vector2, impact: Vector2, d: float, age: float, index: int, hit: bool) -> void:
 	var last := index == 3
@@ -1032,8 +1061,8 @@ func _reticle_discharge(from: Vector2, impact: Vector2, d: float, age: float, in
 	if shock <= 0.018:
 		return
 	var radius := lerpf(6.0,51.0 if last else 27.0,smoothstep(0.0,0.18,age))
-	arc(impact,radius,0.0,TAU,EMBER,shock*0.72,3.4 if last else 2.2)
-	arc(impact,radius*0.88,-0.77,1.50,GOLD,shock*0.92,1.7)
+	arc(impact,radius,0.0,TAU,CRIMSON_EDGE,shock*0.72,3.4 if last else 2.2)
+	arc(impact,radius*0.88,-0.77,1.50,ROSE,shock*0.92,1.7)
 	flare(impact,20.0 if last else 11.0,shock*0.82,GOLD)
 
 func _reload_chamber(at: Vector2, d: float) -> Vector2:
@@ -1060,6 +1089,19 @@ func _infernal_ignition(hub: Vector2, d: float, age: float) -> void:
 	arc(hub,lerpf(8.0,31.0,release),0.0,TAU,EMBER,pulse*0.74,2.3)
 	var tongue := hub + Vector2(9.0*d,-4.0)
 	flame_ribbon(tongue,tongue+Vector2(4.0*d,-17.0),tongue+Vector2(-5.0*d,-35.0),5.7,pulse*0.69)
+
+func _draw_infernal_coat(at: Vector2, d: float, age: float) -> void:
+	var strength := smoothstep(0.015,0.09,age)*(1.0-smoothstep(0.22,0.46,age))
+	if strength <= 0.025:
+		return
+	var hem := at+Vector2(-13.0*d,26.0-hover_lift)
+	for i in range(3):
+		var u := float(i)
+		var base := hem+Vector2((-10.0-u*8.0)*d,u*5.0)
+		var bend := base+Vector2((-16.0+u*2.0)*d,-23.0-u*4.0)
+		var tip := base+Vector2((-17.0+u*3.0+sin(age*29.0+u)*8.0)*d,-55.0-u*8.0)
+		tapered_flame(base,bend,tip,9.5,Color(CRIMSON_INK,strength*0.64))
+		tapered_flame(base,bend,tip,4.6,Color(CRIMSON_EDGE,strength*0.72))
 
 func _infernal_aura(at: Vector2, d: float) -> void:
 	var charge := smoothstep(0.0,0.19,skills.reload_left)
@@ -1269,6 +1311,7 @@ func _burst_release(at: Vector2, t: float, d: float) -> void:
 	var eyes := at + Vector2(13.0*d,-43.0)
 	if t < BURST_RELEASE:
 		var charge := smoothstep(0.0,BURST_RELEASE,t)
+		_draw_burst_coils(at,t,charge)
 		for i in range(7):
 			var f := float(i)/7.0
 			var angle := f*TAU+t*8.0
@@ -1280,6 +1323,7 @@ func _burst_release(at: Vector2, t: float, d: float) -> void:
 		flare(eyes, 9.0, smoothstep(0.42,0.94,charge)*0.85, CORE)
 		return
 	var expansion := clampf((t-BURST_RELEASE)/0.71,0.0,1.0)
+	_draw_burst_ignition(at,d,t-BURST_RELEASE)
 	var ease_out := 1.0-pow(1.0-expansion,2.3)
 	var fade := 1.0-smoothstep(0.1,1.0,expansion)
 	var center := at + Vector2(0,-21.0)
@@ -1294,6 +1338,34 @@ func _burst_release(at: Vector2, t: float, d: float) -> void:
 	flare(eyes, 15.0, 1.0-smoothstep(0.025,0.17, t-BURST_RELEASE), CORE)
 	if expansion <= 0.31:
 		flare(center, lerpf(17.0,47.0,expansion), (1.0-expansion/0.31)*0.76,GOLD)
+
+func _draw_burst_coils(at: Vector2, age: float, focus: float) -> void:
+	var strength := smoothstep(0.0,0.08,age)
+	var hub := at+Vector2(0,14.0-hover_lift)
+	for i in range(2):
+		var orbit := PackedVector2Array()
+		for p in range(13):
+			var u := float(p)/12.0
+			var theta := float(i)*PI+age*11.0+u*2.43
+			var radius := lerpf(30.0,53.0,u)*(0.8+focus*0.20)
+			orbit.append(hub+Vector2(cos(theta)*radius,sin(theta)*radius*0.42-u*31.0))
+		draw_polyline(orbit,Color(CRIMSON_INK,strength*0.83),7.0-1.0*i,true)
+		draw_polyline(orbit,Color(CRIMSON_EDGE,strength*0.92),2.8-0.3*i,true)
+
+func _draw_burst_ignition(at: Vector2, heading: float, age: float) -> void:
+	var strength := 1.0-smoothstep(0.10,0.36,age)
+	if strength <= 0.02:
+		return
+	var climb := smoothstep(0.0,0.13,age)
+	for i in range(4):
+		var n := float(i)-1.5
+		var base := at+Vector2(n*15.0,35.0-hover_lift)
+		var height := lerpf(26.0,102.0-absf(n)*15.0,climb)
+		var bend := base+Vector2(n*4.0+heading*3.0,-height*0.53)
+		var tip := base+Vector2(n*8.0+heading*7.0,-height)
+		tapered_flame(base,bend,tip,11.0,Color(CRIMSON_INK,strength*0.58))
+		tapered_flame(base,bend,tip,7.0,Color(CRIMSON_EDGE,strength*0.76))
+		tapered_flame(base,bend,bend.lerp(tip,0.83),2.6,Color(ROSE_CORE,strength*0.68))
 
 func flare(at: Vector2, r: float, gain: float, tint: Color) -> void:
 	if gain <= 0.0 or r <= 0.02:
