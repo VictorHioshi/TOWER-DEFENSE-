@@ -255,7 +255,7 @@ func _process(dt: float) -> void:
 						Vector2(-player.facing, -0.28), 0.53, 146.0, 0.51)
 				break
 	_update_dash_wake(step, active)
-	var active_ink := infernal_active or not dash_wake.is_empty() or not particles.is_empty() or not motifs.is_empty() or entry > 0.0 or shield > 0.0
+	var active_ink: bool = infernal_active or not dash_wake.is_empty() or not particles.is_empty() or not motifs.is_empty() or entry > 0.0 or shield > 0.0 or not skills.burn_targets.is_empty()
 	if active_ink or had_ink:
 		queue_redraw()
 	had_ink = active_ink
@@ -684,9 +684,43 @@ func ground_wave(at: Vector2, radius: float, gain: float, thickness: float) -> v
 	arc(Vector2.ZERO,radius*0.67,-0.2,2.35,CORE,gain*0.52,1.2)
 	draw_set_transform(Vector2.ZERO)
 
+func _draw_afflicted() -> void:
+	var seen_numbers := 0
+	var view := get_viewport_rect().grow(36.0)
+	var world_to_canvas := get_canvas_transform()
+	var since: float = skills.burn_elapsed-float(skills.burn_beats)
+	for entry in skills.burn_targets.values():
+		var enemy = entry.enemy.get_ref()
+		if not is_instance_valid(enemy) or enemy.hp <= 0:
+			continue
+		var live_aim: Vector2 = enemy.aim_point() if enemy.has_method(&"aim_point") else enemy.global_position + Vector2(0,-82)
+		if not view.has_point(world_to_canvas*live_aim):
+			continue
+		var hub := to_local(live_aim)
+		var beat := ambient_age*5.4+fposmod(hub.x*0.033,TAU)
+		var radius := 22.0 if enemy.has_method(&"aim_point") else 38.0
+		var alpha := 0.42+0.13*sin(beat)
+		for i in range(3):
+			var turn := beat+TAU*float(i)/3.0
+			var curl := hub+Vector2(radius*cos(turn),9.0*sin(turn)+13.0)
+			var rise := 14.0+5.0*sin(turn*1.4)
+			var path := PackedVector2Array([curl+Vector2(-5,4),curl,curl+Vector2(5*cos(turn),-rise*0.6),curl+Vector2(2,-rise)])
+			draw_polyline(path,Color(EMBER,alpha),4.0,true)
+			draw_polyline(PackedVector2Array([path[1],path[2],path[3]]),Color(GOLD,alpha*0.87),1.55,true)
+		if entry.last > 0 and since >= 0.0 and since < 0.43 and seen_numbers < 5:
+			var label := str(entry.last)
+			var font := ThemeDB.fallback_font
+			var dy := lerpf(-16,-34,since/0.43)
+			var anchor := hub+Vector2(radius+2.0,dy)
+			var opacity := 1.0-smoothstep(0.14,0.43,since)
+			draw_string_outline(font,anchor,label,HORIZONTAL_ALIGNMENT_LEFT,-1,13,3,Color("#381324",opacity))
+			draw_string(font,anchor,label,HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color(GOLD,opacity))
+			seen_numbers += 1
+
 func _draw() -> void:
 	if not is_instance_valid(player) or not is_instance_valid(skills):
 		return
+	_draw_afflicted()
 	warning_floor = _boss_warning_floor()
 	var at := to_local(last_position)
 	var facing: float = player.facing

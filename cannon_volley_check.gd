@@ -80,6 +80,8 @@ func verify() -> void:
 
 	boss.position.x = player.position.x - 215.0
 	boss.hp = 600
+	var key: int = boss.get_instance_id()
+	var burn_before: int = kit.burn_targets[key].dealt
 	player.weapon = 2
 	player.facing = -1.0
 	player.touch_crouch = true
@@ -92,13 +94,16 @@ func verify() -> void:
 	if left_shots.size() == 2:
 		expect(is_equal_approx(left_shots[0].cannon_lane_y, player.global_position.y - 25.0 + player.CROUCH_MUZZLE_DROP), "Crouched phantom convergence did not use the lower lane.")
 	await ticks(35)
-	expect(boss.hp == 558 and hits == 2 and player.combat_fx.confirmed_hits == strikes_before + 1, "A normal Magnum + two 3-damage cannon hits should apply Burst to each round but retain only one normal hitstop.")
+	var burn_during_volley: int = int(kit.burn_targets[key].dealt) - burn_before
+	expect(boss.hp + burn_during_volley == 558 and hits == 2 and player.combat_fx.confirmed_hits == strikes_before + 1, "A normal Magnum + two 3-damage cannon hits should apply Burst to each round but retain only one normal hitstop.")
 	expect(is_zero_approx(kit.meter), "Passive cannon hits recharged Burst.")
 	await ticks(12)
 
 	# The manual charged skill stays two independent 26-damage shots.
 	var old_volleys := volleys.size()
 	var old_count: int = player.shot_count
+	var hp_before_manual: int = boss.hp
+	burn_before = int(kit.burn_targets[key].dealt)
 	expect(kit.try_cast(&"rafaga"), "Manual Ráfaga no longer works during Burst.")
 	var manual := projectiles().filter(func(s: Node): return s.crimson_enhanced)
 	expect(manual.size() == 2 and manual[0].damage_override == 26 and manual[1].damage_override == 26, "Ráfaga did not retain its original twin charge.")
@@ -111,7 +116,8 @@ func verify() -> void:
 		expect(not is_equal_approx(manual[0].cannon_lane_y, manual[1].cannon_lane_y), "Manual Ráfaga merged its two lanes.")
 	expect(volleys.size() == old_volleys and player.shot_count == old_count, "Ráfaga triggered a recursive passive or consumed a normal shot.")
 	await ticks(43)
-	expect(boss.hp == 496, "Manual Ráfaga should apply the 20% Pistolero Burst bonus to each shot.")
+	var burn_during_manual: int = int(kit.burn_targets[key].dealt) - burn_before
+	expect(hp_before_manual - boss.hp - burn_during_manual == 62, "Manual Ráfaga should apply the 20% Pistolero Burst bonus to each shot.")
 	kit.burst_left = 0.0
 	boss.position.x = 1850
 	await fire_for(1)

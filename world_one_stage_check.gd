@@ -51,6 +51,11 @@ func _run() -> void:
 		var authored_width := STAGE.RIGHT_BARRIER-STAGE.LEFT_BARRIER
 		_check(width < authored_width*0.85 and width > authored_width*0.80 if index == 1 else width == authored_width,
 			"only 1-1 trims 15-20%% of its playable width")
+		await _check_stops(terrain,hero,index)
+		var first: Vector4 = terrain.route[0]
+		hero.position = Vector2(first.x,first.y-55.0)
+		hero.velocity = Vector2.ZERO
+		await _ticks(16)
 		await _follow_route(terrain,hero,index)
 		await _check_edge_escape(terrain,hero,index)
 		await _check_framing(terrain,hero,camera,index)
@@ -65,6 +70,33 @@ func _run() -> void:
 	for msg in failures:
 		printerr(msg)
 	quit(0 if failures.is_empty() else 1)
+
+func _check_stops(terrain: Node2D, hero, index: int) -> void:
+	var limits: Vector2 = terrain.playable_span()
+	var deck: Vector2 = terrain.deck_visual_span()
+	var segments: Array = terrain.deck_sections()
+	var actor_radius := ((hero.get_node("Collision") as CollisionShape2D).shape as CapsuleShape2D).radius
+	var left_wall := terrain.get_node("BoundaryL/Collision") as CollisionShape2D
+	var right_wall := terrain.get_node("BoundaryR/Collision") as CollisionShape2D
+	var summed := 0.0
+	for segment: Rect2 in segments:
+		_check(segment.position.x >= deck.x and segment.end.x <= deck.y+0.1,"stage %d no deck tile paints beyond either solid wall" % index)
+		summed += segment.size.x
+	var wall_inner_left := limits.x+(left_wall.shape as RectangleShape2D).size.x*0.5
+	var wall_inner_right := limits.y-(right_wall.shape as RectangleShape2D).size.x*0.5
+	_check(is_equal_approx(deck.x,wall_inner_left) and is_equal_approx(deck.y,wall_inner_right)
+		and is_equal_approx(summed,deck.y-deck.x),"stage %d uninterrupted atlas detaches at both actual wall faces" % index)
+	for direction: float in [-1.0,1.0]:
+		var edge := deck.x if direction < 0.0 else deck.y
+		hero.position = Vector2(edge-direction*126.0, 550)
+		hero.velocity = Vector2.ZERO
+		await _ticks(15)
+		hero.touch_axis = direction
+		await _ticks(38)
+		_check(hero.is_on_wall() and absf(hero.position.x-(edge-direction*actor_radius))<1.1,
+			"stage %d physically stops beside its visibly clipped deck at x=%.1f (direction %.0f)" % [index,edge,direction])
+		hero.touch_axis = 0.0
+		await _ticks(7)
 
 func _follow_route(terrain: Node, hero, index: int) -> void:
 	var route: Array = STAGE.safe_ledges(index)
@@ -172,8 +204,10 @@ func _check_framing(terrain: Node2D, hero, camera: Camera2D, index: int) -> void
 			_check(actual.grow(1.0).encloses(view), "stage %d scene texture must fill canvas at %s (%s)" % [index,focus,resolution])
 			_check(art.size.y < view.size.y*0.94 and maxf(extension.x,extension.y)<0.11, "stage %d lower scale, narrow art edges" % index)
 			_check(terrain.get_node_or_null("Atmosphere") == null, "stage %d should have no flat backdrop extension" % index)
-			_check(STAGE.FLOOR_VISUAL_LEFT <= view.position.x and STAGE.FLOOR_VISUAL_RIGHT >= view.end.x,
-				"stage %d illustrated deck spans full traversal, including wall-side camera overscan" % index)
+			var span: Vector2 = terrain.deck_visual_span()
+			var visible_wall_uv: Vector2 = (panorama.material as ShaderMaterial).get_shader_parameter("deck_span_uv")
+			_check(visible_wall_uv.x < visible_wall_uv.y and span.x > limits.x and span.y < limits.y,
+				"stage %d masked panorama below both visible physical ends" % index)
 			_check(is_equal_approx(panorama.scale.x,panorama.scale.y) and panorama.scale.x < 1.4, "stage %d original proportions; no excessive rescale" % index)
 			var uv := Rect2((view.position-art.position)/art.size,view.size/art.size)
 			visited.append(uv)

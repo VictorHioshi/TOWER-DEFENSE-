@@ -9,7 +9,7 @@ El juego abre en **1-1**. **Mapas / M** abre el selector de etapas sin cambiar e
 | 1-3, Ruinas de los Guardianes | Ruta de plataformas con tres sellos y cuatro esbirros. |
 | 1-4, Plaza del Sol | Ruta de plataformas con tres sellos y cuatro esbirros. |
 
-Se utilizan los cuatro panoramas y las cuatro hojas de plataformas aportados. Los PNG de colisión visual son recortes con transparencia; las colisiones se colocan en Godot, no se toman del fondo. Los esbirros usan los conceptos aportados con animación procedural; aún no tienen hojas de fotogramas dibujadas. El jefe de 1-1 no forma parte de esta entrega. Los mapas 1-2 a 1-4 reutilizan las clases de esbirro disponibles, no a los jefes. Las rutas 1-2 a 1-4 mantienen hasta dos esbirros activos a la vez; en 1-1 entra la oleada completa. Los avisos de ataque siguen escalonados. Los grifos patrullan en el aire, se comprometen al picado y quedan al alcance durante su recuperación. Los sellos y las patrullas desbloquean juntos la salida. La cámara de travesía conserva el piso al encuadrar saltos sin un rival cerca, también al completar la etapa. Puerta del Alba es aproximadamente 18% más corta; su salida y sus plataformas conservan el recorrido. El camino principal termina poco después de la última plataforma; los panoramas conservan sus proporciones y continúan detrás del piso, sin una placa negra. Cada mapa tiene 7 plataformas repartidas en tres grupos, con espacios de combate en el suelo entre ellos. Conservan sus huecos de caída y los mapas de travesía mantienen sus tres sellos.
+Se utilizan los cuatro panoramas y las cuatro hojas de plataformas aportados. Los PNG de colisión visual son recortes con transparencia; las colisiones se colocan en Godot, no se toman del fondo. Los esbirros usan los conceptos aportados con animación procedural; aún no tienen hojas de fotogramas dibujadas. El jefe de 1-1 no forma parte de esta entrega. Los mapas 1-2 a 1-4 reutilizan las clases de esbirro disponibles, no a los jefes. Las rutas 1-2 a 1-4 mantienen hasta dos esbirros activos a la vez; en 1-1 entra la oleada completa. Los avisos de ataque siguen escalonados. Los grifos patrullan en el aire, se comprometen al picado y quedan al alcance durante su recuperación. Los sellos y las patrullas desbloquean juntos la salida. La cámara de travesía conserva el piso al encuadrar saltos sin un rival cerca, también al completar la etapa. Puerta del Alba es aproximadamente 18% más corta; su salida y sus plataformas conservan el recorrido. El camino dibujado termina en los límites reales, aunque el paisaje del fondo continúa. El camino principal termina poco después de la última plataforma; los panoramas conservan sus proporciones y continúan detrás del piso, sin una placa negra. Cada mapa tiene 7 plataformas repartidas en tres grupos, con espacios de combate en el suelo entre ellos. Conservan sus huecos de caída y los mapas de travesía mantienen sus tres sellos.
 
 El rifle de Alise usa una silueta provisional compacta y una pose ilustrada de dos manos. Las texturas activas de caminata, carrera y ataque de pistola conservan su resolución y transparencia, con un ajuste local de contraste para definir mejor sus detalles. Se conserva el fogonazo reciente, el retroceso por arma, los pies anclados y el mismo combate.
 
@@ -30,5 +30,11 @@ crítico. En Alise, Burst da +20% físico, +30% mágico y reduce en 20% el daño
 recibido (el Escudo se resuelve primero). Ascuas es magia; las balas, Retícula,
 Ráfaga, Danza, Ejecución y Embestida son físicas para este sistema. Se redondea
 una vez tras los modificadores. Un crítico en el número flotante lleva `!`.
+Al activar Crimson Burst, los enemigos vivos de la arena en ese momento
+arden durante 9 s. Cada segundo pierden el equivalente al 1,5% de sus PV
+máximos, redondeado de forma acumulativa. La quemadura alcanza a los grifos
+y a enemigos fuera de cámara, no depende de crítico ni de guardia frontal
+y no se hereda a la siguiente oleada.
+
 El árbol permite mejorar ofensiva, puntería y defensa. Las demás clases tienen
 perfiles de balance pero aún no son personajes jugables.

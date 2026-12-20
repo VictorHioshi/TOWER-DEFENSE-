@@ -41,7 +41,7 @@ const DETAILS: Array[String] = [
 	"Danza de Disparos 360° · Dispara a los enemigos que te rodean.",
 	"Ejecución de Ceniza · Golpe concentrado con una breve preparación.",
 	"Escudo de Fuego Áurico-Carmesí · Absorbe un golpe y se quiebra por ese lado.",
-	"Encarnación Carmesí · Llena la barra con golpes y activa Crimson Burst.",
+	"Encarnación Carmesí · Llena la barra con golpes. Enciende a los enemigos presentes durante 9 s.",
 	"Ráfaga de Cañones · Los dos cañones flotantes lanzan su propia llamarada.",
 	"Embestida Carmesí · Carga ofensiva durante Crimson Burst; requiere un dash disponible."
 ]

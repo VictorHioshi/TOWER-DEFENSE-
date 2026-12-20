@@ -87,13 +87,25 @@ func hit_segment(a: Vector2,b: Vector2,damage: int) -> bool:
 	return false
 
 func accept_damage(damage: int) -> bool:
-	if hp <= 0 or damage <= 0:
+	if not _deduct_health(damage):
 		return false
-	hp = maxi(0, hp - damage)
 	hit_sign = -signf(player.global_position.x - global_position.x)
 	flash = 0.12
-	clock = 0.0 if hp == 0 else clock
 	return true
+
+# A status effect reduces HP, not a hit: no recoil, white flash or guard roll.
+# World One inherits this directly so the directional plates never reduce burn.
+func accept_burn_damage(damage: int) -> bool:
+	return _deduct_health(damage)
+
+func _deduct_health(damage: int) -> bool:
+	if hp <= 0 or damage <= 0:
+		return false
+	hp = maxi(0,hp-damage)
+	if hp == 0:
+		clock = 0.0
+	return true
+
 func _physics_process(dt: float) -> void:
 	if not is_instance_valid(combat_fx):
 		combat_fx = get_tree().get_first_node_in_group(&"aod_combat_fx")

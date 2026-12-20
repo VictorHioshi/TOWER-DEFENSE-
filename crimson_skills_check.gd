@@ -100,9 +100,11 @@ func verify() -> void:
 
 	by_player(112.0, 538)
 	var before: float = player.global_position.x
+	var burn_before: int = kit.burn_targets[boss.get_instance_id()].dealt
 	expect(kit.try_cast(&"embestida") and not kit.try_cast(&"embestida"), "Crimson dash did not start or ignored its cooldown.")
 	await ticks(34)
-	expect(boss.hp == 468 and player.global_position.x > before + 80.0, "Crimson dash failed to move or damage exactly once.")
+	var burn_during_dash: int = int(kit.burn_targets[boss.get_instance_id()].dealt) - burn_before
+	expect(boss.hp + burn_during_dash == 468 and player.global_position.x > before + 80.0, "Crimson dash failed to move or damage exactly once.")
 	await ticks(560)
 	expect(is_zero_approx(kit.burst_left) and not kit.try_cast(&"rafaga") and not kit.try_cast(&"embestida"), "Burst actions stayed active after expiration.")
 	expect(seen.size() == 9, "A gameplay ability did not dispatch its distinct VFX event.")

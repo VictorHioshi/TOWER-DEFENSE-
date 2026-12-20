@@ -19,6 +19,8 @@ const RETICLE_DAMAGE := [7, 7, 7, 15]
 const RETICLE_REACH := 500.0
 const RETICLE_HEIGHT := 105.0
 const BURST_DURATION := 9.0
+const BURN_RATE := 0.015
+const BURN_BEATS := 9
 const SHIELD_DURATION := 4.1
 const RELOAD_DURATION := 3.2
 const CANNON_COUNT := 2
@@ -33,6 +35,11 @@ const COOLDOWNS := {
 
 var meter := 60.0
 var burst_left := 0.0
+# One snapshot shared by the timed status and the existing CrimsonArt pass.
+# No per-enemy scenes, spawns or timers.
+var burn_targets: Dictionary = {}
+var burn_elapsed := 0.0
+var burn_beats := 0
 var shield_left := 0.0
 var reload_left := 0.0
 var _base_fire_lock := 0.0
@@ -311,6 +318,7 @@ func try_cast(id: StringName, input_assist := false) -> bool:
 		&"burst":
 			meter = 0.0
 			burst_left = BURST_DURATION
+			_ignite_arena()
 		&"rafaga":
 			origin = muzzle
 			at = muzzle + Vector2(direction * 460.0, 0)
@@ -444,6 +452,41 @@ func _area_damage(at: Vector2, radius: float, vertical: float, damage: int, dire
 		var finisher_damage := 27 if finisher and boss.hp <= floori(float(target_max) * 0.25) else 0
 		_hurt(boss, _stat_damage(damage + finisher_damage, kind, in_burst, roll), hit_at, direction, 2 if finisher else 0, _is_critical(roll))
 
+func _ignite_arena() -> void:
+	burn_targets.clear()
+	burn_elapsed = 0.0
+	burn_beats = 0
+	var arena: Node = motor.get_parent()
+	for enemy in get_tree().get_nodes_in_group(&"training_boss"):
+		if enemy.hp <= 0 or not arena.is_ancestor_of(enemy) or not enemy.has_method(&"accept_burn_damage"):
+			continue
+		var total: int = enemy.max_health() if enemy.has_method(&"max_health") else enemy.MAX_HP
+		burn_targets[enemy.get_instance_id()] = {"enemy":weakref(enemy),"cap":total,"last":0,"dealt":0}
+
+func _update_burn(delta: float) -> void:
+	if burn_targets.is_empty():
+		return
+	if burst_left <= 0.0:
+		burn_targets.clear()
+		return
+	burn_elapsed = minf(BURST_DURATION,burn_elapsed+minf(delta,burst_left))
+	var due := mini(BURN_BEATS,floori(burn_elapsed+0.0001))
+	for key in burn_targets.keys():
+		var entry: Dictionary = burn_targets[key]
+		var enemy = entry.enemy.get_ref()
+		if not is_instance_valid(enemy) or not enemy.is_inside_tree() or enemy.hp <= 0:
+			burn_targets.erase(key)
+			continue
+		if due > burn_beats:
+			var total := roundi(float(entry.cap)*BURN_RATE*due)
+			var before: int = enemy.hp
+			enemy.accept_burn_damage(total-int(entry.dealt))
+			entry.last = before-int(enemy.hp)
+			entry.dealt = total
+			if enemy.hp <= 0:
+				burn_targets.erase(key)
+	burn_beats = due
+
 func _physics_process(delta: float) -> void:
 	_cannon_clock = fposmod(_cannon_clock + delta, TAU / 5.3)
 	var frozen := _is_hitstopped()
@@ -453,6 +496,8 @@ func _physics_process(delta: float) -> void:
 	_cannon_recoil_age = minf(1.0, _cannon_recoil_age + delta)
 	for id in _cooldowns.keys():
 		_cooldowns[id] = maxf(0.0, cooldown_left(id) - delta)
+	# Tick nine must land before the existing Burst timer is decremented to zero.
+	_update_burn(delta)
 	burst_left = maxf(0.0, burst_left - delta)
 	shield_left = maxf(0.0, shield_left - delta)
 	reload_left = maxf(0.0, reload_left - delta)

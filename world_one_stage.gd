@@ -14,6 +14,9 @@ shader_type canvas_item;
 render_mode unshaded;
 uniform vec2 edge_extension;
 uniform float art_height;
+uniform vec2 deck_span_uv;
+uniform vec4 outside_paint;
+uniform float painted_deck_y;
 void vertex() {
 	VERTEX.y -= art_height * mix(edge_extension.x, -edge_extension.y, UV.y);
 }
@@ -42,6 +45,22 @@ void fragment() {
 	} else {
 		COLOR = texture(TEXTURE,art_uv);
 	}
+	// Past the visible end caps the background should read as a valley,
+	// waterfall, or ruins, not a second playable continuation of the deck.
+	float left_drop = deck_span_uv.x - art_uv.x;
+	float right_drop = art_uv.x - deck_span_uv.y;
+	float beyond_deck = max(left_drop,right_drop);
+	float low_terrain = smoothstep(painted_deck_y-0.17,painted_deck_y-0.012,art_uv.y);
+	float outside = smoothstep(0.0,0.028,beyond_deck) * low_terrain;
+	if (outside > 0.001) {
+		float away = clamp(beyond_deck/0.27,0.0,1.0);
+		float sample_x = right_drop > left_drop ? away : 1.0-away;
+		float sample_y = clamp((art_uv.y-(painted_deck_y-0.17))/(1.10-(painted_deck_y-0.17)),0.0,1.0);
+		vec2 distant_uv = outside_paint.xy + vec2(sample_x,sample_y)*outside_paint.zw;
+		vec3 distant = texture(TEXTURE,distant_uv).rgb;
+		vec3 dusk = mix(distant*0.84,vec3(0.18,0.22,0.28),0.13);
+		COLOR.rgb = mix(COLOR.rgb,dusk,outside);
+	}
 }
 """
 const PLATFORM_CLEAR_GAP := 58.0
@@ -53,8 +72,13 @@ const PANORAMA_SCROLL_FROM := 178.0
 const PANORAMA_SCROLL_TO := 1960.0
 # Actual illustrated floor/bridge height within each source panorama.
 const BACKDROP_TOP := [0.887, 0.682, 0.865, 0.892]
-const FLOOR_VISUAL_LEFT := FLOOR_MIN_X - 1000.0
-const FLOOR_VISUAL_RIGHT := FLOOR_MAX_X + 1000.0
+# Authored scenery crops below/away from each painted walkable horizon:
+# gatehouse woods, falling water, ivy ruins, and solar-arch gardens.
+const OUTSIDE_PAINT := [
+	Vector4(0.125,0.45,0.29,0.38), Vector4(0.325,0.777,0.34,0.218),
+	Vector4(0.07,0.32,0.22,0.39), Vector4(0.02,0.40,0.18,0.39),
+]
+const WALL_HALF := 9.0
 const DECK_SPAN := 232.0
 const LIGHT := [Color("#b49676"), Color("#a8a891"), Color("#9ca98a"), Color("#d0ae78")]
 # Region starts at the top of the painted lip (not the emptier atlas extraction box).
@@ -82,8 +106,8 @@ const LEDGES := [
 ]
 const CLUSTER_JUMP_MAX_X := 270.0
 
-## Only the gatehouse's playable span is shorter. Floor art is still drawn
-## past both walls, and vertical coordinates and panorama ratio are untouched.
+## Gatehouse uses the established compact layout; this wall span is ground truth
+## for both its visual deck and the physical bounds across all four stages.
 static func playable_bounds(index: int) -> Vector2:
 	if index == 1:
 		return Vector2(GATEHOUSE_LEFT_BARRIER,GATEHOUSE_RIGHT_BARRIER)
@@ -95,6 +119,19 @@ static func fit_stage_x(index: int, authored_x: float) -> float:
 
 func playable_span() -> Vector2:
 	return playable_bounds(map_index)
+
+func deck_visual_span() -> Vector2:
+	var walls := playable_span()
+	return Vector2(walls.x+WALL_HALF,walls.y-WALL_HALF)
+
+func deck_sections() -> Array[Rect2]:
+	var span := deck_visual_span()
+	var result: Array[Rect2] = []
+	for i in ceili((span.y-span.x)/DECK_SPAN):
+		var x := span.x+DECK_SPAN*i
+		var width := minf(DECK_SPAN,span.y-x)
+		result.append(Rect2(x,FLOOR_Y,width,1.0))
+	return result
 
 ## Position the unaltered panorama in world coordinates relative to the actual camera.
 ## The full image width can be explored left to right without scaling one axis differently.
@@ -184,6 +221,8 @@ static func install(stage: Node2D, index: int) -> void:
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	material.set_shader_parameter("art_height",float(backdrop.get_height()))
+	material.set_shader_parameter("painted_deck_y",BACKDROP_TOP[index-1])
+	material.set_shader_parameter("outside_paint",OUTSIDE_PAINT[index-1])
 	playfield.panorama.material = material
 	playfield.add_child(playfield.panorama)
 	playfield.route = safe_ledges(index)
@@ -212,7 +251,10 @@ func _process(_delta: float) -> void:
 	var framing := panorama_rect(viewport_world, native, map_index)
 	panorama.position = framing.position
 	panorama.scale = framing.size / native
-	(panorama.material as ShaderMaterial).set_shader_parameter("edge_extension",panorama_extension(viewport_world,framing))
+	var material := panorama.material as ShaderMaterial
+	material.set_shader_parameter("edge_extension",panorama_extension(viewport_world,framing))
+	var span := deck_visual_span()
+	material.set_shader_parameter("deck_span_uv",(span-Vector2.ONE*framing.position.x)/framing.size.x)
 
 func _install_geometry() -> void:
 	z_index = -3
@@ -240,7 +282,7 @@ func _install_geometry() -> void:
 		var collision := CollisionShape2D.new()
 		collision.name = "Collision"
 		var shape := RectangleShape2D.new()
-		shape.size = Vector2(18.0, 550.0)
+		shape.size = Vector2(WALL_HALF*2.0, 550.0)
 		collision.shape = shape
 		wall.add_child(collision)
 		add_child(wall)
@@ -249,28 +291,58 @@ func _draw() -> void:
 	if atlas == null:
 		return
 	var trim: Color = LIGHT[map_index-1]
-	# The continuous lip and decorative underside both come from this map's
-	# authored terrain atlas. There is no opaque apron: open arch gaps show
-	# the actual landscape instead of covering it with a flat black rectangle.
-	var sections := ceili((FLOOR_VISUAL_RIGHT-FLOOR_VISUAL_LEFT)/DECK_SPAN)
-	for i in sections:
-		var x := FLOOR_VISUAL_LEFT + DECK_SPAN*i
-		_tile(Rect2(x-2.0, FLOOR_Y+5.0, DECK_SPAN+4.0, 0.0), 2 if i%3 != 1 else 3,
-			Color(0.83,0.83,0.84,1.0))
+	# Trim atlas UVs at the last tile rather than squeeze the artwork at the wall.
+	var sections := deck_sections()
+	for i in sections.size():
+		var deck := sections[i]
+		var variant := 2 if i % 3 != 1 else 3
+		var rock: Rect2 = TILES[map_index-1][variant]
+		rock.size.x *= deck.size.x/DECK_SPAN
+		deck.position.y += 6.0
+		deck.size.y = DECK_SPAN*rock.size.y/float(TILES[map_index-1][variant].size.x)
+		draw_texture_rect_region(atlas,deck,rock,Color(0.83,0.83,0.84,1.0),false,true)
 	var lip: Rect2 = TILES[map_index-1][2]
-	# Use the central slab so neighboring painted courses join without alpha gaps.
 	lip.position.x += lip.size.x*0.14
 	lip.position.y += 4.0
 	lip.size.x *= 0.71
 	lip.size.y = 43.0
-	for i in sections:
-		var x := FLOOR_VISUAL_LEFT + DECK_SPAN*i
-		draw_texture_rect_region(atlas,Rect2(x,FLOOR_Y,DECK_SPAN+0.7,
-			DECK_SPAN*lip.size.y/lip.size.x),lip,Color.WHITE,false,true)
-	draw_line(Vector2(FLOOR_VISUAL_LEFT,FLOOR_Y+1.0),Vector2(FLOOR_VISUAL_RIGHT,FLOOR_Y+1.0),Color(trim,0.72),1.5)
+	for piece: Rect2 in sections:
+		var deck := piece
+		var region := lip
+		region.size.x *= deck.size.x/DECK_SPAN
+		deck.size.y = DECK_SPAN*lip.size.y/lip.size.x
+		draw_texture_rect_region(atlas,deck,region,Color.WHITE,false,true)
+	var span := deck_visual_span()
+	draw_line(Vector2(span.x,FLOOR_Y+1.0),Vector2(span.y,FLOOR_Y+1.0),Color(trim,0.72),1.5)
+	_draw_endcap(span.x,-1.0,trim)
+	_draw_endcap(span.y,1.0,trim)
 	for spec: Vector4 in route:
 		_tile(Rect2(spec.x-spec.z*0.5, spec.y, spec.z, 0), int(spec.w), Color.WHITE)
 		draw_line(Vector2(spec.x-spec.z*0.5+3,spec.y+2), Vector2(spec.x+spec.z*0.5-3,spec.y+2), Color(trim,0.66), 1.0)
+
+func _draw_endcap(edge: float,direction: float,tint: Color) -> void:
+	# The visible pillar occupies the wall, with all bulk extending outwards.
+	# Its uneven cap cannot be mistaken for another horizontal path.
+	var x := edge + direction*12.0
+	var y := FLOOR_Y
+	var block := PackedVector2Array([
+		Vector2(x-direction*11.0,y+94.0), Vector2(x-direction*10.0,y-99.0),
+		Vector2(x-direction*6.0,y-119.0), Vector2(x+direction*3.0,y-126.0),
+		Vector2(x+direction*13.0,y-113.0), Vector2(x+direction*17.0,y-97.0),
+		Vector2(x+direction*15.0,y+63.0), Vector2(x+direction*8.0,y+91.0),
+	])
+	var stone := Color(tint.darkened(0.60),1.0)
+	var rim := Color(tint.darkened(0.17),1.0)
+	draw_colored_polygon(block,stone)
+	draw_polyline(PackedVector2Array([block[0],block[1],block[2],block[3],block[4],block[5]]),rim,1.8,true)
+	for step in 8:
+		var at := y-87.0+float(step)*23.5
+		draw_line(Vector2(x-direction*8.0,at),Vector2(x+direction*13.0,at+1.0),Color(tint.darkened(0.23),0.62),1.1,true)
+	draw_line(Vector2(x+direction*4.0,y-105.0),Vector2(x+direction*4.0,y+62.0),Color(tint,0.40),1.3,true)
+	var mark := Vector2(x+direction*2.0,y-83.0)
+	draw_colored_polygon(PackedVector2Array([mark+Vector2(0,-8),mark+Vector2(6,0),mark+Vector2(0,8),mark+Vector2(-6,0)]),rim)
+	draw_circle(mark,2.2,Color(tint.lightened(0.24),0.94),true)
+	draw_line(Vector2(edge-direction*31.0,y+13.0),Vector2(x+direction*6.0,y+13.0),rim,3.0,true)
 
 func _tile(destination: Rect2, variant: int, tint: Color) -> void:
 	var region: Rect2 = TILES[map_index-1][variant]
