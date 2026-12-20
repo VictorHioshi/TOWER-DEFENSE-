@@ -25,7 +25,17 @@ const ATTACKS := [&"ataque_pistola", &"ataque_pistola_b"]
 const UPRIGHT_AIM := [3, 5]
 const STANDING_SCALE := [0.76, 0.725]
 const A_IDLE_FEET_X := 9.0
-const HAND_POSE_BLEND := 0.047
+# World-space visual displacement only, in pistol / rifle / Magnum order.
+const STANDING_KICK := [Vector3(2.2,4.1,2.1), Vector3(1.75,3.2,1.1), Vector3(2.8,5.1,3.1)]
+const STANDING_RETURN := [0.137,0.103,0.170]
+const SHOT_MESH_X := [0.0,0.28,0.46,0.62,0.76,0.89,1.0]
+const SHOT_MESH_Y := [0.0,0.23,0.35,0.49,0.62,0.76,0.88,1.0]
+
+class StandingShotCanvas extends Node2D:
+	var presenter: Node2D
+
+	func _draw() -> void:
+		presenter.draw_standing_shot(self)
 
 @export_range(0.15, 0.60, 0.005) var alise_screen_scale := 0.35
 @onready var body: AnimatedSprite2D = $Body
@@ -59,8 +69,7 @@ var death_sprite: AnimatedSprite2D
 var death_age := INF
 var contact_shadow: Sprite2D
 var held_weapon: Sprite2D
-var pose_blend: Sprite2D
-var pose_blend_left := 0.0
+var stationary_canvas: StandingShotCanvas
 
 func _ready() -> void:
 	if not ResourceLoader.exists(FRAMES_PATH):
@@ -71,14 +80,13 @@ func _ready() -> void:
 	body.sprite_frames = frames
 	body.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	body.centered = true
-	# A single reusable blend sample from the same composed HD body; this
-	# only bridges grounded aim transitions, never replaces running legs.
-	pose_blend = Sprite2D.new()
-	pose_blend.name = "AttackPoseBlend"
-	pose_blend.texture_filter = body.texture_filter
-	add_child(pose_blend)
-	move_child(pose_blend, body.get_index())
-	pose_blend.hide()
+	stationary_canvas = StandingShotCanvas.new()
+	stationary_canvas.name = "StandingShotCanvas"
+	stationary_canvas.presenter = self
+	stationary_canvas.texture_filter = body.texture_filter
+	add_child(stationary_canvas)
+	move_child(stationary_canvas, body.get_index())
+	stationary_canvas.hide()
 	held_weapon = Sprite2D.new()
 	held_weapon.name = "HeldWeapon"
 	held_weapon.texture_filter = body.texture_filter
@@ -150,15 +158,7 @@ func _source_density(clip: StringName) -> Vector2:
 		return Vector2.ONE
 	return frames.get_frame_texture(clip, 0).get_size() / MEDIA_SIZE[clip]
 
-func _play_frame(clip: StringName, cell: int, left: bool, blend_pose: bool = false) -> void:
-	if blend_pose and is_instance_valid(pose_blend) and body.visible and body.flip_h == left and (body.animation != clip or body.frame != cell):
-		pose_blend.texture = frames.get_frame_texture(body.animation, body.frame)
-		pose_blend.transform = body.transform
-		pose_blend.offset = body.offset
-		pose_blend.flip_h = left
-		pose_blend.modulate.a = 0.67
-		pose_blend_left = HAND_POSE_BLEND
-		pose_blend.show()
+func _play_frame(clip: StringName, cell: int, left: bool) -> void:
 	if body.animation != clip:
 		body.animation = clip
 	body.set_frame_and_progress(clampi(cell, 0, frames.get_frame_count(clip)-1), 0.0)
@@ -194,15 +194,66 @@ func _shot_cell() -> int:
 	return 4 if shot_age < shot_duration * 0.64 else 6
 
 func _present_shot() -> void:
-	_play_frame(shot_clip, _shot_cell(), shooting_dir < 0.0, true)
+	_play_frame(shot_clip, _shot_cell(), shooting_dir < 0.0)
 	var duration: float = [0.082, 0.061, 0.124][shot_weapon]
 	var impulse := 1.0 - smoothstep(0.005, duration, shot_age)
 	# Tiny body compensation at the planted FOOT. The Magnum's larger
 	# forearm action comes from cel 4, not from rocking the whole sprite.
 	var lean: float = [0.0, 0.006, 0.010][shot_weapon]
 	body.skew = -shooting_dir * lean * impulse
-	if shot_age < 0.056:
-		_update_muzzle()
+	_update_muzzle()
+
+
+func standing_shot_kick() -> float:
+	if not is_finite(shot_age):
+		return 0.0
+	# The accepted shot starts the jolt; release eases through the shoulder.
+	# Stop before the next legitimate shot, even when Infernal fire is active.
+	var end: float = minf(STANDING_RETURN[shot_weapon], shot_duration * 0.86)
+	return lerpf(0.74, 1.0, smoothstep(0.0, 0.018, shot_age)) * (1.0 - smoothstep(0.019, end, shot_age))
+
+func standing_shot_point(local: Vector2, dimensions: Vector2) -> Vector2:
+	var base := body.transform * local
+	var height := clampf(-local.y / dimensions.y, 0.0, 1.0)
+	var side := local.x * shooting_dir / dimensions.x + 0.5
+	# Zero displacement below the hip. The head follows the chest softly
+	# while the aimed hand takes most of the impulse, not the planted boots.
+	var chest := smoothstep(0.36,0.69,height) * lerpf(1.0,0.64,smoothstep(0.82,0.99,height))
+	var reach := smoothstep(0.56,0.90,side) * smoothstep(0.42,0.63,height)
+	var force: Vector3 = STANDING_KICK[shot_weapon]
+	return base + standing_shot_kick() * Vector2(-shooting_dir * (force.x*chest + force.y*reach), -force.z*reach)
+
+func draw_standing_shot(canvas: Node2D) -> void:
+	if pose != Pose.ATTACK or not body.visible:
+		return
+	var tex := frames.get_frame_texture(body.animation, body.frame)
+	var atlas := tex as AtlasTexture
+	var region := atlas.region if atlas else Rect2(Vector2.ZERO,tex.get_size())
+	var base_tex := atlas.atlas if atlas else tex
+	var dimensions := tex.get_size()
+	var verts := PackedVector2Array()
+	var uv := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var facing := -1.0 if body.flip_h else 1.0
+	for y: float in SHOT_MESH_Y:
+		for x: float in SHOT_MESH_X:
+			var local := Vector2((x - 0.5)*dimensions.x*facing,(y - 1.0)*dimensions.y)
+			verts.append(standing_shot_point(local,dimensions))
+			uv.append((region.position + Vector2(0.5,0.5) + Vector2(x,y)*(region.size-Vector2.ONE)) / base_tex.get_size())
+	var row := SHOT_MESH_X.size()
+	for y in range(SHOT_MESH_Y.size()-1):
+		for x in range(row-1):
+			var a := y * row + x
+			indices.append_array(PackedInt32Array([a,a+1,a+row+1,a,a+row+1,a+row]))
+	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(),indices,verts,
+		PackedColorArray([body.modulate]),uv,PackedInt32Array(),PackedFloat32Array(),base_tex.get_rid())
+	if shot_weapon > 0:
+		# Draw the hand attachment in the same space as the mesh; the regular
+		# Sprite2D inheritance/interpolation can lag a new firing cel by a tick.
+		canvas.draw_set_transform_matrix(body.transform * _hd_weapon_pose(body.animation,body.frame))
+		canvas.draw_texture_rect(HandWeapon.TEXTURES[shot_weapon],HandWeapon.BOXES[shot_weapon],false,body.modulate)
+		canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
+
 
 func _air_frame(clip: StringName, cell: int, left: bool) -> void:
 	_play_frame(clip, cell, left)
@@ -239,9 +290,16 @@ func _hd_weapon_pose(clip: StringName, cell: int) -> Transform2D:
 	var grip := Vector2(pair.x,pair.y) * unit - Vector2(dimensions.x * 0.5, dimensions.y)
 	var ray := Vector2(pair.z-pair.x,pair.w-pair.y) * unit
 	var facing := -1.0 if body.flip_h else 1.0
-	return Transform2D(ray.angle(), Vector2.ONE * unit.y, 0.0,grip) if facing > 0 else Transform2D(
+	var held := Transform2D(ray.angle(), Vector2.ONE * unit.y, 0.0,grip) if facing > 0 else Transform2D(
 		Vector2(-cos(ray.angle()), sin(ray.angle())) * unit.y,
 		Vector2(sin(ray.angle()), cos(ray.angle())) * unit.y, Vector2(-grip.x,grip.y))
+	if pose == Pose.ATTACK or (hd_stationary_shot and shot_age == 0.0 and clip == shot_clip):
+		var inverse := body.transform.affine_inverse()
+		var anchor := inverse * standing_shot_point(held.origin,dimensions)
+		var tip := inverse * standing_shot_point(held * Vector2(24.0,0.0),dimensions)
+		var twist := (tip-anchor).angle() - held.x.angle()
+		return Transform2D(held.x.rotated(twist),held.y.rotated(twist),anchor)
+	return held
 
 func _present_held_weapon() -> void:
 	var weapon: int = shot_weapon if pose == Pose.ATTACK else motor.weapon
@@ -262,7 +320,7 @@ func _update_muzzle() -> void:
 	var coord := _muzzle_pixel(shot_clip, body.frame)
 	var size := frames.get_frame_texture(shot_clip, body.frame).get_size()
 	var local := coord * _source_density(shot_clip) - Vector2(size.x * 0.5, size.y)
-	muzzle.position = body.transform * Vector2(local.x * shooting_dir, local.y)
+	muzzle.position = standing_shot_point(Vector2(local.x * shooting_dir, local.y),size)
 
 func _muzzle_pixel(clip: StringName, cell: int) -> Vector2:
 	# Authored against the delivered 50% cels. The marker is mirrored around
@@ -284,6 +342,8 @@ func notify_hurt(fatal: bool, source: Vector2) -> void:
 		if not keep_stride:
 			_present_hurt(0.0)
 			body.visible = true
+			body.self_modulate.a = 1.0
+			stationary_canvas.hide()
 			legacy.visible = false
 		var vfx := get_node_or_null("/root/VFXManager")
 		if is_instance_valid(vfx):
@@ -372,14 +432,6 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 		# and releases it before that shot's cooldown expires.
 		hd_stationary_shot = false
 	var next := _resolve(vx, vy, grounded, dashing, jump_available)
-	var ease_to_idle := next == Pose.IDLE and pose == Pose.ATTACK
-	pose_blend_left = maxf(0.0,pose_blend_left-dt)
-	if next not in [Pose.IDLE, Pose.ATTACK]:
-		pose_blend_left = 0.0
-	if is_instance_valid(pose_blend):
-		pose_blend.visible = pose_blend_left > 0.0
-		pose_blend.modulate.a = 0.67 * smoothstep(0.0,HAND_POSE_BLEND,pose_blend_left)
-	body.modulate.a = lerpf(1.0,0.76,smoothstep(0.0,HAND_POSE_BLEND,pose_blend_left))
 	if next != pose:
 		pose = next
 		age = 0.0
@@ -389,7 +441,7 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 	var left: bool = legacy.visual_facing < 0.0
 	match pose:
 		Pose.IDLE:
-			_play_frame(PROVISIONAL[Pose.IDLE][0], 0, left, ease_to_idle)
+			_play_frame(PROVISIONAL[Pose.IDLE][0], 0, left)
 			var breath := sin(seconds * TAU / 1.2)
 			body.scale.y *= 1.0 + 0.015 * breath
 			# Finish the visual weight transfer in the planted idle pose.
@@ -432,12 +484,16 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 			_play_frame(&"habilidades_poses", int(SKILLS[skill_id].x), left)
 		_:
 			pass
-	if is_instance_valid(pose_blend) and pose_blend_left == HAND_POSE_BLEND:
-		body.modulate.a = 0.76
 	_present_held_weapon()
+	var mesh_active := pose == Pose.ATTACK and body.visible
+	body.self_modulate.a = 0.0 if mesh_active else 1.0
+	held_weapon.self_modulate.a = 0.0 if mesh_active else 1.0
+	stationary_canvas.visible = mesh_active
+	if mesh_active:
+		stationary_canvas.queue_redraw()
+	queue_redraw()
 	if is_finite(shot_age):
 		shot_age += dt
-	queue_redraw()
 
 func _moving(vx: float, grounded: bool) -> bool:
 	return not grounded or absf(vx) >= 19.0 or absf(motor.intent_axis) >= 0.15

@@ -17,3 +17,7 @@ Para verificar en la arena: carga el Burst disparando al Gólem, actívalo cerca
 - La carrera en suelo pasa de 390 a 356 unidades/s a fondo. La caminata proporcional no cambia. El impulso y el control aéreo del salto y el dash mantienen sus valores originales.
 - **PC:** ←/→ desplazan, ↑ salta, **Espacio** hace dash, **Z** dispara (también se puede mantener), **A** cambia de arma y **B** activa Burst con la barra cargada. Los controles táctiles conservan sus acciones.
 - Rifle y Magnum tienen siluetas provisionales en la mano, con anclas por cuadro de la animación y espejo al girar. Las pistolas mantienen su arte. No son las armas definitivas de Flow; las poses especiales sin arma y la galería de cañones flotantes conservan el arte original.
+
+## Reacción del disparo en reposo
+
+Sobre los cuadros de tiro ya existentes, una malla deformable mueve el pecho y el antebrazo al disparar sin desplazar botas, colisión ni cámara. Las pistolas conservan sus dos poses, el rifle repite la postura con un retroceso corto visible en cada ronda y el Magnum tiene la reacción más marcada. La silueta del arma, el fogonazo y el arranque visual del proyectil comparten el anclaje deformado; la línea de daño permanece donde estaba. La malla se apaga al dejar el reposo y no altera la animación de carrera ni Burst.
