@@ -11,6 +11,8 @@ const SECOND_JUMP_SPEED := 402.0
 const CROUCH_HEIGHT := 60.0
 const CROUCH_MUZZLE_DROP := 19.0
 const STAND_GROUND_CLEARANCE := 0.5
+const PLATFORM_DROP_MIN_FALL := 108.0
+const PLATFORM_DROP_TIMEOUT := 0.60
 const FORCED_CROUCH_SPEED := 158.0
 const HIGH_SHOT_ANGLE := 0.63
 var touch_axis := 0.0
@@ -138,6 +140,53 @@ var dash_cooldown := 0.0
 var coyote := 0.0
 var jump_buffer := 0.0
 var state: StringName = &"idle"
+var _drop_floor: PhysicsBody2D
+var _drop_restore_y := 0.0
+var _drop_timeout := 0.0
+var _drop_key_latched := false
+
+func drop_through_floor() -> PhysicsBody2D:
+	if not is_on_floor():
+		return null
+	for i in get_slide_collision_count():
+		var contact := get_slide_collision(i)
+		if contact.get_normal().dot(up_direction) < cos(floor_max_angle):
+			continue
+		var floor_body := contact.get_collider() as PhysicsBody2D
+		if not is_instance_valid(floor_body) or floor_body.get_shape_owners().size() != 1:
+			return null
+		var owner := floor_body.shape_find_owner(contact.get_collider_shape_index())
+		# The exception must not skip any other collision shape on this body.
+		if floor_body.shape_owner_get_shape_count(owner) != 1 or not floor_body.is_shape_owner_one_way_collision_enabled(owner):
+			return null
+		return floor_body
+	return null
+
+func _restore_drop_floor() -> void:
+	if is_instance_valid(_drop_floor):
+		remove_collision_exception_with(_drop_floor)
+	_drop_floor = null
+	_drop_timeout = 0.0
+
+func _start_platform_drop() -> bool:
+	if dash_left > 0.0:
+		return false
+	var floor_body := drop_through_floor()
+	if not is_instance_valid(floor_body):
+		return false
+	_restore_drop_floor()
+	_drop_floor = floor_body
+	# Keep this exact thin cap disabled until the full standing capsule has
+	# cleared its underside. The safety timeout handles reversals in midair.
+	_drop_restore_y = global_position.y + standing_capsule.height + 12.0
+	_drop_timeout = PLATFORM_DROP_TIMEOUT
+	add_collision_exception_with(floor_body)
+	velocity.y = maxf(velocity.y,PLATFORM_DROP_MIN_FALL)
+	jump_buffer = 0.0
+	coyote = 0.0
+	air_jump = true
+	air_dashes = 2
+	return true
 
 func _has_standing_clearance() -> bool:
 	var query := PhysicsShapeQueryParameters2D.new()
@@ -169,22 +218,33 @@ func _update_crouch(wants_crouch: bool, cancel_for_move: bool) -> void:
 	body_collider.transform = crouching_shape_transform if is_crouching else standing_shape_transform
 
 func _physics_process(delta: float) -> void:
+	if not Input.is_action_pressed(&"jump_pc"):
+		_drop_key_latched = false
 	if is_instance_valid(combat_fx) and combat_fx.is_hitstopped():
-		touch_jump = touch_jump or Input.is_action_just_pressed(&"jump_pc")
+		touch_jump = touch_jump or (not _drop_key_latched and Input.is_action_just_pressed(&"jump_pc"))
 		touch_dash = touch_dash or Input.is_action_just_pressed(&"dash_pc")
 		return
+	if is_instance_valid(_drop_floor):
+		_drop_timeout -= delta
+		if global_position.y >= _drop_restore_y or _drop_timeout <= 0.0:
+			_restore_drop_floor()
 	hurt_left = maxf(0.0, hurt_left - delta)
 	var axis := Input.get_axis("ui_left", "ui_right")
 	if absf(touch_axis) > 0.15:
 		axis = signf(touch_axis) * clampf((absf(touch_axis)-0.15)/0.85,0.0,1.0)
 	intent_axis = axis
-	var jump_pressed := touch_jump or Input.is_action_just_pressed(&"jump_pc")
+	var fresh_touch_jump := touch_jump
+	var jump_pressed := fresh_touch_jump or (not _drop_key_latched and Input.is_action_just_pressed(&"jump_pc"))
 	var dash_pressed := touch_dash or Input.is_action_just_pressed(&"dash_pc")
 	var attack_pressed := touch_attack or Input.is_action_pressed(&"attack_pc")
 	touch_jump = false
 	touch_dash = false
 	var wants_crouch := touch_crouch or Input.is_physical_key_pressed(KEY_S) or Input.is_action_pressed("ui_down")
-	var cancels_crouch := jump_pressed or dash_pressed or jump_buffer > 0.0 or dash_buffer > 0.0
+	var started_drop := wants_crouch and jump_pressed and _start_platform_drop()
+	if started_drop:
+		_drop_key_latched = Input.is_action_pressed(&"jump_pc")
+		jump_pressed = false
+	var cancels_crouch := started_drop or jump_pressed or dash_pressed or jump_buffer > 0.0 or dash_buffer > 0.0
 	_update_crouch(wants_crouch, cancels_crouch)
 	if dash_left <= 0.0:
 		if attack_pressed or attack_left > 0.0:
@@ -205,7 +265,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		jump_buffer = maxf(0.0, jump_buffer - delta)
 	dash_cooldown = maxf(0.0, dash_cooldown - delta)
-	if is_on_floor():
+	if is_on_floor() and not started_drop:
 		coyote = 0.10
 		air_jump = true
 		air_dashes = 2
@@ -230,7 +290,7 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector2(facing * lerpf(1120.0, 450.0, smoothstep(0.30,1.0,progress)), 0.0)
 		_set_motion(&"dash")
 	else:
-		var grounded := is_on_floor()
+		var grounded := is_on_floor() and not started_drop
 		var target_speed := move_speed_for_axis(axis) if grounded else axis * SPEED
 		if is_crouching:
 			# An intentional crouch stays planted. If there's real low
@@ -250,7 +310,7 @@ func _physics_process(delta: float) -> void:
 				jump_buffer = 0.0
 		if is_crouching:
 			_set_motion(&"crouch")
-		elif is_on_floor():
+		elif grounded:
 			_set_motion(&"run" if absf(velocity.x) > 20.0 else &"idle")
 		else:
 			_set_motion(&"rise" if velocity.y < 0.0 else &"fall")

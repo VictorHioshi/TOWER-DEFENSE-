@@ -35,6 +35,7 @@ var highlight_left := 0.0
 var last_weapon := -1
 var last_posture := false
 var last_high := false
+var last_drop := false
 
 func _ready() -> void:
 	get_viewport().size_changed.connect(_resize_controls)
@@ -65,10 +66,12 @@ func _process(dt: float) -> void:
 		if highlight_left <= 0.0:
 			queue_redraw()
 	var high: bool = motor.touch_aim_high or Input.is_physical_key_pressed(KEY_SHIFT)
-	if last_weapon != motor.weapon or last_posture != motor.is_crouching or last_high != high:
+	var can_drop: bool = motor.is_crouching and is_instance_valid(motor.drop_through_floor())
+	if last_weapon != motor.weapon or last_posture != motor.is_crouching or last_high != high or last_drop != can_drop:
 		last_weapon = motor.weapon
 		last_posture = motor.is_crouching
 		last_high = high
+		last_drop = can_drop
 		queue_redraw()
 
 func _input(event: InputEvent) -> void:
@@ -172,7 +175,7 @@ func _draw_joystick(font: Font) -> void:
 	draw_circle(knob, 27.0, Color("#492936"), true)
 	draw_arc(knob, 26.0, 0.0, TAU, 36, Color(accent, 0.86), 1.9, true)
 	draw_circle(knob, 6.0, Color(accent, 0.8), true)
-	var caption := "AGACHADA" if crouched else ("APUNTANDO ARRIBA" if last_high else "SUBE: APUNTA / BAJA: AGACHA")
+	var caption := ("SALTO: BAJAR" if last_drop else "AGACHADA") if crouched else ("APUNTANDO ARRIBA" if last_high else "SUBE: APUNTA / BAJA: AGACHA")
 	_centered(font, Vector2(origin.x, minf(origin.y + R + 20.0, get_viewport_rect().size.y - 18.0)), caption, 13, accent)
 
 func _draw_action(index: int, font: Font) -> void:

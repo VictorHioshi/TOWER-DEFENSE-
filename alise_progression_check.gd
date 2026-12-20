@@ -25,6 +25,9 @@ func check_progression() -> void:
 	root.add_child(world)
 	await _ticks(20)
 	var hp_bar = world.alise.get_node("HealthBar")
+	var xp_meter = world.find_child("XPProgressMeter", true, false)
+	_expect(xp_meter != null and xp_meter.visible and xp_meter.caption.text == "XP  0 / 100",
+		"XP meter is visible while the tree is closed")
 	world.alise.health = 72
 	world.alise.touch_crouch = true
 	await _ticks(8)
@@ -59,6 +62,8 @@ func check_progression() -> void:
 		running_xp += 14*quota
 		await _ticks(63)
 		_expect(world.defeated == count and stats.total_xp == running_xp,"exact XP from wave KOs")
+		_expect(is_equal_approx(xp_meter.bar.value,float(stats.level_xp())) and xp_meter.visible,
+			"permanent XP meter updates immediately for actual wave KOs")
 		_expect(world.gate.unlocked == (count == 20),"exit only opens after the final wave")
 		if count == 5:
 			_expect(stats.level == 1 and stats.unspent_points() == 0,"level has not advanced early")
@@ -67,6 +72,8 @@ func check_progression() -> void:
 	world.alise.position.x = world.gate.position.x
 	await _ticks(3)
 	_expect(world.won and stats.total_xp == 315 and stats.level == 3 and stats.unspent_points() == 2,"full clear awards 35 XP exactly once")
+	_expect(xp_meter.caption.text == "XP  %d / %d" % [stats.level_xp(),stats.xp_for_next(stats.level)],
+		"HUD meter shows the next level's numeric target")
 	world.finish_map()
 	_expect(stats.total_xp == 315,"a single clear cannot award twice")
 	world.toggle_progression()

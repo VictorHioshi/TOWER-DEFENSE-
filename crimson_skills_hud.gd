@@ -61,6 +61,7 @@ var last_slot := -1
 var selection_left := 0.0
 var action_result := ""
 var action_succeeded := false
+var action_outcome := 0
 var refresh_left := 0.0
 var display_hash := 0
 var pressed_pointer_frame := -1
@@ -71,6 +72,8 @@ func _ready() -> void:
 	set_process(is_instance_valid(skills))
 	set_process_input(is_instance_valid(skills))
 	get_viewport().size_changed.connect(_resize_cards)
+	if is_instance_valid(skills) and skills.has_signal(&"input_cast_resolved"):
+		skills.input_cast_resolved.connect(_input_result)
 
 func _resize_cards() -> void:
 	hovered_slot = -1
@@ -149,12 +152,23 @@ func _handle_pointer(slot: int) -> void:
 func request_slot(slot: int) -> bool:
 	if not is_instance_valid(skills) or slot < 0 or slot >= SLOT_COUNT:
 		return false
+	if skills.has_method(&"request_input_cast"):
+		return skills.request_input_cast(IDS[slot]) == 2
 	action_succeeded = bool(skills.try_cast(IDS[slot]))
+	action_outcome = 2 if action_succeeded else 0
 	last_slot = slot
 	selection_left = 2.4
 	action_result = "Activada" if action_succeeded else _locked_reason(slot)
 	queue_redraw()
 	return action_succeeded
+
+func _input_result(id: StringName, outcome: int, reason: String) -> void:
+	last_slot = IDS.find(id)
+	action_outcome = outcome
+	action_succeeded = outcome == 2
+	selection_left = 0.95
+	action_result = reason
+	queue_redraw()
 
 func _locked_reason(slot: int) -> String:
 	var wait: float = skills.cooldown_left(IDS[slot])
@@ -181,8 +195,12 @@ func _process(delta: float) -> void:
 	refresh_left = 0.055
 	var snapshot := PackedInt32Array([
 		int(skills.meter), int(ceilf(skills.burst_left * 10.0)), int(ceilf(skills.shield_left * 10.0)),
-		int(ceilf(skills.reload_left * 10.0)), int(selection_left > 0.0)
+		int(ceilf(skills.reload_left * 10.0)), int(selection_left > 0.0),
+		int(slot_at(get_local_mouse_position())>=0)
 	])
+	if skills.has_method(&"cast_lock_reason"):
+		snapshot.append(hash(skills.cast_lock_reason(&"embestida")))
+		snapshot.append(hash(skills.queued_skill))
 	for skill_id in IDS:
 		snapshot.append(int(ceilf(skills.cooldown_left(skill_id) * 10.0)))
 	var next_hash := hash(snapshot)
@@ -195,6 +213,8 @@ func _is_locked(slot: int, wait: float) -> bool:
 		return skills.meter < 100.0 or skills.burst_left > 0.0 or wait > 0.0
 	if slot > BURST_SLOT and skills.burst_left <= 0.0:
 		return true
+	if slot == 8 and skills.has_method(&"cast_lock_reason"):
+		return not skills.cast_lock_reason(IDS[slot]).is_empty()
 	return wait > 0.0
 
 func _status(slot: int, wait: float) -> String:
@@ -212,7 +232,12 @@ func _status(slot: int, wait: float) -> String:
 		return "ACTIVO · %.1fs" % _rounded_time(skills.shield_left)
 	if wait > 0.0:
 		return "%.1fs" % _rounded_time(wait)
-	return "LISTA" if slot in [0, 1, 2, 3, 4, 7, 8] else "LISTO"
+	if slot == 8 and _is_locked(slot,wait):
+		var reason: String = skills.cast_lock_reason(IDS[slot])
+		if reason.begins_with("Ponte"):
+			return "DE PIE"
+		return "SIN AIRE" if reason.begins_with("Sin") else "ESPERA DASH"
+	return "LISTA"
 
 func _draw() -> void:
 	if not is_instance_valid(skills):
@@ -223,7 +248,9 @@ func _draw() -> void:
 			_draw_slot(slot, font)
 
 	var active_info := hovered_slot if is_slot_visible(hovered_slot) else -1
-	if active_info < 0 and selection_left > 0.0:
+	if active_info < 0 and selection_left > 0.0 and last_slot >= 0 and not is_slot_visible(last_slot):
+		# A keyboard press for a Burst-only (currently hidden) action still
+		# needs feedback; visible touch cards stay entirely inside their rails.
 		active_info = last_slot
 	if active_info >= 0:
 		_draw_detail(font, active_info)
@@ -249,12 +276,16 @@ func _draw_slot(slot: int, font: Font) -> void:
 	var rect := slot_rect(slot)
 	var wait: float = skills.cooldown_left(IDS[slot])
 	var locked := _is_locked(slot, wait)
-	var focused := slot == hovered_slot or (slot == last_slot and selection_left > 0.0 and action_succeeded)
-	var powered: bool = slot == BURST_SLOT and (skills.burst_left > 0.0 or not locked)
-	var accent := GOLD if slot >= BURST_SLOT else ROSE
-	var edge := accent if focused or powered else BORDER
-	_draw_plate(rect, INK.lightened(0.065) if focused else DARK, edge, 7.0, 2.0 if focused or powered else 1.1)
-	var icon_tint := Color(0.58, 0.51, 0.54) if locked and not powered else Color.WHITE
+	var recent := slot == last_slot and selection_left > 0.0
+	var queued: bool = skills.has_method(&"request_input_cast") and skills.queued_skill == IDS[slot]
+	var active: bool = ((slot==2 and skills.reload_left>0.0) or (slot==5 and skills.shield_left>0.0)
+		or (slot==BURST_SLOT and skills.burst_left>0.0))
+	var focused := slot == hovered_slot or recent or queued
+	var accent := GOLD if slot >= BURST_SLOT else Color("#ffd17d") if slot==2 else Color("#8ee8df") if slot==5 else ROSE
+	var edge := (GOLD if queued else Color("#fc889b")) if recent and action_outcome != 2 else accent
+	var awake := active or focused or not locked
+	_draw_plate(rect, INK.lightened(0.065) if focused else DARK, edge if awake else BORDER, 7.0, 2.1 if active or focused else 1.25)
+	var icon_tint := Color(0.58, 0.51, 0.54) if locked and not active else Color.WHITE
 	var icon_size := 56.0 if slot == BURST_SLOT else 52.0
 	var icon := Rect2(rect.position + Vector2(7.0 if slot == BURST_SLOT else 10.0, 6.0), Vector2(icon_size, icon_size))
 	draw_texture_rect_region(ICON_ATLAS, icon, Rect2(skill_icon_region(slot)), icon_tint, false, true)
@@ -263,7 +294,9 @@ func _draw_slot(slot: int, font: Font) -> void:
 	_draw_centered(font, key_box.position + Vector2(6.5, 10.5), KEYS[slot], 11, CREAM)
 
 	if slot == BURST_SLOT:
-		_draw_burst_status(rect, font, wait, powered)
+		_draw_burst_status(rect, font, wait, active or not locked)
+		if queued:
+			_draw_fit_text(font,rect.position+Vector2(72,14),"EN ESPERA",10,91,GOLD)
 		return
 
 	var center_x := rect.get_center().x
@@ -271,9 +304,20 @@ func _draw_slot(slot: int, font: Font) -> void:
 	var status := _status(slot, wait)
 	if status.begins_with("ACTIV"):
 		status = status.replace("ACTIVO · ", "ACT. ").replace("ACTIVA · ", "ACT. ")
-	elif wait <= 0.0:
-		status = "·"
-	_draw_centered(font, Vector2(center_x, rect.position.y + 78.0), status, 10, accent if not locked else DIM)
+	if queued:
+		status = "EN ESPERA"
+	elif recent and action_outcome==0 and wait<=0.0 and not locked:
+		status = "NO LISTA"
+	var meter := Rect2(icon.end.x-3.0,icon.position.y+4.0,2.0,43.0)
+	if active or wait>0.0:
+		var fraction := 1.0
+		if active:
+			fraction = skills.reload_left/3.2 if slot==2 else skills.shield_left/4.1
+		elif skills.has_method(&"cast_lock_reason"):
+			fraction = 1.0-wait/float(skills.COOLDOWNS[IDS[slot]])
+		draw_rect(meter, TRACK)
+		draw_rect(Rect2(meter.position+Vector2(0.0,meter.size.y*(1.0-fraction)),Vector2(2.0,meter.size.y*fraction)),accent)
+	_draw_centered(font, Vector2(center_x, rect.position.y + 78.0), status, 10, accent if active or queued or not locked else DIM)
 
 func _draw_burst_status(rect: Rect2, font: Font, wait: float, powered: bool) -> void:
 	var text_x := rect.position.x + 72.0

@@ -2,7 +2,6 @@ extends "res://training_boss.gd"
 ## Regular foes for 1-1 only. Original practice arena retains its independent Golem.
 ## Source drawings are keyed at render time and articulated procedurally; they are not sprite sheets.
 
-const STAGE := preload("res://world_one_stage.gd")
 const GROUND_EDGE_CLEARANCE := 35.0
 const KEY := preload("res://assets/world1/world_boss_key.gdshader")
 const PORTRAITS := [
@@ -138,8 +137,9 @@ func _ready() -> void:
 	if has_ground_lane:
 		# The ledges are one-way floor caps for Alise; the lancer stays on the
 		# continuous ground lane and may follow her past its original spawn window.
-		ground_min = STAGE.LEFT_BARRIER + GROUND_EDGE_CLEARANCE
-		ground_max = STAGE.RIGHT_BARRIER - GROUND_EDGE_CLEARANCE
+		var bounds: Vector2 = get_parent().get_node("WorldOneTerrain").playable_span()
+		ground_min = bounds.x + GROUND_EDGE_CLEARANCE
+		ground_max = bounds.y - GROUND_EDGE_CLEARANCE
 	hp = max_health()
 	health_bar.max_value = max_health()
 	health_bar.hide() # Esbirros use an unobtrusive world-space health pip.

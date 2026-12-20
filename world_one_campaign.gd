@@ -1,6 +1,7 @@
 extends Node2D
 ## A separate game director; the original Cathedral scene remains usable.
 const DREARIA := preload("res://training.tscn")
+const STAGE_LAYOUT := preload("res://world_one_stage.gd")
 const PROGRESS_PANEL := preload("res://alise_progression_panel.gd")
 const MAPS := [
 	["Arena de práctica","Catedral de Drearia"],
@@ -136,6 +137,8 @@ func make_hud() -> void:
 	_refresh_progress_button()
 	status_label = note("",14,PALE)
 	dock.add_child(status_label)
+	var xp_meter := preload("res://alise_xp_meter.gd").new()
+	dock.add_child(xp_meter)
 	next_button = button("Siguiente  →")
 	next_button.visible = false
 	dock.add_child(next_button)
@@ -288,8 +291,7 @@ func play_map(index: int) -> void:
 	arena = DREARIA.instantiate()
 	var opponent: Node2D = arena.get_node("Golem")
 	if index > 0:
-		var stage_builder = load("res://world_one_stage.gd")
-		stage_builder.install(arena,index)
+		STAGE_LAYOUT.install(arena,index)
 	if index > 0:
 		opponent.set_script(load("res://world_one_boss.gd"))
 	add_child(arena)
@@ -312,7 +314,7 @@ func play_map(index: int) -> void:
 	if index > 0:
 		gate = TrailMark.new()
 		gate.gate_mode = true
-		gate.position = Vector2(EXIT_X,610.0)
+		gate.position = Vector2(STAGE_LAYOUT.fit_stage_x(index,EXIT_X),610.0)
 		arena.add_child(gate)
 		if index == 1:
 			for i in PATROL_VARIANTS.size():
@@ -342,22 +344,41 @@ func _hide_foe(actor: Node) -> void:
 
 func _spawn_wave() -> void:
 	var count: int = WAVE_COUNTS[wave_number]
-	# Keep every reinforcement outside Alise's immediate melee circle.
-	# Spare slots let the same formation work when she is against either wall.
-	var center := clampf(alise.position.x,790.0,1450.0)
-	var slots: Array[float] = []
-	for i in range(-6,7):
-		var x := center + float(i)*82.0
-		if absf(x-alise.position.x)>=125.0:
-			slots.append(x)
-	var start := maxi(0,floori((slots.size()-count)*0.5))
+	# A fixed-spacing raster inside the actual stage walls leaves enough
+	# distinct slots even with Alise's 125px no-spawn radius subtracted.
+	var limits := STAGE_LAYOUT.playable_bounds(current_map)
+	var center := clampf(alise.position.x,lerpf(limits.x,limits.y,0.28),lerpf(limits.x,limits.y,0.63))
+	var slots := formation_slots(limits,alise.position.x,center,count)
+	if slots.size() != count:
+		push_error("Wave cannot fit safely inside its stage")
+		return
 	wave_number += 1
 	wave_gap_left = WAVE_GAP
 	for i in count:
 		var encounter: Dictionary = roaming_patrol[next_patrol]
-		encounter["x"] = slots[start+i]
+		encounter["x"] = slots[i]
 		next_patrol += 1
 		_spawn_foe(encounter,i)
+
+static func formation_slots(limits: Vector2, hero_x: float, center: float, count: int) -> Array[float]:
+	var available: Array[float] = []
+	const STEP := 82.0
+	const MARGIN := 90.0
+	var segments := floori((limits.y-limits.x-2.0*MARGIN)/STEP)
+	for i in range(segments+1):
+		var x := limits.x+MARGIN+STEP*i
+		if absf(x-hero_x)>=125.0:
+			available.append(x)
+	if count <= 0 or available.size() < count:
+		return []
+	var best := INF
+	var chosen := 0
+	for start in range(available.size()-count+1):
+		var mean := (available[start]+available[start+count-1])*0.5
+		if absf(mean-center)<best:
+			best = absf(mean-center)
+			chosen = start
+	return available.slice(chosen,chosen+count)
 
 func _spawn_foe(encounter: Dictionary, wave_slot := -1) -> void:
 	var actor: Node2D = Node2D.new()
@@ -369,7 +390,9 @@ func _spawn_foe(encounter: Dictionary, wave_slot := -1) -> void:
 	actor.configure_world_variant(encounter.variant,encounter.hp,encounter.get("elite",false))
 	if wave_slot >= 0:
 		actor.set_wave_arrival(wave_slot)
-	actor.set_roam_window(x-204.0,minf(x+226.0,gate.position.x-36.0))
+	var limits := STAGE_LAYOUT.playable_bounds(current_map)
+	var right_limit := limits.y-35.0 if wave_slot >= 0 else gate.position.x-36.0
+	actor.set_roam_window(maxf(x-204.0,limits.x+35.0),minf(x+226.0,right_limit))
 	arena.add_child(actor)
 	actor.reset_physics_interpolation()
 	actor.hud.hide()

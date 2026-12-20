@@ -28,6 +28,16 @@ func verify() -> void:
 	await ticks(10)
 	check(world.alise.position.is_equal_approx(p), "menu leaves the player's position alone")
 	world.toggle_menu()
+	var bounds: Vector2 = world.arena.get_node("WorldOneTerrain").playable_span()
+	var span := bounds.y-bounds.x
+	check(span >= 1644 and span <= 1747 and world.gate.position.x < bounds.y-75.0,
+		"1-1 has a genuinely shorter playable span and reachable exit")
+	for hero_x: float in [bounds.x+22.0,(bounds.x+bounds.y)*0.5,bounds.y-22.0]:
+		var formation: Array = world.formation_slots(bounds,hero_x,hero_x,9)
+		check(formation.size()==9,"full last-wave formation even at each wall")
+		for spawn: float in formation:
+			check(spawn >= bounds.x+90.0 and spawn <= bounds.y-90.0 and absf(spawn-hero_x)>=125.0,
+				"edge-safe spawn outside Alise's proximity radius")
 	var counts := [5,6,9]
 	var wanted_health := [350,350,350,500,500]
 	check(world.roaming_patrol.size()==20, "twenty total combatants")
@@ -44,6 +54,9 @@ func verify() -> void:
 			var enemy = snapshot[i].node
 			check(not slots.has(enemy.position.x),"each wave slot has its own starting position")
 			slots[enemy.position.x] = true
+			check(enemy.position.x >= bounds.x+35.0 and enemy.position.x <= bounds.y-35.0
+				and enemy.ground_min == bounds.x+35.0 and enemy.ground_max == bounds.y-35.0,
+				"real wave and chase lane honor the shortened walls")
 			if wave==0:
 				check(enemy.world_variant==world.PATROL_VARIANTS[i] and enemy.hp==wanted_health[i],
 					"first wave preserves exact original HP and variants")
@@ -67,7 +80,7 @@ func verify() -> void:
 		check(world.defeated==cumulative,"each casualty counted once")
 	check(not world.won and world.gate.unlocked and world.defeated==20,"all three waves open the gate without automatically finishing")
 
-	world.alise.position.x = world.EXIT_X
+	world.alise.position.x = world.gate.position.x
 	await ticks(3)
 	check(world.won and world.next_button.visible and world.cleared.has(1), "reaching the open exit completes 1-1")
 	for i in [2,3,4]:
@@ -95,7 +108,7 @@ func verify() -> void:
 			if j+1<patrol.size():
 				check(not world.gate.unlocked,"exit stays guarded before final enemy")
 		check(world.gate.unlocked and world.picked==3, "seals plus patrol unlock this exit")
-		world.alise.position.x = world.EXIT_X
+		world.alise.position.x = world.gate.position.x
 		await ticks(3)
 		check(world.won and world.cleared.has(i), "unlocked exit completes only the current map")
 	world.play_map(0)

@@ -69,6 +69,7 @@ var shooting_dir := 1.0
 var shot_clip: StringName = ATTACKS[0]
 var skill_id: StringName = &""
 var skill_left := 0.0
+var skill_direction := 1.0
 var prev_grounded := false
 var prev_dash := false
 var prev_air_jump := true
@@ -152,10 +153,11 @@ func _exit_tree() -> void:
 	if is_instance_valid(death_sprite):
 		death_sprite.queue_free()
 
-func _skill(id: StringName, _at: Vector2, _target: Vector2, _direction: float) -> void:
+func _skill(id: StringName, _at: Vector2, _target: Vector2, direction: float) -> void:
 	if SKILLS.has(id):
 		skill_id = id
 		skill_left = SKILLS[id].y
+		skill_direction = direction
 
 func has_hd_body() -> bool:
 	return frames != null and body.visible
@@ -540,7 +542,7 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 		Pose.HURT:
 			_present_hurt(0.20 - hurt_left)
 		Pose.SKILL:
-			_play_frame(&"habilidades_poses", int(SKILLS[skill_id].x), left)
+			_play_frame(&"habilidades_poses", int(SKILLS[skill_id].x), skill_direction < 0.0 if skill_id in [&"reticula",&"ascuas"] else left)
 		_:
 			pass
 	_present_held_weapon()

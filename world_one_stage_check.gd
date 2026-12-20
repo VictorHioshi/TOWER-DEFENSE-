@@ -25,7 +25,7 @@ func _run() -> void:
 		var collision := ledge.get_node("Collision") as CollisionShape2D
 		_check(collision.one_way_collision and (collision.shape as RectangleShape2D).size.x > 75, "stage %d ledge shape" % index)
 		_check(camera.enabled and scene.get_node_or_null("Golem") != null, "stage %d lost inherited play scene" % index)
-		hero.position = Vector2(STAGE.EXIT_X, 595)
+		hero.position = Vector2(STAGE.fit_stage_x(index,STAGE.EXIT_X), 595)
 		hero.velocity = Vector2.ZERO
 		await _ticks(30)
 		_check(hero.is_on_floor(), "stage %d floor at route exit" % index)
@@ -44,8 +44,13 @@ func _run() -> void:
 				landed_ledge = true
 				break
 		_check(reached_above and landed_ledge, "stage %d one-way jump through + land" % index)
-		_check(terrain.get_node("BoundaryL").position.x > 170.0 and terrain.get_node("BoundaryR").position.x < 2280.0,
-			"stage %d trims unused outer play space" % index)
+		var limits := STAGE.playable_bounds(index)
+		_check(terrain.get_node("BoundaryL").position.x == limits.x and terrain.get_node("BoundaryR").position.x == limits.y,
+			"stage %d uses actual authored limits" % index)
+		var width := limits.y-limits.x
+		var authored_width := STAGE.RIGHT_BARRIER-STAGE.LEFT_BARRIER
+		_check(width < authored_width*0.85 and width > authored_width*0.80 if index == 1 else width == authored_width,
+			"only 1-1 trims 15-20%% of its playable width")
 		await _follow_route(terrain,hero,index)
 		await _check_edge_escape(terrain,hero,index)
 		await _check_framing(terrain,hero,camera,index)
@@ -150,7 +155,9 @@ func _check_framing(terrain: Node2D, hero, camera: Camera2D, index: int) -> void
 		root.size = resolution
 		await _ticks(5)
 		var visited: Array[Rect2] = []
-		for focus in [Vector2(STAGE.LEFT_BARRIER+30.0,560),Vector2(400,365),Vector2(1160,610),Vector2(2030,378),Vector2(STAGE.RIGHT_BARRIER-30.0,560)]:
+		var limits := STAGE.playable_bounds(index)
+		for focus in [Vector2(limits.x+30.0,560),Vector2(400,365),
+				Vector2(STAGE.fit_stage_x(index,1160.0),610),Vector2(STAGE.fit_stage_x(index,2030.0),378),Vector2(limits.y-30.0,560)]:
 			hero.position = focus
 			hero.reset_physics_interpolation()
 			camera.reset_smoothing()

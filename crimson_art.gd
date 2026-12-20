@@ -152,6 +152,8 @@ func _effect(id: StringName, origin: Vector2, target: Vector2, direction: float)
 			# Charge embers stay near Alise, never at an unconfirmed target.
 			motifs.back().last_shot = -1
 			_emit(a,12,cast_serial,Ink.CINDER,EMBER,Vector2(direction,-0.57),1.32,71.0,0.31)
+		&"ascuas":
+			motifs.back().floor = to_local(skills.ascuas_floor)
 		&"recarga":
 			_emit(_reload_chamber(a, direction), 6, cast_serial, Ink.SHARD, GOLD, Vector2(-direction, -0.4), 0.69, 70.0, 0.42)
 		&"recarga_humo":
@@ -712,7 +714,7 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 		&"reticula_tiro":
 			_reticle_discharge(a,b,d,t,int(fx.index),bool(fx.hit))
 		&"ascuas":
-			_ember_rain(player_at + Vector2(19.0*d,-22.0-hover_lift),b,d,t)
+			_ember_rain(player_at + Vector2(19.0*d,-22.0-hover_lift),b,fx.get("floor",b),d,t)
 		&"recarga":
 			var chamber := _reload_chamber(player_at,d)
 			_infernal_ignition(chamber,d,t)
@@ -1031,7 +1033,18 @@ func _guard_shell(center: Vector2, remaining: float) -> void:
 		flare(edge,3.1+1.2*sin(spin*1.5),opacity*0.62,GOLD)
 	draw_set_transform(Vector2.ZERO)
 
-func _ember_rain(hand: Vector2, target: Vector2, d: float, age: float) -> void:
+func _ember_rain(hand: Vector2, target: Vector2, floor_at: Vector2, d: float, age: float) -> void:
+	var reveal := smoothstep(0.025,0.16,age)*(1.0-smoothstep(0.79,1.19,age))
+	if reveal > 0.02:
+		var width: float = skills.ASCUAS_RADIUS
+		ground_wave(floor_at,width,reveal*0.64,1.4)
+		for side in [-1.0,1.0]:
+			var edge := floor_at+Vector2(float(side)*width,0)
+			draw_polyline(PackedVector2Array([edge+Vector2(-9*float(side),-8),edge+Vector2(0,-8),edge+Vector2(0,5)]),
+				Color(GOLD,reveal*0.78),1.8,true)
+		if floor_at.y-target.y>20.0:
+			draw_dashed_line(floor_at,target,Color(GOLD,reveal*0.48),1.4,9.0,true)
+			draw_arc(target,21.0,0.0,TAU,24,Color(CORE,reveal*0.74),2.0,true)
 	var prime := smoothstep(0.0,0.06,age)*(1.0-smoothstep(0.18,0.34,age))
 	if prime > 0.01:
 		# Charged petals rise above the hand, separate from enemy impact marks.
@@ -1042,32 +1055,32 @@ func _ember_rain(hand: Vector2, target: Vector2, d: float, age: float) -> void:
 		var contact := EMBER_CONTACT+EMBER_BEAT*float(i)
 		var local := age-contact
 		var x: float = EMBER_LANES[i]
-		var floor_at := target+Vector2(x,0.0)
+		var impact_at := target+Vector2(x,0.0)
 		if local < -0.25 or local > 0.44:
 			continue
 		if local < 0.0:
 			var q := 1.0+local/0.25
 			var fall := pow(q,1.63)
 			var axis := Vector2((58.0+float(i%2)*25.0)*d,-236.0)
-			var core := floor_at+axis*(1.0-fall)
+			var core := impact_at+axis*(1.0-fall)
 			var tail := core+axis.normalized()*lerpf(21.0,96.0,q)
 			var marker := smoothstep(0.0,0.24,q)*lerpf(0.32,0.83,q)
-			ground_wave(floor_at,lerpf(17.0,7.0,q),marker,1.6)
+			ground_wave(impact_at,lerpf(17.0,7.0,q),marker,1.6)
 			var bright := smoothstep(0.0,0.18,q)
 			flare(core,lerpf(4.0,14.0,q),bright*0.8,GOLD)
 			flame_ribbon(core,core.lerp(tail,0.34)+Vector2(6.0*d,0),tail,lerpf(5,13,q),bright)
 		else:
 			var bloom := (1.0-smoothstep(0.02,0.22,local))
 			var char_fade := (1.0-smoothstep(0.14,0.44,local))*0.82
-			ground_wave(floor_at,10.0+109.0*local,char_fade,1.8)
+			ground_wave(impact_at,10.0+109.0*local,char_fade,1.8)
 			if bloom > 0.03:
-				draw_line(floor_at-Vector2(31.0,0),floor_at+Vector2(34.0,0),Color(CORE,bloom*0.65),2.5,true)
+				draw_line(impact_at-Vector2(31.0,0),impact_at+Vector2(34.0,0),Color(CORE,bloom*0.65),2.5,true)
 				for j in range(3):
 					var side := float(j)-1.0
 					var height := (64.0-28.0*absf(side))*(0.53+0.47*smoothstep(0.0,0.07,local))
-					var cap := floor_at+Vector2(side*39.0+4.0*d,-height)
-					flame_ribbon(floor_at+Vector2(side*6.0,2.0),floor_at.lerp(cap,0.44)+Vector2(5.0*d,0),cap,lerpf(5,13,bloom),bloom*0.95)
-			var scar := PackedVector2Array([floor_at-Vector2(19,0),floor_at-Vector2(6,3),floor_at+Vector2(3,1),floor_at+Vector2(17,-2)])
+					var cap := impact_at+Vector2(side*39.0+4.0*d,-height)
+					flame_ribbon(impact_at+Vector2(side*6.0,2.0),impact_at.lerp(cap,0.44)+Vector2(5.0*d,0),cap,lerpf(5,13,bloom),bloom*0.95)
+			var scar := PackedVector2Array([impact_at-Vector2(19,0),impact_at-Vector2(6,3),impact_at+Vector2(3,1),impact_at+Vector2(17,-2)])
 			draw_polyline(scar,Color(EMBER,char_fade*0.74),2.15,true)
 
 func _crossfire(origin: Vector2, age: float) -> void:

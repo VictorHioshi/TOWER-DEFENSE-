@@ -5,7 +5,14 @@ signal cannon_volley(a: Vector2, b: Vector2, direction: float)
 signal cannon_hit(at: Vector2, direction: float)
 signal shield_guarded(at: Vector2, direction: float)
 signal infernal_shot(muzzle: Vector2, direction: float, weapon: int)
+signal input_cast_resolved(id: StringName, outcome: int, reason: String)
 signal reticle_round(a: Vector2, b: Vector2, d: float, index: int, hit: bool)
+
+const INPUT_REJECTED := 0
+const INPUT_QUEUED := 1
+const INPUT_CAST := 2
+const INPUT_BUFFER := 0.17
+const ASCUAS_RADIUS := 108.0
 
 const RETICLE_BEATS := [0.25, 0.36, 0.47, 0.60]
 const RETICLE_DAMAGE := [7, 7, 7, 15]
@@ -41,6 +48,9 @@ var _dash_roll := 1.0
 var _reticle_elapsed := 0.0
 var _reticle_point := Vector2.ZERO
 var rafaga_nozzles := PackedVector2Array()
+var queued_skill: StringName = &""
+var _input_queue_left := 0.0
+var ascuas_floor := Vector2.ZERO
 var _cooldowns: Dictionary = {}
 var _pending: Array[Dictionary] = []
 var _dash_left := 0.0
@@ -182,12 +192,66 @@ func absorb_hit(source: Vector2 = Vector2.INF) -> bool:
 	shield_guarded.emit(hub + contact * 62.0, signf(contact.x) if absf(contact.x) > 0.08 else motor.facing)
 	return true
 
-func try_cast(id: StringName) -> bool:
-	if not COOLDOWNS.has(id) or cooldown_left(id) > 0.0 or _is_hitstopped():
-		return false
-	if (id == &"rafaga" or id == &"embestida") and burst_left <= 0.0:
-		return false
-	if id == &"burst" and (meter < 100.0 or burst_left > 0.0):
+# Direct callers keep strict single-attempt semantics; only an actual input may queue.
+func cast_lock_reason(id: StringName) -> String:
+	if not COOLDOWNS.has(id):
+		return "Habilidad desconocida"
+	if motor.health <= 0:
+		return "Alise está fuera de combate"
+	if id in [&"rafaga", &"embestida"] and burst_left <= 0.0:
+		return "Requiere Crimson Burst activo"
+	if id == &"burst":
+		if burst_left > 0.0:
+			return "Crimson Burst ya está activo"
+		if meter < 100.0:
+			return "Carga incompleta"
+	if cooldown_left(id) > 0.0:
+		return "Disponible en %.1fs" % (ceilf(cooldown_left(id)*10.0)*0.1)
+	if id == &"embestida":
+		if motor.is_crouching:
+			return "Ponte de pie para embestir"
+		if not motor.is_on_floor() and motor.air_dashes <= 0:
+			return "Sin dash aéreo"
+		if motor.dash_left > 0.0 or motor.dash_cooldown > 0.0:
+			return "Espera a que termine el dash"
+	return ""
+
+func request_input_cast(id: StringName) -> int:
+	var reason := cast_lock_reason(id)
+	if not reason.is_empty():
+		input_cast_resolved.emit(id,INPUT_REJECTED,reason)
+		return INPUT_REJECTED
+	if _is_hitstopped():
+		if queued_skill != &"" and queued_skill != id:
+			input_cast_resolved.emit(id,INPUT_REJECTED,"Otra habilidad en espera")
+			return INPUT_REJECTED
+		if queued_skill == &"":
+			queued_skill = id
+			_input_queue_left = INPUT_BUFFER
+		input_cast_resolved.emit(id,INPUT_QUEUED,"Al terminar el impacto")
+		return INPUT_QUEUED
+	var accepted := try_cast(id,true)
+	input_cast_resolved.emit(id,INPUT_CAST if accepted else INPUT_REJECTED,"Activada" if accepted else "No disponible")
+	return INPUT_CAST if accepted else INPUT_REJECTED
+
+func _step_input_queue(delta: float, frozen: bool) -> void:
+	if queued_skill == &"":
+		return
+	_input_queue_left -= delta
+	if frozen and _input_queue_left > 0.0:
+		return
+	var id := queued_skill
+	queued_skill = &""
+	if motor.health <= 0:
+		input_cast_resolved.emit(id,INPUT_REJECTED,"Alise está fuera de combate")
+		return
+	if frozen:
+		input_cast_resolved.emit(id,INPUT_REJECTED,"Vuelve a pulsar")
+		return
+	request_input_cast(id)
+
+func try_cast(id: StringName, input_assist := false) -> bool:
+	if _is_hitstopped() or not cast_lock_reason(id).is_empty():
 		return false
 	if id == &"embestida" and not motor.start_crimson_dash():
 		return false
@@ -202,6 +266,15 @@ func try_cast(id: StringName) -> bool:
 			_reticle_dir = direction
 			origin = _reticle_muzzle()
 			var picked: Node2D = _aimed_target(origin, direction, RETICLE_REACH, RETICLE_HEIGHT)
+			if picked == null and input_assist:
+				_reticle_dir = -direction
+				var rear_origin := _reticle_muzzle()
+				picked = _aimed_target(rear_origin,_reticle_dir,RETICLE_REACH,RETICLE_HEIGHT)
+				if is_instance_valid(picked):
+					direction = _reticle_dir
+					origin = rear_origin
+				else:
+					_reticle_dir = direction
 			at = _foe_aim(picked) if is_instance_valid(picked) else origin + Vector2(direction * RETICLE_REACH, 0)
 			_reticle_target = weakref(picked) if is_instance_valid(picked) else null
 			_reticle_index = 0
@@ -210,8 +283,14 @@ func try_cast(id: StringName) -> bool:
 			_reticle_elapsed = 0.0
 			_reticle_point = at
 		&"ascuas":
-			var boss = _aimed_target(center, direction, 535.0, 285.0)
-			at = boss.global_position if boss != null else Vector2(center.x + direction * 225.0, _floor_y(center.y + 50.0))
+			var boss: Node2D = _aimed_target(center, direction, 535.0, 285.0)
+			if boss == null and input_assist:
+				boss = _aimed_target(center,-direction,535.0,285.0)
+				if boss != null:
+					direction = -direction
+			ascuas_floor = boss.global_position if boss != null else Vector2(center.x + direction * 225.0,_floor_y(center.y+50.0))
+			var airborne: bool = boss != null and boss.has_method(&"aim_point") and ascuas_floor.y-_foe_aim(boss).y>88.0
+			at = _foe_aim(boss) if airborne else ascuas_floor
 			var roll := _stat_roll()
 			for i in range(4):
 				_pending.append({"left": 0.34 + i * 0.17, "id": id, "at": at, "dir": direction, "burst": burst_left > 0.0, "roll": roll})
@@ -353,9 +432,9 @@ func _hurt(boss: Node2D, damage: int, at: Vector2, direction: float, kind: int, 
 		if is_instance_valid(motor.combat_fx):
 			motor.combat_fx.impact(at, direction, kind)
 
-func _area_damage(at: Vector2, radius: float, vertical: float, damage: int, direction: float, finisher: bool, radial: bool, kind: StringName, in_burst: bool, roll: float) -> void:
+func _area_damage(at: Vector2, radius: float, vertical: float, damage: int, direction: float, finisher: bool, radial: bool, kind: StringName, in_burst: bool, roll: float, use_live_height := false) -> void:
 	for boss in get_tree().get_nodes_in_group(&"training_boss"):
-		var hit_at: Vector2 = boss.global_position + Vector2(0, -55)
+		var hit_at: Vector2 = _foe_aim(boss) if use_live_height and boss.has_method(&"aim_point") else boss.global_position + Vector2(0,-55)
 		var offset := hit_at - at
 		if absf(offset.x) > radius or absf(offset.y) > vertical or boss.hp <= 0:
 			continue
@@ -367,7 +446,9 @@ func _area_damage(at: Vector2, radius: float, vertical: float, damage: int, dire
 
 func _physics_process(delta: float) -> void:
 	_cannon_clock = fposmod(_cannon_clock + delta, TAU / 5.3)
-	if _is_hitstopped():
+	var frozen := _is_hitstopped()
+	_step_input_queue(delta,frozen)
+	if frozen:
 		return
 	_cannon_recoil_age = minf(1.0, _cannon_recoil_age + delta)
 	for id in _cooldowns.keys():
@@ -384,7 +465,7 @@ func _physics_process(delta: float) -> void:
 			continue
 		_pending.remove_at(i)
 		if pulse.id == &"ascuas":
-			_area_damage(pulse.at, 108.0, 115.0, 11, pulse.dir, false, false, &"magic", pulse.burst, pulse.roll)
+			_area_damage(pulse.at, ASCUAS_RADIUS, 115.0, 11, pulse.dir, false, false, &"magic", pulse.burst, pulse.roll,true)
 		elif pulse.id == &"ejecucion":
 			_area_damage(pulse.at, 82.0, 88.0, 42, pulse.dir, true, false, &"physical", pulse.burst, pulse.roll)
 	if _dash_left > 0.0:

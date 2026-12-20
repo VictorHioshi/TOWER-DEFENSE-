@@ -47,6 +47,8 @@ void fragment() {
 const PLATFORM_CLEAR_GAP := 58.0
 const LEFT_BARRIER := 185.0
 const RIGHT_BARRIER := 2240.0
+const GATEHOUSE_LEFT_BARRIER := 230.0
+const GATEHOUSE_RIGHT_BARRIER := 1920.0
 const PANORAMA_SCROLL_FROM := 178.0
 const PANORAMA_SCROLL_TO := 1960.0
 # Actual illustrated floor/bridge height within each source panorama.
@@ -80,6 +82,20 @@ const LEDGES := [
 ]
 const CLUSTER_JUMP_MAX_X := 270.0
 
+## Only the gatehouse's playable span is shorter. Floor art is still drawn
+## past both walls, and vertical coordinates and panorama ratio are untouched.
+static func playable_bounds(index: int) -> Vector2:
+	if index == 1:
+		return Vector2(GATEHOUSE_LEFT_BARRIER,GATEHOUSE_RIGHT_BARRIER)
+	return Vector2(LEFT_BARRIER,RIGHT_BARRIER)
+
+static func fit_stage_x(index: int, authored_x: float) -> float:
+	var bounds := playable_bounds(index)
+	return lerpf(bounds.x,bounds.y,inverse_lerp(LEFT_BARRIER,RIGHT_BARRIER,authored_x))
+
+func playable_span() -> Vector2:
+	return playable_bounds(map_index)
+
 ## Position the unaltered panorama in world coordinates relative to the actual camera.
 ## The full image width can be explored left to right without scaling one axis differently.
 static func panorama_rect(view: Rect2, native: Vector2, stage_index: int) -> Rect2:
@@ -89,7 +105,9 @@ static func panorama_rect(view: Rect2, native: Vector2, stage_index: int) -> Rec
 	var scale_factor := maxf(view.size.y * height_ratio / native.y,
 		(view.size.x + 2.0 * PANORAMA_BLEED) / native.x)
 	var size := native * scale_factor
-	var progress := clampf(inverse_lerp(PANORAMA_SCROLL_FROM, PANORAMA_SCROLL_TO, view.get_center().x),0.0,1.0)
+	var pan_from := fit_stage_x(stage_index,PANORAMA_SCROLL_FROM)
+	var pan_to := fit_stage_x(stage_index,PANORAMA_SCROLL_TO)
+	var progress := clampf(inverse_lerp(pan_from,pan_to,view.get_center().x),0.0,1.0)
 	var panned_left := lerpf(view.position.x - PANORAMA_BLEED, view.end.x + PANORAMA_BLEED - size.x, pow(progress,0.83))
 	var painted_floor := FLOOR_Y - size.y * float(BACKDROP_TOP[stage_index-1])
 	var slack := view.size.y - size.y
@@ -105,7 +123,13 @@ static func panorama_extension(view: Rect2, art: Rect2) -> Vector2:
 ## Shrink each edge independently so a 44px standing capsule can fall straight
 ## through the throats; preserve equivalent gaps in the paint and the collision.
 static func safe_ledges(index: int) -> Array[Vector4]:
-	var source: Array = LEDGES[index-1]
+	var source: Array[Vector4] = []
+	for authored: Vector4 in LEDGES[index-1]:
+		var p := authored
+		if index == 1:
+			p.x = fit_stage_x(index,p.x)
+			p.z *= 0.90
+		source.append(p)
 	var route: Array[Vector4] = []
 	for i in range(source.size()):
 		var spec: Vector4 = source[i]
@@ -208,9 +232,10 @@ func _install_geometry() -> void:
 		collision.one_way_collision_margin = 1.0
 		body.add_child(collision)
 		add_child(body)
-	for x in [LEFT_BARRIER, RIGHT_BARRIER]:
+	var limits := playable_span()
+	for x in [limits.x, limits.y]:
 		var wall := StaticBody2D.new()
-		wall.name = "BoundaryL" if x == LEFT_BARRIER else "BoundaryR"
+		wall.name = "BoundaryL" if x == limits.x else "BoundaryR"
 		wall.position = Vector2(x, 350.0)
 		var collision := CollisionShape2D.new()
 		collision.name = "Collision"
