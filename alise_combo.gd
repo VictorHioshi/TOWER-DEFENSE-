@@ -2,7 +2,7 @@ extends Node2D
 ## One route, one actual enemy. Only confirmed hand-projectile hits participate.
 const WINDOW := 2.8
 const FINISH_BONUS := 1.32
-const TEXT := ["", "ENLACE 1/3 · DISPARO AÉREO", "ENLACE 2/3 · MAGNUM", "3/3 · REMATE"]
+const TEXT := ["", "COMBO 1/3 · SALTA Y DISPARA", "COMBO 2/3 · MAGNUM", "COMBO 3/3 · REMATE"]
 var phase := 0
 var left := 0.0
 var target: WeakRef
@@ -76,7 +76,9 @@ func _draw() -> void:
 	if phase == 0:
 		return
 	var font := ThemeDB.fallback_font
-	var message: String = "ENLACE 2/3 · DISPARA" if phase == 2 and uses_equipped_weapon() else TEXT[phase]
+	var message: String = "COMBO 2/3 · DISPARA" if phase == 2 and uses_equipped_weapon() else TEXT[phase]
+	if phase == 1 and not get_parent().is_on_floor():
+		message = "COMBO 1/3 · DISPARA EN EL AIRE"
 	var size_px := 14
 	var w := font.get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,size_px).x + 18.0
 	# Clamp only the chip at screen borders; the character/camera never moves.

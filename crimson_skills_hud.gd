@@ -77,6 +77,16 @@ func _ready() -> void:
 	if is_instance_valid(skills) and skills.has_signal(&"input_cast_resolved"):
 		skills.input_cast_resolved.connect(_input_result)
 
+func refresh_equipped_powers() -> void:
+	hovered_slot = -1
+	last_slot = -1
+	selection_left = 0.0
+	link_slot = -1
+	pressed_pointer_slot = -1
+	pressed_pointer_frame = -1
+	refresh_left = 0.0
+	queue_redraw()
+
 func _resize_cards() -> void:
 	hovered_slot = -1
 	queue_redraw()

@@ -921,7 +921,7 @@ func _draw() -> void:
 		draw_rect(Rect2(-23,y+1,46.0*float(hp)/float(max_health()),3),tint)
 		if team_lift_left > 0.0:
 			var color := Color("#ffd895") if team_lift_marked else Color("#9ff5de")
-			var label := "MARCADO  ·  REMATE" if team_lift_marked else "ENLACE  ·  DISPARA ARRIBA"
+			var label := "MARCADO  ·  REMATE" if team_lift_marked else "DÚO  ·  DISPARA ARRIBA"
 			var font := ThemeDB.fallback_font
 			var w := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x+14
 			draw_rect(Rect2(-w*0.5,y-25,w,19),Color("#142630ec"))

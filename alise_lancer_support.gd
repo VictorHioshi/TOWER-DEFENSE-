@@ -7,7 +7,8 @@ const WINDUP := 0.34
 const RESET := 7.5
 const REACH := 112.0
 const FINISH_DAMAGE := 54
-enum { FOLLOW, APPROACH, WIND, LIFTED, MARKED, RECOVER }
+const BOSS_FOLLOWUP := 28
+enum { FOLLOW, APPROACH, WIND, LIFTED, MARKED, RECOVER, BOSS_READY, BOSS_MARKED }
 
 var hero: CharacterBody2D
 var director: Node
@@ -77,19 +78,31 @@ func _physics_process(dt: float) -> void:
 	effect_left = maxf(0.0,effect_left-dt)
 	var before := global_position.x
 	var enemy := _foe()
-	if state in [APPROACH,WIND,LIFTED,MARKED] and not is_instance_valid(enemy):
+	if state in [APPROACH,WIND,LIFTED,MARKED,BOSS_READY,BOSS_MARKED] and not is_instance_valid(enemy):
 		_recover(0.26)
 	match state:
 		FOLLOW:
 			var flank: float = hero.global_position.x-hero.facing*104.0
-			if absf(flank-global_position.x)>25.0:
-				_move_x(flank,dt,330.0)
+			var golem: Node2D = director.final_golem
+			var boss_near: bool = is_instance_valid(golem) and golem.hp>0 and absf(hero.global_position.x-golem.global_position.x)<260.0
+			if (cooldown>0.0 or not boss_near) and absf(flank-global_position.x)>25.0:
+				_move_x(flank,dt,415.0)
 			if cooldown <= 0.0:
 				enemy = _available_target()
 				if is_instance_valid(enemy):
 					focus = weakref(enemy)
 					state = APPROACH
 					phase_left = 1.6
+				elif boss_near:
+					# Keep distance from the core until a genuine recovery window.
+					facing = signf(golem.global_position.x-hero.global_position.x)
+					if facing == 0.0:
+						facing = 1.0
+					_move_x(golem.global_position.x-facing*129.0,dt,425.0)
+					if golem.opening_active() and absf(global_position.x-golem.global_position.x)<=165.0:
+						focus = weakref(golem)
+						shot_serial_floor = hero.shot_count
+						state = BOSS_READY
 		APPROACH:
 			var dx := enemy.global_position.x-global_position.x
 			face_target(enemy.global_position.x)
@@ -117,6 +130,15 @@ func _physics_process(dt: float) -> void:
 				if state==MARKED and absf(global_position.x-enemy.global_position.x)<=REACH and absf(hero.global_position.x-enemy.global_position.x)<=360.0:
 					_finish(enemy)
 				_recover(0.50)
+		BOSS_READY:
+			face_target(enemy.global_position.x)
+			if not enemy.opening_active() or absf(hero.global_position.x-enemy.global_position.x)>320.0:
+				_recover(0.24,0.4)
+		BOSS_MARKED:
+			if phase_left <= 0.0:
+				if enemy.opening_active() and absf(global_position.x-enemy.global_position.x)<=169.0:
+					_finish(enemy,BOSS_FOLLOWUP)
+				_recover(0.32)
 		RECOVER:
 			if phase_left <= 0.0:
 				state = FOLLOW
@@ -135,16 +157,23 @@ func face_target(x: float) -> void:
 		facing = signf(x-global_position.x)
 
 func confirm_alise_hit(enemy: Node2D, serial: int) -> bool:
-	if state != LIFTED or enemy != _foe() or serial <= shot_serial_floor or enemy.team_height() < 18.0:
+	if enemy != _foe() or serial <= shot_serial_floor:
+		return false
+	if state == BOSS_READY and enemy.opening_active():
+		state = BOSS_MARKED
+		phase_left = 0.10
+		_bloom(enemy.aim_point(),1)
+		return true
+	if state != LIFTED or enemy.team_height() < 18.0:
 		return false
 	state = MARKED
 	enemy.team_lift_marked = true
 	_bloom(enemy.aim_point(),1)
 	return true
 
-func _finish(enemy: Node2D) -> void:
+func _finish(enemy: Node2D, damage := FINISH_DAMAGE) -> void:
 	var before: int = enemy.hp
-	if not enemy.accept_damage(FINISH_DAMAGE) or enemy.hp>=before:
+	if not enemy.accept_damage(damage) or enemy.hp>=before:
 		return
 	linked_count += 1
 	_bloom(enemy.global_position,2)
@@ -171,7 +200,7 @@ func _pose() -> void:
 	var raise := 0.0
 	if state==WIND:
 		raise = -0.47*(1.0-phase_left/WINDUP)
-	elif state in [LIFTED,MARKED]:
+	elif state in [LIFTED,MARKED,BOSS_READY,BOSS_MARKED]:
 		raise = 0.51
 	elif state==RECOVER:
 		raise = 0.42*minf(1.0,phase_left/0.45)
@@ -191,6 +220,12 @@ func _draw() -> void:
 	draw_rect(nameplate,Color("#132533e8"))
 	draw_rect(nameplate,Color(AQUA,0.7),false,1.0)
 	draw_string(font,Vector2(-44,-130),"LANCERO · ALIADO",HORIZONTAL_ALIGNMENT_LEFT,-1,11,AQUA)
+	if state in [BOSS_READY,BOSS_MARKED]:
+		var msg := "DÚO · DISPARA EN LA ABERTURA" if state == BOSS_READY else "DÚO · REMATE"
+		var width := font.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x+12.0
+		draw_rect(Rect2(-width*0.5,-170,width,20),Color("#132533ed"))
+		draw_rect(Rect2(-width*0.5,-170,width,20),AQUA,false,1.0)
+		draw_string(font,Vector2(-width*0.5+6,-156),msg,HORIZONTAL_ALIGNMENT_LEFT,-1,12,AQUA)
 	if state == WIND:
 		var beat := 1.0-phase_left/WINDUP
 		var tip := Vector2(facing*(28+18*beat),-47.0-21.0*beat)

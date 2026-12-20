@@ -120,7 +120,7 @@ func _page(tabs: TabContainer, title: String) -> VBoxContainer:
 
 func _build_weapons(tabs: TabContainer) -> void:
 	var col := _page(tabs,"Armas")
-	col.add_child(director.note("El arma y los poderes se aplican al entrar a una etapa.",15,PALE))
+	col.add_child(director.note("El arma equipada se aplica al entrar a una etapa.",15,PALE))
 	mastery_points = director.note("",15,GOLD)
 	col.add_child(mastery_points)
 	var row := HBoxContainer.new()
@@ -158,7 +158,7 @@ func _wrapped(parent: VBoxContainer, words: String, tone: Color, height: float) 
 
 func _build_loadout(tabs: TabContainer) -> void:
 	var col := _page(tabs,"Poderes activos")
-	col.add_child(director.note("Equipa tres poderes distintos. Burst conserva sus propios controles.",15,PALE))
+	col.add_child(director.note("Equipa tres poderes. Los cambios en pausa se aplican al volver.",15,PALE))
 	col.add_child(director.note("También puedes probar las seis habilidades en la arena de práctica.",14,GOLD))
 	for slot in 3:
 		var row := HBoxContainer.new()
@@ -259,7 +259,8 @@ func _buy_weapon(weapon: int) -> void:
 func _set_power(power: int, slot: int) -> void:
 	var powers: Array[int] = progression.active_skills.duplicate()
 	powers[slot] = power
-	progression.set_active_skills(powers)
+	if progression.set_active_skills(powers):
+		director.apply_equipped_powers()
 	refresh()
 
 func _refresh_loadout() -> void:

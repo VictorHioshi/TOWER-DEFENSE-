@@ -318,7 +318,7 @@ func _refresh_mission_cards() -> void:
 		var prize := "%d XP de salida" % progression.dungeon_clear_xp(id)
 		if id == FINALE_MAP:
 			prize = "Premio solar + XP en la primera victoria"
-		if id==1 and progression.lancer_support_enabled:
+		if progression.lancer_support_enabled:
 			prize += "  ·  Lancero equipado"
 		mission_cards[i].text = state+prize
 
@@ -591,6 +591,17 @@ func open_lobby_gear(tab: int) -> void:
 		toggle_progression()
 		progression_panel.tabs.current_tab = tab
 
+func apply_equipped_powers() -> void:
+	# Changing skills while the tree pauses a run must not reload the arena,
+	# refill anything or allow a buffered cast from an unequipped slot.
+	if current_map <= 0 or not progression_panel.visible or not is_instance_valid(alise) or not alise.fixed_weapon_loadout():
+		return
+	alise.equipped_skill_slots.assign(progression.active_skills)
+	alise.crimson_skills.refresh_equipped_powers()
+	var hud := arena.get_node_or_null("HUD/CrimsonHUD")
+	if is_instance_valid(hud):
+		hud.refresh_equipped_powers()
+
 func open_lobby_stats() -> void:
 	if current_map < 0 and not progression_panel.visible:
 		toggle_progression()
@@ -712,19 +723,19 @@ func play_map(index: int) -> void:
 			roaming_patrol.back()["elite"] = true
 			_spawn_wave()
 			_update_roaming_patrol(0.0)
-			if start_in_lobby and progression.lancer_support_enabled:
-				var ally := LANCER_SUPPORT.new()
-				ally.hero = alise
-				ally.director = self
-				ally.floor_y = gate.position.y
-				ally.limits = STAGE_LAYOUT.playable_bounds(1)+Vector2(36,-36)
-				ally.position = Vector2(clampf(alise.position.x-106,ally.limits.x,ally.limits.y),ally.floor_y)
-				alise.team_companion = ally
-				arena.add_child(ally)
 		else:
 			for entry: Array in TRAVERSAL_PATROLS[index]:
 				var x := lerpf(alise.position.x,gate.position.x,float(entry[0]))
 				roaming_patrol.append({"x":x,"variant":int(entry[1]),"hp":int(entry[2])})
+	if index > 0 and start_in_lobby and progression.lancer_support_enabled:
+		var ally := LANCER_SUPPORT.new()
+		ally.hero = alise
+		ally.director = self
+		ally.floor_y = gate.position.y
+		ally.limits = STAGE_LAYOUT.playable_bounds(index)+Vector2(36,-36)
+		ally.position = Vector2(clampf(alise.position.x-106,ally.limits.x,ally.limits.y),ally.floor_y)
+		alise.team_companion = ally
+		arena.add_child(ally)
 	var nav: String = ("Entrenamiento  ·  "+PRACTICE_TARGETS[practice_target]) if index==0 else "%s  ·  %s" % [MAPS[index][0],MAPS[index][1]]
 	title_label.text = nav
 	next_button.hide()

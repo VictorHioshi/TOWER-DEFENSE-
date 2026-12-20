@@ -232,6 +232,11 @@ func absorb_hit(source: Vector2 = Vector2.INF) -> bool:
 	counter_left = 0.45
 	return true
 
+func refresh_equipped_powers() -> void:
+	if queued_skill != &"" and not skill_equipped(queued_skill):
+		queued_skill = &""
+		_input_queue_left = 0.0
+
 func skill_equipped(id: StringName) -> bool:
 	var index := BASE_SKILLS.find(id)
 	return COOLDOWNS.has(id) and (index < 0 or not motor.fixed_weapon_loadout() or index in motor.equipped_skill_slots)

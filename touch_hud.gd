@@ -301,7 +301,8 @@ func _draw_action(index: int, font: Font) -> void:
 		var tag := Rect2(center.x-24.0, pos.y-19.0, 48.0, 16.0)
 		draw_rect(tag, Color("#2d1c25"))
 		draw_rect(tag, Color("#ffd189"), false, 1.0)
-		_centered(font, tag.position + Vector2(24.0,11.7), "ENLACE", 10, Color("#ffe1a1"))
+		var marked: bool = action == &"ataque" and is_instance_valid(motor.crimson_skills) and motor.crimson_skills.marked_enemy() != null
+		_centered(font, tag.position + Vector2(24.0,11.7), "MARCA" if marked else "COMBO", 10, Color("#ffe1a1"))
 	elif primary:
 		_centered(font,Vector2(center.x,rect.position.y-7.0),"ARRIBA / SHIFT",11,Color("#bee6ff"))
 
