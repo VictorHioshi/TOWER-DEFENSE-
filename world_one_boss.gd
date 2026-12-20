@@ -718,7 +718,7 @@ func _place_hud() -> void:
 func _update_hud() -> void:
 	if not is_instance_valid(hud):
 		return
-	hud.text = "%s · %s\nALISE %d/100" % ["ESPECIAL" if elite else "ESBIRRO",variant_name(),player.health]
+	hud.text = "%s · %s\nALISE %d/%d" % ["ESPECIAL" if elite else "ESBIRRO",variant_name(),player.health, player.max_hp]
 	health_bar.value = hp
 	var cue := ""
 	var color := Color("#ffd8a9")

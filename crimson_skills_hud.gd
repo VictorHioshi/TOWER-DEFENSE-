@@ -99,8 +99,8 @@ func slot_rect(slot: int) -> Rect2:
 func is_slot_visible(slot: int) -> bool:
 	if slot < 0 or slot >= SLOT_COUNT:
 		return false
-	if slot < BURST_SLOT and is_instance_valid(skills) and skills.has_method(&"skill_equipped"):
-		return skills.skill_equipped(IDS[slot])
+	if is_instance_valid(skills) and skills.has_method(&"skill_on_bar"):
+		return skills.skill_on_bar(IDS[slot])
 	return slot <= BURST_SLOT or (is_instance_valid(skills) and skills.burst_left > 0.0)
 
 func skill_icon_region(slot: int) -> Rect2i:
@@ -287,7 +287,7 @@ func _draw() -> void:
 			_draw_slot(slot, font)
 
 	var active_info := hovered_slot if is_slot_visible(hovered_slot) else -1
-	if active_info < 0 and selection_left > 0.0 and last_slot >= 0 and not is_slot_visible(last_slot):
+	if not _uses_equip_slots() and active_info < 0 and selection_left > 0.0 and last_slot >= 0 and not is_slot_visible(last_slot):
 		# A keyboard press for a Burst-only (currently hidden) action still
 		# needs feedback; visible touch cards stay entirely inside their rails.
 		active_info = last_slot
@@ -319,7 +319,7 @@ func _draw_slot(slot: int, font: Font) -> void:
 	var queued: bool = skills.has_method(&"request_input_cast") and skills.queued_skill == IDS[slot]
 	var active: bool = ((slot==2 and skills.reload_left>0.0) or (slot==5 and skills.shield_left>0.0)
 		or (slot==BURST_SLOT and skills.burst_left>0.0))
-	var linked := slot == link_slot and not locked and not queued
+	var linked: bool = slot == link_slot and not locked and not queued and skills.suggested_link_skill() == IDS[slot]
 	var focused := slot == hovered_slot or recent or queued
 	var accent := GOLD if slot >= BURST_SLOT else Color("#ffd17d") if slot==2 else Color("#8ee8df") if slot==5 else ROSE
 	var edge := (GOLD if queued else Color("#fc889b")) if recent and action_outcome != 2 else accent

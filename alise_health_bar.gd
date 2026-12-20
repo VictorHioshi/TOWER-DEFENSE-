@@ -4,7 +4,6 @@ extends Node2D
 
 @onready var alise := get_parent()
 var hp_display := -1
-const MAX_HP := 100
 const BAR_WIDTH := 68.0
 
 func _ready() -> void:
@@ -20,7 +19,7 @@ func _process(_dt: float) -> void:
 		queue_redraw()
 
 func _draw() -> void:
-	var ratio := clampf(float(hp_display)/MAX_HP,0.0,1.0)
+	var ratio := clampf(float(hp_display)/maxi(1,int(alise.max_hp)),0.0,1.0)
 	draw_rect(Rect2(-BAR_WIDTH*0.5-2.0,-3.0,BAR_WIDTH+4.0,8.0),Color("#1d1222"))
 	draw_rect(Rect2(-BAR_WIDTH*0.5, -1.0, BAR_WIDTH,4.0),Color("#5b3741"))
 	draw_rect(Rect2(-BAR_WIDTH*0.5,-1.0,BAR_WIDTH*ratio,4.0),Color("#f06778"))

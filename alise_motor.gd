@@ -36,6 +36,7 @@ var equipped_skill_slots: Array[int] = [0,1,5]
 var attack_duration := 0.32
 var shot_count := 0
 var health := 100
+var max_hp := 100
 var hurt_left := 0.0
 var combat_fx: Node2D
 var combo_ui := preload("res://alise_combo.gd").new()
@@ -49,6 +50,10 @@ var standing_shape_transform: Transform2D
 var crouching_shape_transform: Transform2D
 
 func _ready() -> void:
+	var profile := get_node_or_null("/root/Progression")
+	if profile != null:
+		max_hp = profile.max_health()
+		health = max_hp
 	add_child(combo_ui)
 	add_child(combat_sound)
 	if is_instance_valid(crimson_skills):
@@ -99,7 +104,7 @@ func receive_hit(amount: int, source: Vector2 = Vector2.INF) -> void:
 	if is_instance_valid(hd_visual):
 		hd_visual.notify_hurt(health == 0, source)
 	if health == 0:
-		health = 100
+		health = max_hp
 		position = Vector2(400,500)
 		velocity = Vector2.ZERO
 		reset_physics_interpolation()

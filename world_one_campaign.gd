@@ -519,6 +519,11 @@ func toggle_menu() -> void:
 		progression_panel.hide()
 	_update_arena_pause()
 
+func open_lobby_stats() -> void:
+	if current_map < 0 and not progression_panel.visible:
+		toggle_progression()
+		progression_panel.show_stats()
+
 func toggle_progression() -> void:
 	if current_map == 0:
 		if practice_panel.visible:
@@ -533,6 +538,7 @@ func toggle_progression() -> void:
 	progression_panel.visible = not progression_panel.visible
 	if progression_panel.visible:
 		menu.hide()
+		progression_panel.tabs.current_tab = 0
 		progression_panel.refresh()
 	_update_arena_pause()
 

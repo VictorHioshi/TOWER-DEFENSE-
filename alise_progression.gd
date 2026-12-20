@@ -6,6 +6,17 @@ signal xp_gained(amount: int, attained_level: int)
 const SAVE_PATH := "user://alise_progression_v1.cfg"
 const MAX_LEVEL := 200
 const PASSIVE_MILESTONES: Array[int] = [2,3,5,8,13,21]
+const BASE_HP := 100
+const STAT_LIMIT := 40
+const STAT_IDS: Array[StringName] = [&"vitalidad",&"potencia",&"magia",&"defensa",&"critico"]
+const STAT_TITLES := {
+	&"vitalidad":"Vitalidad", &"potencia":"Ataque físico", &"magia":"Ataque mágico",
+	&"defensa":"Defensa", &"critico":"Prob. crítica"
+}
+const STAT_INCREMENTS := {
+	&"vitalidad":"+2 HP", &"potencia":"+0,75% físico", &"magia":"+0,75% magia y fuego",
+	&"defensa":"+0,5 puntos de reducción", &"critico":"+0,5 puntos de prob. crítica"
+}
 const BASE_CRIT_CHANCE := 0.10
 const BASE_CRIT_DAMAGE := 0.40
 const PLAYABLE_CLASS := &"pistolero"
@@ -38,6 +49,7 @@ const BASIC_SKILL_COUNT := 6
 const WEAPON_PASSIVE_IDS: Array[StringName] = [&"maestria_pistolas",&"maestria_rifle",&"maestria_magnum"]
 const PASSIVE_ORDER: Array[StringName] = [&"pulso",&"mira",&"temple",&"cuervo",&"ascua",&"blindaje"]
 
+var _stat_ranks: Dictionary = {}
 var equipped_weapon := 0
 var active_skills: Array[int] = DEFAULT_ACTIVE_SKILLS.duplicate()
 var total_xp := 0
@@ -81,6 +93,67 @@ func unspent_points() -> int:
 		if level >= milestone:
 			earned += 1
 	return maxi(earned-owned.size(),0)
+
+func stat_rank(id: StringName) -> int:
+	return int(_stat_ranks.get(id,0))
+
+func available_stat_points() -> int:
+	var spent := 0
+	for id: StringName in STAT_IDS:
+		spent += stat_rank(id)
+	return maxi(0,level-1-spent)
+
+func adjust_stat(id: StringName, delta: int) -> bool:
+	if not STAT_IDS.has(id) or delta not in [-1,1]:
+		return false
+	var next := stat_rank(id)+delta
+	if next < 0 or next > STAT_LIMIT or (delta == 1 and available_stat_points() == 0):
+		return false
+	_stat_ranks[id] = next
+	_save()
+	changed.emit()
+	return true
+
+func max_health() -> int:
+	return BASE_HP+2*stat_rank(&"vitalidad")
+
+func power_bonus(magical: bool, burst := false) -> float:
+	var bonus := float(stat_rank(&"magia" if magical else &"potencia"))*0.0075
+	if not magical and owned.has(&"pulso"):
+		bonus += 0.06
+	if burst:
+		var stats: Dictionary = CLASSES[PLAYABLE_CLASS]
+		bonus += float(stats.magic if magical else stats.physical)
+		if magical and finale_reward == &"fuego":
+			bonus += 0.20
+		if (magical and owned.has(&"ascua")) or (not magical and owned.has(&"cuervo")):
+			bonus += 0.10
+	return bonus
+
+func damage_reduction(burst := false) -> float:
+	var reduction := float(stat_rank(&"defensa"))*0.005
+	if owned.has(&"temple"):
+		reduction += 0.05
+	if burst:
+		reduction += float(CLASSES[PLAYABLE_CLASS].defense)
+		if owned.has(&"blindaje"):
+			reduction += 0.10
+	return clampf(reduction,0.0,0.80)
+
+func _load_stat_ranks(data: Variant) -> void:
+	if not data is Dictionary:
+		return
+	var earned := level-1
+	var spent := 0
+	var checked: Dictionary = {}
+	for id: StringName in STAT_IDS:
+		var value: Variant = data.get(String(id),0)
+		if not value is int or value < 0 or value > STAT_LIMIT:
+			return
+		spent += value
+		checked[id] = value
+	if spent <= earned:
+		_stat_ranks = checked
 
 func can_unlock(id: StringName) -> bool:
 	if not PASSIVES.has(id) or owned.has(id) or unspent_points() <= 0:
@@ -173,7 +246,7 @@ func class_burst_stats(id: StringName = PLAYABLE_CLASS) -> Dictionary:
 	return (CLASSES.get(id,CLASSES[PLAYABLE_CLASS]) as Dictionary).duplicate()
 
 func crit_chance() -> float:
-	return BASE_CRIT_CHANCE + (0.05 if owned.has(&"mira") else 0.0)
+	return BASE_CRIT_CHANCE + (0.05 if owned.has(&"mira") else 0.0) + float(stat_rank(&"critico"))*0.005
 
 func roll() -> float:
 	if DisplayServer.get_name() == "headless" and _crit_roll_for_test >= 0.0:
@@ -186,18 +259,8 @@ func is_critical(crit_roll: float) -> bool:
 func outgoing_damage(amount: int, kind: StringName = &"physical", burst := false, allow_crit := true, crit_roll: float = -1.0) -> int:
 	if amount <= 0:
 		return 0
-	var bonus := 0.0
 	var magical := kind == &"magic" or kind == &"magical" or kind == &"fire"
-	if not magical and owned.has(&"pulso"):
-		bonus += 0.06
-	if burst:
-		var stats: Dictionary = CLASSES[PLAYABLE_CLASS]
-		bonus += float(stats.magic if magical else stats.physical)
-		if magical and finale_reward == &"fuego":
-			bonus += 0.20
-		if (magical and owned.has(&"ascua")) or (not magical and owned.has(&"cuervo")):
-			bonus += 0.10
-	var result := float(amount)*(1.0+bonus)
+	var result := float(amount)*(1.0+power_bonus(magical,burst))
 	if allow_crit:
 		var result_roll := roll() if crit_roll < 0.0 else crit_roll
 		if is_critical(result_roll):
@@ -207,12 +270,7 @@ func outgoing_damage(amount: int, kind: StringName = &"physical", burst := false
 func incoming_damage(amount: int, burst := false) -> int:
 	if amount <= 0:
 		return 0
-	var reduction := 0.05 if owned.has(&"temple") else 0.0
-	if burst:
-		reduction += float(CLASSES[PLAYABLE_CLASS].defense)
-		if owned.has(&"blindaje"):
-			reduction += 0.10
-	return maxi(1,roundi(float(amount)*(1.0-clampf(reduction,0.0,0.80))))
+	return maxi(1,roundi(float(amount)*(1.0-damage_reduction(burst))))
 
 func load_from(path: String = SAVE_PATH) -> void:
 	_save_path = path
@@ -220,6 +278,7 @@ func load_from(path: String = SAVE_PATH) -> void:
 	equipped_weapon = 0
 	active_skills.assign(DEFAULT_ACTIVE_SKILLS)
 	owned.clear()
+	_stat_ranks.clear()
 	finale_defeated = false
 	finale_reward = &""
 	var save := ConfigFile.new()
@@ -230,6 +289,7 @@ func load_from(path: String = SAVE_PATH) -> void:
 			finale_reward = saved_reward
 		total_xp = clampi(int(save.get_value("progress","xp",0)),0,required_total(MAX_LEVEL))
 		_calculate_level()
+		_load_stat_ranks(save.get_value("stats","allocations",{}))
 		var weapon: Variant = save.get_value("loadout","weapon",0)
 		if weapon is int and weapon >= 0 and weapon < WEAPON_NAMES.size():
 			equipped_weapon = weapon
@@ -258,5 +318,10 @@ func _save() -> void:
 	save.set_value("progress","finale_reward",String(finale_reward))
 	save.set_value("loadout","weapon",equipped_weapon)
 	save.set_value("loadout","active_skills",active_skills)
+	var ranks: Dictionary = {}
+	for id: StringName in STAT_IDS:
+		if stat_rank(id)>0:
+			ranks[String(id)] = stat_rank(id)
+	save.set_value("stats","allocations",ranks)
 	if save.save(_save_path) != OK:
 		push_warning("No se pudo guardar la progresión local de Alise.")

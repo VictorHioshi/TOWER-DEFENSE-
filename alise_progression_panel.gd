@@ -13,6 +13,12 @@ var mastery_buttons: Array[Button] = []
 var weapon_buttons: Array[Button] = []
 var skill_selectors: Array[OptionButton] = []
 var mastery_points: Label
+var stats_tab: Control
+var tabs: TabContainer
+var stat_available: Label
+var stat_help: Label
+var stat_rows: Dictionary = {}
+var link_summary: Label
 const GOLD := Color("#efc18e")
 const PALE := Color("#fff1e0")
 const WEAPON_TRAITS: Array[String] = [
@@ -46,7 +52,7 @@ func prepare(owner_node: Node) -> void:
 	margin.add_child(body)
 	var gold := Color("#efc18e")
 	var pale := Color("#fff1e0")
-	body.add_child(director.note("ALISE  ·  ÁRBOL DE HABILIDADES",22,gold))
+	body.add_child(director.note("ALISE  ·  PROGRESO",22,gold))
 	rank_label = director.note("",16,pale)
 	body.add_child(rank_label)
 	xp_bar = ProgressBar.new()
@@ -57,7 +63,7 @@ func prepare(owner_node: Node) -> void:
 	body.add_child(xp_bar)
 	xp_label = director.note("",14,pale)
 	body.add_child(xp_label)
-	var tabs := TabContainer.new()
+	tabs = TabContainer.new()
 	tabs.name = "ProgressionPages"
 	tabs.add_theme_font_size_override("font_size",17)
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -91,6 +97,7 @@ func prepare(owner_node: Node) -> void:
 	general.add_child(reserve)
 	var list: Label = director.note("Mago · Asesino · Lancero · Arquero · Guerrero · Nigromante · Defensor",12,pale)
 	general.add_child(list)
+	_build_stats(tabs)
 	var close: Button = director.button("Volver al juego  ·  P")
 	close.name = "CloseProgression"
 	close.custom_minimum_size.y = 37
@@ -172,6 +179,76 @@ func _build_loadout(tabs: TabContainer) -> void:
 		select.item_selected.connect(_set_power.bind(slot))
 		row.add_child(select)
 		skill_selectors.append(select)
+	link_summary = director.note("",14,GOLD)
+	link_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(link_summary)
+
+func _build_stats(container: TabContainer) -> void:
+	var col := _page(container,"Estadísticas")
+	stats_tab = col.get_parent()
+	col.add_theme_constant_override("separation",7)
+	stat_available = director.note("",19,GOLD)
+	col.add_child(stat_available)
+	stat_help = director.note("",14,PALE)
+	col.add_child(stat_help)
+	for id: StringName in progression.STAT_IDS:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation",8)
+		col.add_child(row)
+		var title: Label = director.note(progression.STAT_TITLES[id],16,PALE)
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		title.custom_minimum_size.x = 122
+		row.add_child(title)
+		var value: Label = director.note("",15,GOLD)
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(value)
+		var rank_readout: Label = director.note("",14,PALE)
+		rank_readout.custom_minimum_size.x = 58
+		row.add_child(rank_readout)
+		var remove: Button = director.button("−")
+		remove.name = "StatRemove_"+String(id)
+		remove.custom_minimum_size = Vector2(44,40)
+		remove.pressed.connect(_adjust_stat.bind(id,-1))
+		row.add_child(remove)
+		var add: Button = director.button("+")
+		add.name = "StatAdd_"+String(id)
+		add.custom_minimum_size = Vector2(44,40)
+		add.pressed.connect(_adjust_stat.bind(id,1))
+		row.add_child(add)
+		stat_rows[id] = {"value":value,"rank":rank_readout,"remove":remove,"add":add}
+	col.add_child(director.note("+1 punto de estadística por nivel, aparte de las pasivas.",14,GOLD))
+
+func show_stats() -> void:
+	tabs.current_tab = stats_tab.get_index()
+	refresh()
+
+func _adjust_stat(id: StringName, delta: int) -> void:
+	if director.current_map < 0:
+		progression.adjust_stat(id,delta)
+
+func _percent(value: float) -> String:
+	return ("%.2f" % (value*100.0)).rstrip("0").rstrip(".").replace(".",",")+"%"
+
+func _refresh_stats() -> void:
+	var points: int = progression.available_stat_points()
+	var editable: bool = director.current_map < 0
+	stat_available.text = "Puntos de estadísticas: %d" % points
+	stat_help.text = "Reparte o recupera puntos sin coste. Los valores son fuera de Burst." if editable else "Vuelve al inicio para redistribuir sin alterar esta partida."
+	var current := {
+		&"vitalidad":"%d HP" % progression.max_health(),
+		&"potencia":"+"+_percent(progression.power_bonus(false)),
+		&"magia":"+"+_percent(progression.power_bonus(true)),
+		&"defensa":_percent(progression.damage_reduction()),
+		&"critico":_percent(progression.crit_chance()),
+	}
+	for id: StringName in stat_rows:
+		var item: Dictionary = stat_rows[id]
+		var rank: int = progression.stat_rank(id)
+		item.value.text = current[id]+"   ·   "+String(progression.STAT_INCREMENTS[id])+"/pto."
+		item.rank.text = "%d/%d" % [rank,progression.STAT_LIMIT]
+		item.add.disabled = not editable or points == 0 or rank >= progression.STAT_LIMIT
+		item.remove.disabled = not editable or rank <= 0
 
 func _equip(weapon: int) -> void:
 	progression.equip_weapon(weapon)
@@ -207,6 +284,13 @@ func _refresh_loadout() -> void:
 		for i in BASIC_NAMES.size():
 			select.set_item_disabled(i,i != selected and progression.active_skills.has(i))
 		select.select(selected)
+	var equipped: Array[int] = progression.active_skills
+	var routes := PackedStringArray()
+	if 0 in equipped:
+		routes.append("Retícula → ataque" if 2 not in equipped else "Recarga → Retícula → ataque")
+	if 1 in equipped and 3 in equipped:
+		routes.append("Ascuas → Danza")
+	link_summary.text = "Enlaces de este equipo: "+("ninguno entre los poderes elegidos." if routes.is_empty() else "  /  ".join(routes))
 
 func _buy(id: StringName) -> void:
 	progression.unlock(id)
@@ -215,6 +299,7 @@ func refresh() -> void:
 	if not is_instance_valid(rank_label):
 		return
 	_refresh_loadout()
+	_refresh_stats()
 	var level: int = progression.level
 	rank_label.text = "Nivel %d / %d" % [level,progression.MAX_LEVEL]
 	var span := maxi(1,progression.xp_for_next(level))

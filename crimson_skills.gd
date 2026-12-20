@@ -234,20 +234,26 @@ func absorb_hit(source: Vector2 = Vector2.INF) -> bool:
 
 func skill_equipped(id: StringName) -> bool:
 	var index := BASE_SKILLS.find(id)
-	return index < 0 or not motor.fixed_weapon_loadout() or index in motor.equipped_skill_slots
+	return COOLDOWNS.has(id) and (index < 0 or not motor.fixed_weapon_loadout() or index in motor.equipped_skill_slots)
 
-# HUD advice only. The same input, cooldown and damage rules still apply.
+func skill_on_bar(id: StringName) -> bool:
+	return skill_equipped(id) and (id not in [&"rafaga",&"embestida"] or burst_left > 0.0)
+
+# Both ends of a link must be on THIS arena's bar, not in the saved next build.
+# The source additionally needs a live cast window, and the target must be usable.
+func _can_suggest_link(source: StringName, target: StringName) -> bool:
+	return skill_on_bar(source) and skill_on_bar(target) and cast_lock_reason(target).is_empty()
+
 func suggested_link_skill() -> StringName:
 	if queued_skill != &"" or motor.health <= 0:
 		return &""
-	if burst_left > 0.0:
-		if _volley_followup_left > 0.0 and cast_lock_reason(&"embestida").is_empty():
-			return &"embestida"
-		if not _burst_volley_used and cast_lock_reason(&"rafaga").is_empty():
-			return &"rafaga"
-	if reload_left > 0.0 and _reticle_index < 0 and marked_enemy() == null and cast_lock_reason(&"reticula").is_empty():
+	if _volley_followup_left > 0.0 and _can_suggest_link(&"rafaga",&"embestida"):
+		return &"embestida"
+	if burst_left > 0.0 and not _burst_volley_used and _can_suggest_link(&"burst",&"rafaga"):
+		return &"rafaga"
+	if reload_left > 0.0 and _reticle_index < 0 and marked_enemy() == null and _can_suggest_link(&"recarga",&"reticula"):
 		return &"reticula"
-	if scorch_left > 0.0 and motor.global_position.distance_to(scorch_at+Vector2(0,52)) <= SCORCH_RADIUS and cast_lock_reason(&"danza").is_empty():
+	if scorch_left > 0.0 and motor.global_position.distance_to(scorch_at+Vector2(0,52)) <= SCORCH_RADIUS and _can_suggest_link(&"ascuas",&"danza"):
 		return &"danza"
 	return &""
 

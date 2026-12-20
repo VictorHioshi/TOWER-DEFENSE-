@@ -142,6 +142,7 @@ func show_home() -> void:
 	detail.text = "Elige a tu personaje, prepara tus habilidades y cruza la Puerta del Alba."
 	_action("OpenRoster","Jugar   ›",show_roster,true)
 	_action("LobbyAbilityTree","Árbol de habilidades",director.toggle_progression)
+	_action("LobbyStats","Estadísticas",director.open_lobby_stats)
 	_action("LobbyPractice","Entrenamiento",director._open_practice)
 
 func show_roster() -> void:

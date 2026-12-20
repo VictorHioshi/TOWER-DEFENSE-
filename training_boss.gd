@@ -187,7 +187,7 @@ func _charge_step() -> void:
 		clock = 0.0
 
 func _update_hud() -> void:
-	hud.text = "GÓLEM CATEDRAL  %d/%d   |   ALISE %d/100" % [hp, MAX_HP, player.health]
+	hud.text = "GÓLEM CATEDRAL  %d/%d   |   ALISE %d/%d" % [hp, MAX_HP, player.health, player.max_hp]
 	health_bar.value = hp
 	var cue := ""
 	var color := Color("#ffd8a9")

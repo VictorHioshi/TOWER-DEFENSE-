@@ -146,7 +146,7 @@ func _physics_process(dt: float) -> void:
 	queue_redraw()
 
 func _update_hud() -> void:
-	hud.text = "GÓLEM DEL SOL  %d/%d  ·  FASE %d/2  |  ALISE %d/100" % [hp,FINAL_HP,phase,player.health]
+	hud.text = "GÓLEM DEL SOL  %d/%d  ·  FASE %d/2  |  ALISE %d/%d" % [hp,FINAL_HP,phase,player.health, player.max_hp]
 	health_bar.value = hp
 	var cue := "CORAZA SOLAR  ·  ESQUIVA Y BUSCA LA ABERTURA"
 	var tone := BRONZE if phase==1 else RAGE
