@@ -215,6 +215,9 @@ func _check_framing(terrain: Node2D, hero, camera: Camera2D, index: int) -> void
 				_check(absf(view.end.x-span.y)<1.0,"stage %d right edge closes at viewport" % index)
 				_check(camera.fit_shake(Vector2(12.0,4.0)).is_equal_approx(Vector2(0.0,4.0)),
 					"stage %d hits do not shake past right edge, vertical feedback retained" % index)
+				var touch := terrain.get_parent().get_node("HUD/Touch")
+				_check(bool(touch.overlap_mask & (1 << 1)) and touch.action_rect(&"ataque").size == Vector2(98.0,98.0),
+					"stage %d overlapping attack overlay fades without changing its touch area" % index)
 			_check(is_equal_approx(panorama.scale.x,panorama.scale.y) and panorama.scale.x < 1.4, "stage %d original proportions; no excessive rescale" % index)
 			var uv := Rect2((view.position-art.position)/art.size,view.size/art.size)
 			visited.append(uv)

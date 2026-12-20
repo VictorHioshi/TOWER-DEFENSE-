@@ -2,6 +2,7 @@ extends Node2D
 ## Floating movement and four non-overlapping right-hand controls.
 const DISPLAY := preload("res://drearia_display.gd")
 @onready var motor = get_node("../../Alise")
+@onready var crop_stage := get_node_or_null("../../WorldOneTerrain")
 
 const REST_ORIGIN := Vector2(150.0, 570.0)
 const R := 76.0
@@ -36,6 +37,7 @@ var last_weapon := -1
 var last_posture := false
 var last_high := false
 var last_drop := false
+var overlap_mask := 0
 
 func _ready() -> void:
 	get_viewport().size_changed.connect(_resize_controls)
@@ -58,7 +60,26 @@ func action_rect(action: StringName) -> Rect2:
 	var index := ACTIONS.find(action)
 	return _action_rect_index(index) if index >= 0 else Rect2()
 
+func _control_overlap() -> int:
+	if not is_instance_valid(crop_stage):
+		return 0
+	# Only fade controls actually in front of Alise. Hit areas and touch
+	# ownership remain fixed while she is pinned to a cropped screen edge.
+	var to_ui: Transform2D = get_global_transform_with_canvas().affine_inverse() * motor.get_global_transform_with_canvas()
+	var body: Rect2 = to_ui * Rect2(-44.0,-57.0,88.0,112.0)
+	var result := 0
+	for i in ACTIONS.size():
+		if _action_rect_index(i).intersects(body):
+			result |= 1 << i
+	if Rect2(origin-Vector2.ONE*R,Vector2.ONE*R*2.0).intersects(body):
+		result |= 1 << ACTIONS.size()
+	return result
+
 func _process(dt: float) -> void:
+	var next_overlap := _control_overlap()
+	if next_overlap != overlap_mask:
+		overlap_mask = next_overlap
+		queue_redraw()
 	if attack_finger >= 0:
 		motor.touch_attack = true
 	if highlight_left > 0.0:
@@ -167,12 +188,13 @@ func _draw() -> void:
 func _draw_joystick(font: Font) -> void:
 	var crouched: bool = motor.is_crouching
 	var accent := GOLD if crouched else (Color("#bee6ff") if last_high else PINK)
-	draw_circle(origin, R, JOYSTICK_PLATE, true)
+	var under_actor := (overlap_mask & (1 << ACTIONS.size())) != 0
+	draw_circle(origin, R, Color(JOYSTICK_PLATE,0.15) if under_actor else JOYSTICK_PLATE, true)
 	draw_arc(origin, R, 0.0, TAU, 64, Color(OUTLINE, 0.75), 1.7, true)
 	draw_arc(origin, R - 6.0, 0.22, PI - 0.22, 34, Color(accent, 0.62), 1.7, true)
 	var arrow := origin + Vector2(0, R - 13.0)
 	draw_polyline(PackedVector2Array([arrow + Vector2(-7,-4), arrow + Vector2(0,3), arrow + Vector2(7,-4)]), Color(accent,0.76), 2.0, true)
-	draw_circle(knob, 27.0, Color("#492936"), true)
+	draw_circle(knob, 27.0, Color(Color("#492936"),0.25) if under_actor else Color("#492936"), true)
 	draw_arc(knob, 26.0, 0.0, TAU, 36, Color(accent, 0.86), 1.9, true)
 	draw_circle(knob, 6.0, Color(accent, 0.8), true)
 	var caption := ("SALTO: BAJAR" if last_drop else "AGACHADA") if crouched else ("APUNTANDO ARRIBA" if last_high else "SUBE: APUNTA / BAJA: AGACHA")
@@ -185,7 +207,14 @@ func _draw_action(index: int, font: Font) -> void:
 	var selected := (action == recent_action and highlight_left > 0.0) or (primary and attack_finger >= 0)
 	var accent := GOLD if primary or action == &"arma" else PINK
 	var edge := accent if selected or primary else OUTLINE
+	var under_actor := (overlap_mask & (1 << index)) != 0
+	var opacity := 0.62 if under_actor else 1.0
+	var label_ink := Color(PALE,opacity)
 	var fill := HIGHLIGHT if selected else PLATE
+	if under_actor:
+		fill.a = 0.24 if selected else 0.16
+		accent.a = opacity
+		edge.a = opacity
 	var off := 13.0 if primary else 11.0
 	var pos := rect.position
 	var right := rect.end.x
@@ -202,15 +231,15 @@ func _draw_action(index: int, font: Font) -> void:
 	draw_line(pos + Vector2(off + 2.0, 4.0), pos + Vector2(rect.size.x - off - 2.0, 4.0), Color(accent, 0.42), 1.0, true)
 	var badge_w := 26.0 if KEY_HINTS[index].length() > 1 else 15.0
 	var key_at := Vector2(right - 7.0 - badge_w, pos.y + 7.0)
-	draw_rect(Rect2(key_at, Vector2(badge_w, 15.0)), Color("#50303e"))
-	_centered(font, key_at + Vector2(badge_w * 0.5, 11.3), KEY_HINTS[index], 10, PALE)
+	draw_rect(Rect2(key_at, Vector2(badge_w, 15.0)), Color(Color("#50303e"),0.3 if under_actor else 1.0))
+	_centered(font, key_at + Vector2(badge_w * 0.5, 11.3), KEY_HINTS[index], 10, label_ink)
 	var center := rect.get_center()
 	var icon_y := -10.0 if action == &"arma" else -7.0
 	_draw_glyph(action, center + Vector2(0.0, icon_y), accent)
 	var title_y := bottom - (22.0 if action == &"arma" else 14.0)
-	_centered(font, Vector2(center.x, title_y), LABELS[index], 16 if primary else 13, PALE)
+	_centered(font, Vector2(center.x, title_y), LABELS[index], 16 if primary else 13, label_ink)
 	if action == &"arma":
-		_centered(font, Vector2(center.x, bottom - 8.0), WEAPON_LABELS[motor.weapon], 12, GOLD)
+		_centered(font, Vector2(center.x, bottom - 8.0), WEAPON_LABELS[motor.weapon], 12, Color(GOLD,opacity))
 	if primary:
 		_centered(font,Vector2(center.x,rect.position.y-7.0),"ARRIBA / SHIFT",11,Color("#bee6ff"))
 
