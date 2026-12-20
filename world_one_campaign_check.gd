@@ -30,12 +30,26 @@ func verify() -> void:
 	world.toggle_menu()
 	var wanted_health := [350,350,350,500,500]
 	check(world.PATROL_VARIANTS.size()==wanted_health.size(), "five regular foes")
-	for i in range(world.PATROL_VARIANTS.size()):
-		check(world.boss.world_variant == world.PATROL_VARIANTS[i] and world.boss.hp == world.boss.max_health() and world.boss.hp==wanted_health[i] and world.boss.armor_protecting()==(i==4),
-			"patrol uses both types as distinct regular encounters")
-		world.boss.hp = 0
-		await ticks(43)
-		check(world.defeated == i+1, "one counted clearance per enemy")
+	var cap := 0
+	world.alise.set_physics_process(false)
+	for i in range(wanted_health.size()):
+		world.alise.position.x = world.PATROL_POSITIONS[mini(i+1,wanted_health.size()-1)]-140.0
+		await ticks(3)
+		cap = maxi(cap,world.live_foes.size())
+		check(world.live_foes.size()<=2 and not world.live_foes.is_empty(),"bounded live encounter")
+		var enemy = world.live_foes[0].node
+		check(enemy.world_variant==world.PATROL_VARIANTS[i] and enemy.hp==wanted_health[i] and enemy.armor_protecting()==(i==4),
+			"correct variant and exact health for each of five original foes")
+		if i==0 and world.live_foes.size()==2:
+			var other = world.live_foes[1].node
+			check(is_instance_valid(other) and other!=enemy and other.flight_height>70,"two separate enemies with a visibly high Gryphon")
+			enemy.mode = enemy.SLAM_READY
+			check(not other._has_attack_slot(),"one committed telegraph at a time")
+			enemy.mode = enemy.PURSUE
+		enemy.accept_damage(10_000)
+		await ticks(29)
+		check(world.defeated==i+1,"each independent defeat counted once")
+	check(cap==2,"two foes appear together")
 	check(not world.won and world.gate.unlocked, "clearing the patrol opens the 1-1 exit, not an automatic victory")
 	world.alise.position.x = world.EXIT_X
 	await ticks(3)
@@ -45,29 +59,25 @@ func verify() -> void:
 		await ticks(35)
 		check(world.alise.is_on_floor() and world.seals.size() == 3 and not world.gate.unlocked, "traversal stage has floor, seals and exit")
 		var patrol: Array = world.roaming_patrol
-		var should_wake: bool = world.alise.position.x>=patrol[0].x-world.PATROL_WAKE_RANGE
-		check(patrol.size()==(3 if i==2 else 4) and world.patrol_engaged==should_wake,
-			"each traversal stage has 3/4 members; first enters only in its approach zone")
-		check(get_nodes_in_group("training_boss").size()==(1 if should_wake else 0),
-			"only an awake esbirro may intercept targeting")
+		check(patrol.size()==(3 if i==2 else 4),"traversal retains 3/4 members")
+		check(get_nodes_in_group("training_boss").size()<=2,"only awake esbirros may intercept targeting")
 		world.alise.set_physics_process(false)
 		for seal in world.seals:
 			world.alise.position = seal.position
 			await ticks(2)
-		check(not world.gate.unlocked and world.picked==3 and world.patrol_engaged, "seals alone cannot skip the patrol")
+		check(not world.gate.unlocked and world.picked==3 and world.patrol_engaged,"seals alone cannot skip the patrol")
 		for j in range(patrol.size()):
 			var encounter: Dictionary = patrol[j]
-			# A player who passed the anchor can return: no one-way trigger.
 			world.alise.position = Vector2(encounter.x-220,world.gate.position.y-50)
 			await ticks(3)
-			check(world.boss.encounter_role()==&"esbirro" and world.boss.hp==encounter.hp
-				and world.boss.world_variant==encounter.variant and get_nodes_in_group("training_boss").size()==1,
-				"measured approach activates one correct, modest-HP esbirro")
-			world.boss.accept_damage(10_000)
+			var foe = world.live_foes[0].node
+			check(foe.encounter_role()==&"esbirro" and foe.hp==encounter.hp and foe.world_variant==encounter.variant
+				and get_nodes_in_group("training_boss").size()<=2,"proximity activates correct esbirros, up to two")
+			foe.accept_damage(10_000)
 			await ticks(28)
-			check(world.defeated==j+1, "each traversal clear counts once")
+			check(world.defeated==j+1,"each traversal clear counts once")
 			if j+1<patrol.size():
-				check(not world.gate.unlocked, "exit stays locked before the final encounter")
+				check(not world.gate.unlocked,"exit stays guarded before final enemy")
 		check(world.gate.unlocked and world.picked==3, "seals plus patrol unlock this exit")
 		world.alise.position.x = world.EXIT_X
 		await ticks(3)

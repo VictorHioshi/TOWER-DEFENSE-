@@ -7,6 +7,43 @@ const FLOOR_MIN_X := -300.0
 const FLOOR_MAX_X := 2520.0
 const EXIT_X := 2040.0
 const PANORAMA_BLEED := 6.0
+# Extend a narrow slice of the actual painting above/below the frame. The main
+# 90% stays undistorted; soft edge detail avoids a matte or an empty strip.
+const PANORAMA_SKY_SHADER := """
+shader_type canvas_item;
+render_mode unshaded;
+uniform vec2 edge_extension;
+uniform float art_height;
+void vertex() {
+	VERTEX.y -= art_height * mix(edge_extension.x, -edge_extension.y, UV.y);
+}
+void fragment() {
+	vec2 art_uv = vec2(UV.x, UV.y * (1.0 + edge_extension.x + edge_extension.y) - edge_extension.x);
+	float beyond = max(0.0, max(-art_uv.y, art_uv.y - 1.0));
+	if (art_uv.y < 0.012) {
+		// Extend the sampled sky palette, never mirror a turret or arch.
+		vec3 left_sky = (texture(TEXTURE,vec2(0.18,0.01)).rgb
+			+ texture(TEXTURE,vec2(0.31,0.01)).rgb) * 0.5;
+		vec3 right_sky = (texture(TEXTURE,vec2(0.69,0.01)).rgb
+			+ texture(TEXTURE,vec2(0.84,0.01)).rgb) * 0.5;
+		vec3 sky = mix(left_sky,right_sky,smoothstep(0.0,1.0,art_uv.x));
+		vec3 tex = texture(TEXTURE,vec2(art_uv.x,max(0.0,art_uv.y))).rgb;
+		COLOR = vec4(mix(sky,tex,smoothstep(-0.020,0.012,art_uv.y)),1.0);
+	} else if (beyond > 0.0) {
+		float edge = 1.0;
+		float reflected_y = edge - beyond * 0.75;
+		float haze = smoothstep(0.001,0.075,beyond);
+		float offset = haze * 0.048;
+		vec3 soft = (texture(TEXTURE,vec2(art_uv.x,reflected_y)).rgb * 0.42
+			+ texture(TEXTURE,vec2(clamp(art_uv.x-offset,0.0,1.0),reflected_y)).rgb * 0.29
+			+ texture(TEXTURE,vec2(clamp(art_uv.x+offset,0.0,1.0),reflected_y)).rgb * 0.29);
+		vec3 edge_color = texture(TEXTURE,vec2(art_uv.x,edge)).rgb;
+		COLOR = vec4(mix(edge_color,soft,haze),1.0);
+	} else {
+		COLOR = texture(TEXTURE,art_uv);
+	}
+}
+"""
 const PLATFORM_CLEAR_GAP := 58.0
 const LEFT_BARRIER := 185.0
 const RIGHT_BARRIER := 2240.0
@@ -25,43 +62,45 @@ const TILES := [
 	[Rect2(280,119,200,182), Rect2(835,118,455,212), Rect2(51,440,711,262), Rect2(820,439,503,265)],
 	[Rect2(291,114,188,194), Rect2(833,115,436,207), Rect2(77,412,620,268), Rect2(820,411,477,249)],
 ]
-# x center, top y, width, sprite in atlas. Routes step upward in different rhythms.
-# The air paths are optional: the original continuous combat floor and exits remain clear.
+# x center, top y, width, sprite in atlas. Three clusters per level with a
+# low first step and deliberately open ground between clusters for combat.
 const LEDGES := [
-	[Vector4(489,531,125,1), Vector4(652,487,138,2), Vector4(817,446,120,0),
-	 Vector4(980,479,154,3), Vector4(1154,440,126,1), Vector4(1325,392,120,0),
-	 Vector4(1488,437,156,2), Vector4(1658,482,119,1), Vector4(1824,452,149,3),
-	 Vector4(1978,503,111,0)],
-	[Vector4(490,521,144,1), Vector4(659,455,138,3), Vector4(833,402,123,0),
-	 Vector4(1009,358,143,2), Vector4(1185,393,138,1), Vector4(1358,447,131,3),
-	 Vector4(1525,419,118,0), Vector4(1699,460,146,2), Vector4(1871,516,132,1),
-	 Vector4(2050,496,124,3)],
-	[Vector4(484,525,114,0), Vector4(637,468,146,2), Vector4(800,413,121,3),
-	 Vector4(963,377,141,1), Vector4(1129,414,125,0), Vector4(1296,477,149,3),
-	 Vector4(1461,422,130,2), Vector4(1624,364,123,1), Vector4(1782,400,133,3),
-	 Vector4(1939,457,124,0), Vector4(2097,512,139,1)],
-	[Vector4(479,528,148,2), Vector4(642,478,128,1), Vector4(802,414,114,0),
-	 Vector4(963,364,139,3), Vector4(1127,387,142,2), Vector4(1292,339,122,1),
-	 Vector4(1454,387,138,3), Vector4(1619,449,123,0), Vector4(1781,409,147,2),
-	 Vector4(1943,472,128,1), Vector4(2104,518,140,3)],
+	[Vector4(514,526,131,1), Vector4(681,465,133,2),
+	 Vector4(1120,514,154,3), Vector4(1304,447,126,0),
+	 Vector4(1692,523,142,1), Vector4(1874,459,143,3), Vector4(2059,508,115,0)],
+	[Vector4(487,527,144,1), Vector4(652,463,134,3),
+	 Vector4(1034,519,136,0), Vector4(1211,446,148,2), Vector4(1396,386,134,1),
+	 Vector4(1778,527,140,3), Vector4(1970,470,140,2)],
+	[Vector4(481,515,116,0), Vector4(647,461,142,2), Vector4(819,399,125,3),
+	 Vector4(1235,511,146,3), Vector4(1411,439,134,2),
+	 Vector4(1750,505,126,1), Vector4(1940,437,140,3)],
+	[Vector4(519,525,142,2), Vector4(695,473,129,1),
+	 Vector4(1043,510,122,0), Vector4(1225,442,139,3), Vector4(1409,379,142,2),
+	 Vector4(1796,517,135,1), Vector4(1981,449,145,3)],
 ]
+const CLUSTER_JUMP_MAX_X := 270.0
 
 ## Position the unaltered panorama in world coordinates relative to the actual camera.
 ## The full image width can be explored left to right without scaling one axis differently.
 static func panorama_rect(view: Rect2, native: Vector2, stage_index: int) -> Rect2:
-	# A restrained cover crop uses the actual art all the way to the edges.
-	# The viaduct's bridge sits higher in its source painting, so give it a little
-	# extra vertical room to line it up with the playable floor during ground play.
-	var height_ratio := 1.13 if stage_index == 2 else 1.03
-	var scale_factor := maxf((view.size.y * height_ratio + 2.0 * PANORAMA_BLEED) / native.y,
+	# Keep both axes uniform and size the art at around 90% of the viewport height,
+	# to see more of the original illustration across a 16:9/20:9 screen.
+	var height_ratio := 0.91 if stage_index == 2 else 0.90
+	var scale_factor := maxf(view.size.y * height_ratio / native.y,
 		(view.size.x + 2.0 * PANORAMA_BLEED) / native.x)
 	var size := native * scale_factor
 	var progress := clampf(inverse_lerp(PANORAMA_SCROLL_FROM, PANORAMA_SCROLL_TO, view.get_center().x),0.0,1.0)
 	var panned_left := lerpf(view.position.x - PANORAMA_BLEED, view.end.x + PANORAMA_BLEED - size.x, pow(progress,0.83))
 	var painted_floor := FLOOR_Y - size.y * float(BACKDROP_TOP[stage_index-1])
-	var lowest_top := view.end.y + PANORAMA_BLEED - size.y
-	var highest_top := view.position.y - PANORAMA_BLEED
-	return Rect2(Vector2(panned_left,clampf(painted_floor,lowest_top,highest_top)),size)
+	var slack := view.size.y - size.y
+	var safe_top := clampf(painted_floor,view.position.y + minf(slack,0.0),view.position.y + maxf(slack,0.0))
+	if slack > 0.0:
+		safe_top = clampf(painted_floor,view.position.y + slack*0.26,view.position.y + slack*0.64)
+	return Rect2(Vector2(panned_left,safe_top),size)
+
+static func panorama_extension(view: Rect2, art: Rect2) -> Vector2:
+	return Vector2(maxf(0.0,art.position.y-view.position.y+PANORAMA_BLEED),
+		maxf(0.0,view.end.y-art.end.y+PANORAMA_BLEED))/art.size.y
 
 ## Shrink each edge independently so a 44px standing capsule can fall straight
 ## through the throats; preserve equivalent gaps in the paint and the collision.
@@ -116,6 +155,12 @@ static func install(stage: Node2D, index: int) -> void:
 	playfield.panorama.texture = backdrop
 	playfield.panorama.centered = false
 	playfield.panorama.z_index = -12
+	var shader := Shader.new()
+	shader.code = PANORAMA_SKY_SHADER
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	material.set_shader_parameter("art_height",float(backdrop.get_height()))
+	playfield.panorama.material = material
 	playfield.add_child(playfield.panorama)
 	playfield.route = safe_ledges(index)
 	playfield._install_geometry()
@@ -138,6 +183,7 @@ func _process(_delta: float) -> void:
 	var framing := panorama_rect(viewport_world, native, map_index)
 	panorama.position = framing.position
 	panorama.scale = framing.size / native
+	(panorama.material as ShaderMaterial).set_shader_parameter("edge_extension",panorama_extension(viewport_world,framing))
 
 func _install_geometry() -> void:
 	z_index = -3

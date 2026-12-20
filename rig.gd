@@ -803,6 +803,7 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 	var compact := weapon == 1 and sprite_state == "carrera_ataque" and muzzle != Vector2.ZERO and not is_burst_form
 	if compact:
 		hand_pair = HandWeapon.run_rifle_aim(muzzle)
+	var pitch: float = motor.shot_pitch * (1.0-smoothstep(0.14,0.24,shot_visual_age)) if muzzle != Vector2.ZERO else 0.0
 	var logical_size := Vector2(176, 168)
 	var follows_travel := _has_travel_deform() or _has_hover_deform()
 	var fit_head := _is_walk_clip() or _is_run_clip()
@@ -852,14 +853,14 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		var hand := dest.position + recoil_warp(Vector2(hand_pair.x, hand_pair.y), kick, pelvis_y) / logical_size * dest.size
 		var nose := dest.position + recoil_warp(Vector2(hand_pair.z, hand_pair.w), kick, pelvis_y) / logical_size * dest.size
 		var scale_px := dest.size / logical_size
-		draw_set_transform(hand, hand.angle_to_point(nose), scale_px)
+		draw_set_transform(hand,hand.angle_to_point(nose)-pitch,scale_px)
 		if draw_running_pistol:
 			# Neutral run has no baked pistol; use the original rig pistol only here.
 			draw_texture_rect(ART_GUN, Rect2(-4,-4,21,8), false)
 		else:
 			draw_texture_rect(HandWeapon.TEXTURES[weapon], HandWeapon.BOXES[weapon], false)
 		draw_set_transform(Vector2.ZERO)
-		var ray := hand.direction_to(nose)
+		var ray := hand.direction_to(nose).rotated(-pitch)
 		shown_muzzle = hand + ray * HandWeapon.MUZZLES[weapon] * scale_px.x
 		if compact:
 			var compact_pose := Transform2D(ray.angle(),scale_px,0.0,hand)
@@ -871,10 +872,12 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 			HandWeapon.draw_rifle_support(self, HandWeapon.rifle_support(shoulder,support,scale_px.x,1.0),scale_px.x)
 	var flash_seconds: float = FLASH_SECONDS[shot_visual_weapon]
 	if muzzle != Vector2.ZERO:
+		draw_set_transform(shown_muzzle,-pitch)
 		if shot_visual_weapon == 1 and not is_burst_form:
-			RifleLook.draw_muzzle(self,shown_muzzle,1.0,shot_visual_age)
+			RifleLook.draw_muzzle(self,Vector2.ZERO,1.0,shot_visual_age)
 		elif shot_visual_age < flash_seconds:
-			_draw_muzzle_flash(shown_muzzle,1.0 - shot_visual_age / flash_seconds)
+			_draw_muzzle_flash(Vector2.ZERO,1.0 - shot_visual_age / flash_seconds)
+		draw_set_transform(Vector2.ZERO)
 
 func _draw_muzzle_flash(at: Vector2, life: float) -> void:
 	var size: float = [1.0, 0.84, 1.31][shot_visual_weapon]
@@ -899,7 +902,8 @@ func moving_hand_muzzle(direction: float, fallback: Vector2, weapon: int, combo:
 	var pin: Vector2 = pins[clampi(sprite_frame,0,pins.size()-1)]
 	if weapon > 0:
 		var pair := HandWeapon.run_rifle_aim(pin) if weapon == 1 and aim_clip == "carrera_ataque" else hand_weapon_pair(aim_clip, sprite_frame, pin)
-		pin = HandWeapon.from_pair(pair) * Vector2(HandWeapon.MUZZLES[weapon], 0)
+		var attached := HandWeapon.from_pair(pair)
+		pin = attached.origin + (attached.x * HandWeapon.MUZZLES[weapon]).rotated(-motor.shot_pitch)
 	var displaced := recoil_warp(pin,0.0) + _recoil_profile(pin,0.62,94.0,weapon,combo)
 	var local := Vector2((displaced.x - 88.0) * RUN_ART_SCALE + _stance_shift, 50.0 + (displaced.y - 160.0) * RUN_ART_SCALE - burst_hover_offset)
 	return Transform2D(base_transform.x * direction, base_transform.y, motor.to_global(position)) * local
@@ -912,7 +916,8 @@ func burst_hand_muzzle(direction: float, fallback: Vector2) -> Vector2:
 	var idx := _hover_frame(walk_active)
 	var cell: Vector2 = HOVER_MUZZLES[idx]
 	if motor.weapon > 0:
-		cell = HandWeapon.from_pair(hand_weapon_pair("hover_aim", idx, cell)) * Vector2(HandWeapon.MUZZLES[motor.weapon], 0)
+		var attached := HandWeapon.from_pair(hand_weapon_pair("hover_aim", idx, cell))
+		cell = attached.origin + (attached.x * HandWeapon.MUZZLES[motor.weapon]).rotated(-motor.shot_pitch)
 	var local := Vector2((cell.x - 88.0) * RUN_ART_SCALE,
 		50.0 + (cell.y - 160.0) * RUN_ART_SCALE - burst_hover_offset)
 	return Transform2D(base_transform.x * direction, base_transform.y, motor.to_global(position)) * local

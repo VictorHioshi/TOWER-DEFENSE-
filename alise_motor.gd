@@ -12,12 +12,15 @@ const CROUCH_HEIGHT := 60.0
 const CROUCH_MUZZLE_DROP := 19.0
 const STAND_GROUND_CLEARANCE := 0.5
 const FORCED_CROUCH_SPEED := 158.0
+const HIGH_SHOT_ANGLE := 0.63
 var touch_axis := 0.0
 var intent_axis := 0.0
 var touch_jump := false
 var touch_dash := false
 var touch_attack := false
 var touch_crouch := false
+var touch_aim_high := false
+var shot_pitch := 0.0
 var is_crouching := false
 var weapon := 0
 var attack_duration := 0.32
@@ -72,8 +75,10 @@ func fire() -> void:
 		crimson_skills.base_shot_started(attack_duration)
 	attack_left = attack_duration
 	shot_count += 1
+	shot_pitch = HIGH_SHOT_ANGLE if not is_crouching and (touch_aim_high or Input.is_physical_key_pressed(KEY_SHIFT)) else 0.0
 	var bullet := preload("res://training_shot.gd").new()
 	bullet.direction = facing
+	bullet.shot_pitch = shot_pitch
 	bullet.kind = weapon
 	bullet.infernal_round = is_instance_valid(crimson_skills) and crimson_skills.reload_left > 0.0
 	bullet.skill_source = crimson_skills
@@ -82,10 +87,14 @@ func fire() -> void:
 	var visual_muzzle := muzzle
 	if is_instance_valid(hd_visual):
 		visual_muzzle = hd_visual.begin_shot(attack_combo, weapon, attack_duration, facing, muzzle)
-	bullet.global_position = muzzle
-	# The drawn trail leaves the authored gun. The swept physics lane stays
-	# exactly where it already was for enemy hits and collision tests.
-	bullet.visual_launch_offset = visual_muzzle - muzzle
+	if shot_pitch > 0.0:
+		# Only deliberate high shots launch from the drawn muzzle; flat
+		# standing, moving and crouched collision lanes stay unchanged.
+		bullet.global_position = visual_muzzle
+	else:
+		bullet.global_position = muzzle
+		bullet.visual_launch_offset = visual_muzzle - muzzle
+	bullet.reset_physics_interpolation()
 	if is_instance_valid(crimson_skills):
 		crimson_skills.normal_shot_fired(muzzle, facing)
 		if bullet.infernal_round:

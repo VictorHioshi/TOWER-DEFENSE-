@@ -49,9 +49,10 @@ func verify() -> void:
 	p.health = 100
 	p.hurt_left = 0.0
 	await ticks(31)
-	expect(boss.flight_height > 18.0 and boss.forecast_progress()<0.0,"Gryphon lacks a rising flight phase.")
+	expect(boss.flight_height > 75.0 and boss.forecast_progress()<0.0,"Gryphon lacks a rising flight phase.")
 	await ticks(56)
 	expect(boss.mode == boss.CHARGE_READY and boss.forecast_progress() >= 0.0 and p.health==100, "Dive did not telegraph first.")
+	expect(boss.aim_point().y < boss.global_position.y-110.0 and boss.picture.position.y<-130.0,"Gryphon wings and target still hover near the floor.")
 	var finish: float = boss.charge_finish
 	await ticks(21)
 	expect(is_equal_approx(boss.charge_finish,finish),"Gryphon dive followed the target after locking.")

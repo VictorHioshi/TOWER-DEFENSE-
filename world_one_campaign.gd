@@ -18,7 +18,8 @@ const TRAVERSAL_PATROLS := {
 	3:[[0.17,1,125],[0.38,0,140],[0.61,0,150],[0.83,2,180]],
 	4:[[0.17,0,140],[0.39,1,150],[0.62,2,175],[0.84,1,190]]
 }
-const PATROL_WAKE_RANGE := 310.0
+const PATROL_WAKE_RANGE := 400.0
+const ACTIVE_CAP := 2
 const PATROL_RECOVER := 0.40
 const GOLD := Color("#e8b67f")
 const PALE := Color("#fff0d9")
@@ -32,6 +33,9 @@ var clear_wait := 0.0
 var won := false
 var cleared: Dictionary
 var roaming_patrol: Array[Dictionary] = []
+var live_foes: Array[Dictionary] = []
+var next_patrol := 0
+var primary_foe: Node
 var patrol_engaged := false
 var seals: Array[Node2D] = []
 var gate: Node2D
@@ -194,6 +198,8 @@ func play_map(index: int) -> void:
 	clear_wait = 0.0
 	defeated = 0
 	roaming_patrol.clear()
+	live_foes.clear()
+	next_patrol = 0
 	patrol_engaged = false
 	seals.clear()
 	gate = null
@@ -205,16 +211,13 @@ func play_map(index: int) -> void:
 		stage_builder.install(arena,index)
 	if index > 0:
 		opponent.set_script(load("res://world_one_boss.gd"))
-	if index == 1:
-		opponent.position = Vector2(PATROL_POSITIONS[0],610)
-		opponent.configure_world_variant(PATROL_VARIANTS[0],PATROL_HEALTH[0])
 	add_child(arena)
 	alise = arena.get_node("Alise")
 	boss = opponent
+	primary_foe = opponent
+	if index > 0:
+		_hide_foe(opponent)
 	if index >= 2:
-		# Use one live actor at a time so warnings and target selection stay readable.
-		# While dormant it cannot attract shots, tell cues or the focus camera.
-		set_roaming_presence(false)
 		var terrain = arena.get_node("WorldOneTerrain")
 		var route: Array = terrain.route
 		for slot: int in [1, floori(route.size()*0.5), route.size()-2]:
@@ -230,7 +233,11 @@ func play_map(index: int) -> void:
 		gate.gate_mode = true
 		gate.position = Vector2(EXIT_X,610.0)
 		arena.add_child(gate)
-		if index >= 2:
+		if index == 1:
+			for i in range(PATROL_VARIANTS.size()):
+				roaming_patrol.append({"x":PATROL_POSITIONS[i],"variant":PATROL_VARIANTS[i],"hp":PATROL_HEALTH[i]})
+			_update_roaming_patrol(0.0)
+		else:
 			for entry: Array in TRAVERSAL_PATROLS[index]:
 				var x := lerpf(alise.position.x,gate.position.x,float(entry[0]))
 				roaming_patrol.append({"x":x,"variant":int(entry[1]),"hp":int(entry[2])})
@@ -239,44 +246,69 @@ func play_map(index: int) -> void:
 	next_button.hide()
 	refresh_goal()
 
-func spawn_patrol_member() -> void:
-	boss.position = Vector2(PATROL_POSITIONS[defeated],610.0)
-	boss.configure_world_variant(PATROL_VARIANTS[defeated],PATROL_HEALTH[defeated])
-	boss.reset_physics_interpolation()
+func _hide_foe(actor: Node) -> void:
+	actor.hide()
+	actor.hud.hide()
+	actor.boss_label.hide()
+	actor.set_physics_process(false)
+	actor.hp = 0
+	actor.remove_from_group(&"training_boss")
 
-func set_roaming_presence(active: bool) -> void:
-	patrol_engaged = active
-	boss.visible = active
-	boss.hud.visible = active
-	boss.boss_label.visible = active
-	boss.set_physics_process(active)
-	if active:
-		boss.add_to_group(&"training_boss")
-	else:
-		boss.hp = 0
-		boss.remove_from_group(&"training_boss")
+func _spawn_foe(encounter: Dictionary) -> void:
+	var actor: Node2D = Node2D.new()
+	actor.name = "Esbirro%d" % next_patrol
+	actor.set_script(load("res://world_one_boss.gd"))
+	var x: float = encounter.x
+	actor.position = Vector2(x,gate.position.y)
+	actor.facing = -1.0 if alise.position.x <= x else 1.0
+	actor.configure_world_variant(encounter.variant,encounter.hp)
+	actor.set_roam_window(x-204.0,minf(x+226.0,gate.position.x-36.0))
+	arena.add_child(actor)
+	actor.reset_physics_interpolation()
+	actor.hud.hide()
+	actor.boss_label.hide()
+	live_foes.append({"node":actor,"fallen":0.0})
 
 func _update_roaming_patrol(dt: float) -> void:
-	if defeated >= roaming_patrol.size():
-		return
-	if patrol_engaged:
-		if boss.hp <= 0:
-			clear_wait += dt
-			if clear_wait >= PATROL_RECOVER:
-				clear_wait = 0.0
+	var hud_owner: Node
+	var near := INF
+	var danger := false
+	var recount := false
+	for i in range(live_foes.size()-1,-1,-1):
+		var entry := live_foes[i]
+		var actor: Node2D = entry.node
+		if actor.hp<=0:
+			entry.fallen += dt
+			if entry.fallen >= PATROL_RECOVER:
+				arena.remove_child(actor)
+				actor.queue_free()
+				live_foes.remove_at(i)
 				defeated += 1
-				set_roaming_presence(false)
-				refresh_goal()
-		return
-	var encounter: Dictionary = roaming_patrol[defeated]
-	var x: float = encounter.x
-	if alise.position.x >= x-PATROL_WAKE_RANGE:
-		boss.position = Vector2(x,gate.position.y)
-		boss.facing = -1.0 if alise.position.x <= x else 1.0
-		boss.configure_world_variant(encounter.variant,encounter.hp)
-		boss.set_roam_window(x-204.0,minf(x+226.0,gate.position.x-36.0))
-		boss.reset_physics_interpolation()
-		set_roaming_presence(true)
+				recount = true
+			continue
+		actor.hud.hide()
+		actor.boss_label.hide()
+		var warning: bool = actor.forecast_progress()>=0.0
+		var dx := absf(actor.position.x-alise.position.x)
+		if (warning and not danger) or (warning==danger and dx<near):
+			hud_owner = actor
+			near = dx
+			danger = warning
+	while live_foes.size()<ACTIVE_CAP and next_patrol<roaming_patrol.size():
+		var entry := roaming_patrol[next_patrol]
+		if alise.position.x < float(entry.x)-PATROL_WAKE_RANGE:
+			break
+		next_patrol += 1
+		_spawn_foe(entry)
+		if not is_instance_valid(hud_owner):
+			hud_owner = live_foes.back().node
+	patrol_engaged = not live_foes.is_empty()
+	boss = hud_owner if is_instance_valid(hud_owner) else primary_foe
+	if is_instance_valid(hud_owner):
+		hud_owner.hud.show()
+		hud_owner.boss_label.show()
+	if recount:
+		refresh_goal()
 
 func open_gate() -> void:
 	if not gate.unlocked:
@@ -286,18 +318,7 @@ func open_gate() -> void:
 func _physics_process(dt: float) -> void:
 	if menu.visible or won or not is_instance_valid(alise):
 		return
-	if current_map == 1 and not gate.unlocked:
-		if boss.hp == 0:
-			clear_wait += dt
-			if clear_wait >= 0.6:
-				clear_wait = 0.0
-				defeated += 1
-				if defeated < PATROL_VARIANTS.size():
-					spawn_patrol_member()
-				else:
-					open_gate()
-				refresh_goal()
-	elif current_map >= 2:
+	if current_map > 0:
 		_update_roaming_patrol(dt)
 		for seal in seals:
 			if not seal.taken and alise.position.distance_to(seal.position) < 48.0:

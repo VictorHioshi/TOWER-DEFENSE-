@@ -644,14 +644,22 @@ func _flame_triangle(a: Vector2, b: Vector2, c: Vector2, tint: Color) -> void:
 			PackedInt32Array([0,1,2]),PackedVector2Array([a,b,c]),PackedColorArray([tint,tint,tint]))
 
 func _boss_warning_floor() -> Rect2:
-	if not is_instance_valid(golem) or golem.hp <= 0:
+	var actor: Node2D
+	for foe in get_tree().get_nodes_in_group(&"training_boss"):
+		if foe.forecast_progress()>=0.0:
+			actor = foe
+			break
+	if not is_instance_valid(actor) or actor.hp <= 0:
 		return Rect2()
-	var feet := to_local(golem.global_position)
-	if golem.mode == golem.SLAM_READY:
-		var radius: float = golem.SLAM_RANGE + 8.0
+	var feet := to_local(actor.global_position)
+	if actor.has_method(&"forecast_span"):
+		var span: Vector2 = actor.forecast_span()
+		return Rect2(feet+Vector2(minf(span.x,span.y)-7,-26),Vector2(absf(span.x-span.y)+14,43))
+	if actor.mode == actor.SLAM_READY:
+		var radius: float = actor.SLAM_RANGE + 8.0
 		return Rect2(feet + Vector2(-radius,-21.0), Vector2(radius*2.0,32.0))
-	if golem.mode == golem.CHARGE_READY:
-		var end := feet.x + float(golem.charge_finish-golem.charge_origin) + float(golem.facing*golem.CHARGE_RADIUS)
+	if actor.mode == actor.CHARGE_READY:
+		var end := feet.x + float(actor.charge_finish-actor.charge_origin) + float(actor.facing*actor.CHARGE_RADIUS)
 		var left := minf(feet.x,end)-13.0
 		return Rect2(left,feet.y-26.0,absf(end-feet.x)+26.0,43.0)
 	return Rect2()

@@ -1,6 +1,8 @@
 extends Node2D
 const RifleLook := preload("res://rifle_shot_presentation.gd")
 var direction := 1.0
+var shot_pitch := 0.0
+var _elevated_velocity := Vector2.ZERO
 var kind := 0
 var life := 0.65
 var visual_launch_offset := Vector2.ZERO
@@ -22,6 +24,8 @@ var _base_rifle_look := false
 func _ready() -> void:
 	# Keep the chosen visual even if Burst starts before this round lands.
 	_base_rifle_look = kind == 1 and not (is_instance_valid(skill_source) and skill_source.burst_left > 0.0)
+	if shot_pitch > 0.0:
+		_elevated_velocity = Vector2(direction*cos(shot_pitch),-sin(shot_pitch)) * (1500.0 if kind == 1 else 1150.0)
 
 func configure_cannon_path(origin: Vector2, lane_y: float) -> void:
 	_follows_nozzle = true
@@ -46,11 +50,24 @@ func _physics_process(delta: float) -> void:
 		_cannon_tangent = (global_position - previous).normalized()
 		queue_redraw()
 	else:
-		position.x += direction * (1500.0 if kind == 1 else 1150.0) * delta
+		if shot_pitch > 0.0:
+			global_position += _elevated_velocity * delta
+			# A slight fantastical arc by class, never target seeking.
+			_elevated_velocity.y += [190.0,0.0,300.0][kind] * delta
+			queue_redraw()
+		else:
+			position.x += direction * (1500.0 if kind == 1 else 1150.0) * delta
 		if infernal_round:
 			infernal_distance += global_position.distance_to(previous)
 			queue_redraw()
-	for boss in get_tree().get_nodes_in_group("training_boss"):
+	var opponents := get_tree().get_nodes_in_group(&"training_boss")
+	# Traversal order within a group isn't how a swept shot meets actors.
+	# Rank only when needed; the hit method remains the authority on damage.
+	if opponents.size() > 1:
+		var current := global_position
+		opponents.sort_custom(func(a: Node, b: Node) -> bool:
+			return _segment_entry(a,previous,current) < _segment_entry(b,previous,current))
+	for boss in opponents:
 		var before: int = boss.hp
 		var damage: int = damage_override if damage_override > 0 else [12,6,28][kind]
 		if boss.hit_segment(previous, global_position, damage):
@@ -74,8 +91,32 @@ func _physics_process(delta: float) -> void:
 	life -= delta
 	if life <= 0.0:
 		queue_free()
+static func _segment_entry(actor: Node, a: Vector2, b: Vector2) -> float:
+	if actor.hp <= 0:
+		return INF
+	var ray := b-a
+	if actor.has_method("projectile_hitbox"):
+		var rect: Rect2 = actor.projectile_hitbox()
+		if rect.has_point(a):
+			return 0.0
+		var hit := INF
+		var p := rect.position
+		var q := rect.end
+		var corners := PackedVector2Array([p,Vector2(q.x,p.y),q,Vector2(p.x,q.y),p])
+		for i in 4:
+			var entry = Geometry2D.segment_intersects_segment(a,b,corners[i],corners[i+1])
+			if entry != null:
+				hit = minf(hit, a.distance_squared_to(entry))
+		return hit
+	var center: Vector2 = actor.aim_point() if actor.has_method("aim_point") else actor.global_position
+	var distance_on_ray := maxf(0.0,(center-a).dot(ray.normalized()))
+	return distance_on_ray * distance_on_ray
+
 func _draw() -> void:
-	draw_set_transform(visual_launch_offset * (1.0-smoothstep(0.0, 0.08, visual_age)))
+	var visual_rotation := 0.0
+	if shot_pitch > 0.0:
+		visual_rotation = atan2(_elevated_velocity.y,absf(_elevated_velocity.x)) * direction
+	draw_set_transform(visual_launch_offset * (1.0-smoothstep(0.0, 0.08, visual_age)),visual_rotation)
 	var tint := Color("#ffb45e") if kind == 2 else Color("#b7eaff")
 	if phantom_cannon:
 		var tail := _cannon_tangent

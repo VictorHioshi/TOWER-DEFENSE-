@@ -34,6 +34,7 @@ var recent_action: StringName
 var highlight_left := 0.0
 var last_weapon := -1
 var last_posture := false
+var last_high := false
 
 func _ready() -> void:
 	get_viewport().size_changed.connect(_resize_controls)
@@ -63,9 +64,11 @@ func _process(dt: float) -> void:
 		highlight_left = maxf(0.0, highlight_left - dt)
 		if highlight_left <= 0.0:
 			queue_redraw()
-	if last_weapon != motor.weapon or last_posture != motor.is_crouching:
+	var high: bool = motor.touch_aim_high or Input.is_physical_key_pressed(KEY_SHIFT)
+	if last_weapon != motor.weapon or last_posture != motor.is_crouching or last_high != high:
 		last_weapon = motor.weapon
 		last_posture = motor.is_crouching
+		last_high = high
 		queue_redraw()
 
 func _input(event: InputEvent) -> void:
@@ -83,6 +86,7 @@ func _input(event: InputEvent) -> void:
 				knob = origin
 				motor.touch_axis = 0.0
 				motor.touch_crouch = false
+				motor.touch_aim_high = false
 				get_viewport().set_input_as_handled()
 		elif event.index == attack_finger:
 			attack_finger = -1
@@ -100,6 +104,9 @@ func _input(event: InputEvent) -> void:
 		knob = origin + offset
 		var threshold := CROUCH_EXIT if motor.touch_crouch else CROUCH_ENTER
 		motor.touch_crouch = offset.y >= threshold and offset.y > absf(offset.x) * 1.1
+		# Up is an aim modifier and never generates a jump.
+		var aim_y := 25.0 if motor.touch_aim_high else 39.0
+		motor.touch_aim_high = -offset.y >= aim_y and not motor.touch_crouch
 		motor.touch_axis = horizontal_axis(raw.x)
 		queue_redraw()
 		get_viewport().set_input_as_handled()
@@ -129,6 +136,7 @@ func _clear_joystick() -> void:
 	finger = -1
 	motor.touch_axis = 0.0
 	motor.touch_crouch = false
+	motor.touch_aim_high = false
 	origin = rest_origin()
 	knob = origin
 
@@ -155,7 +163,7 @@ func _draw() -> void:
 
 func _draw_joystick(font: Font) -> void:
 	var crouched: bool = motor.is_crouching
-	var accent := GOLD if crouched else PINK
+	var accent := GOLD if crouched else (Color("#bee6ff") if last_high else PINK)
 	draw_circle(origin, R, JOYSTICK_PLATE, true)
 	draw_arc(origin, R, 0.0, TAU, 64, Color(OUTLINE, 0.75), 1.7, true)
 	draw_arc(origin, R - 6.0, 0.22, PI - 0.22, 34, Color(accent, 0.62), 1.7, true)
@@ -164,7 +172,7 @@ func _draw_joystick(font: Font) -> void:
 	draw_circle(knob, 27.0, Color("#492936"), true)
 	draw_arc(knob, 26.0, 0.0, TAU, 36, Color(accent, 0.86), 1.9, true)
 	draw_circle(knob, 6.0, Color(accent, 0.8), true)
-	var caption := "AGACHADA" if crouched else "↓ AGACHAR"
+	var caption := "AGACHADA" if crouched else ("APUNTANDO ARRIBA" if last_high else "SUBE: APUNTA / BAJA: AGACHA")
 	_centered(font, Vector2(origin.x, minf(origin.y + R + 20.0, get_viewport_rect().size.y - 18.0)), caption, 13, accent)
 
 func _draw_action(index: int, font: Font) -> void:
@@ -200,6 +208,8 @@ func _draw_action(index: int, font: Font) -> void:
 	_centered(font, Vector2(center.x, title_y), LABELS[index], 16 if primary else 13, PALE)
 	if action == &"arma":
 		_centered(font, Vector2(center.x, bottom - 8.0), WEAPON_LABELS[motor.weapon], 12, GOLD)
+	if primary:
+		_centered(font,Vector2(center.x,rect.position.y-7.0),"ARRIBA / SHIFT",11,Color("#bee6ff"))
 
 func _draw_glyph(action: StringName, p: Vector2, tone: Color) -> void:
 	match action:

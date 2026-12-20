@@ -65,7 +65,7 @@ func configure_world_variant(variant: int, vitality := 0) -> void:
 	approach_speed = 0.0
 	guard_glint = 0.0
 	gust_resolved = false
-	flight_height = 15.0 if world_variant == GRYPHON else 0.0
+	flight_height = 86.0 if world_variant == GRYPHON else 0.0
 	if is_instance_valid(picture):
 		_install_portrait()
 		_update_visual(0.0)
@@ -158,6 +158,17 @@ func _physics_process(dt: float) -> void:
 	_update_visual(dt)
 	queue_redraw()
 
+func aim_point() -> Vector2:
+	return global_position+Vector2(0,-56.0-flight_height*0.82)
+
+func _has_attack_slot() -> bool:
+	for peer in get_tree().get_nodes_in_group(&"training_boss"):
+		if peer == self or peer.hp<=0 or not peer.has_method(&"encounter_role"):
+			continue
+		if peer.forecast_progress()>=0.0 or peer.mode==CHARGE or (peer.mode==SLAM_RECOVER and peer.clock<0.28):
+			return false
+	return true
+
 func _lancer_step(dt: float, dx: float) -> void:
 	match mode:
 		PURSUE:
@@ -170,8 +181,9 @@ func _lancer_step(dt: float, dx: float) -> void:
 				stride = fposmod(stride+absf(approach_speed)*dt/55.0,1.0)
 			else:
 				approach_speed = 0.0
-				mode = SLAM_READY
-				clock = 0.0
+				if _has_attack_slot():
+					mode = SLAM_READY
+					clock = 0.0
 		SLAM_READY:
 			if clock >= _lance_windup():
 				mode = SLAM_RECOVER
@@ -190,14 +202,13 @@ func _gryphon_step(dt: float, dx: float) -> void:
 		PURSUE:
 			if absf(dx)>12.0:
 				facing = signf(dx)
-			if charge_cooldown <= 0.0:
+			if charge_cooldown <= 0.0 and absf(dx)<470.0 and _has_attack_slot():
 				_start_dive(dx)
-			elif absf(dx)>180.0:
-				moving = true
-				approach_speed = move_toward(approach_speed,facing*114.0,dt*340.0)
-				position.x = clampf(position.x+approach_speed*dt,roam_min,roam_max)
 			else:
-				approach_speed = 0.0
+				var desired := facing*142.0 if absf(dx)>240.0 else (-facing*91.0 if absf(dx)<88.0 else sin(visual_time*3.0)*52.0)
+				approach_speed = move_toward(approach_speed,desired,dt*360.0)
+				position.x = clampf(position.x+approach_speed*dt,roam_min,roam_max)
+				moving = absf(approach_speed)>3.0
 		CHARGE_READY:
 			if clock >= DIVE_WARNING:
 				mode = CHARGE
@@ -232,22 +243,26 @@ func _gryphon_dive() -> void:
 	var lift := global_position.y-hero.y
 	# Initial flight is high. At mid-swoop, a low lane hits only grounded actors;
 	# use the swept interval so faster frames cannot skip a valid contact.
-	if progress >= 0.23 and not charge_contact and lift >= -10.0 and lift < 53.0 		and hero.x >= minf(past_x,global_position.x)-GRYPHON_PASS_RADIUS 		and hero.x <= maxf(past_x,global_position.x)+GRYPHON_PASS_RADIUS:
+	if progress >= 0.23 and flight_height < 33.0 and not charge_contact and lift >= -10.0 and lift < 53.0 		and hero.x >= minf(past_x,global_position.x)-GRYPHON_PASS_RADIUS 		and hero.x <= maxf(past_x,global_position.x)+GRYPHON_PASS_RADIUS:
 		charge_contact = true
 		player.receive_hit(DIVE_DAMAGE,global_position+Vector2(-facing*11.0,-47.0))
 	if progress >= 1.0:
 		mode = CHARGE_RECOVER
 		clock = 0.0
 
-func hit_segment(a: Vector2,b: Vector2,damage: int) -> bool:
-	if hp <= 0:
-		return false
+func projectile_hitbox() -> Rect2:
 	var air := world_variant == GRYPHON
 	var height := 88.0 if air else (119.0 if world_variant==ARMORED else 111.0)
 	var width := 88.0 if air else (78.0 if world_variant==ARMORED else 62.0)
 	var lift := flight_height*0.74 if air else 0.0
 	var top := global_position+Vector2(-width*0.5,-height-5.0-lift)
-	var body := Rect2(top,Vector2(width,height))
+	return Rect2(top,Vector2(width,height))
+
+func hit_segment(a: Vector2,b: Vector2,damage: int) -> bool:
+	if hp <= 0:
+		return false
+	var body := projectile_hitbox()
+	var top := body.position
 	if body.has_point(a) or body.has_point(b):
 		return _damage_from(damage,a.x)
 	var r := body.end
@@ -267,6 +282,13 @@ func forecast_progress() -> float:
 	if empowered_dive() and mode==CHARGE_RECOVER and not gust_resolved:
 		return clampf(clock/GUST_WINDUP,0.0,1.0)
 	return -1.0
+
+func forecast_span() -> Vector2:
+	if world_variant != GRYPHON:
+		return Vector2(-14.0*facing,_lance_reach()*facing)
+	if mode==CHARGE_RECOVER:
+		return Vector2(-GUST_RADIUS,GUST_RADIUS)
+	return Vector2(-facing*GRYPHON_PASS_RADIUS,charge_finish-charge_origin+facing*GRYPHON_PASS_RADIUS)
 
 func draw_forecast_on(on: CanvasItem,basis: Transform2D,foreground := false) -> void:
 	var t := forecast_progress()
@@ -361,12 +383,12 @@ func _update_visual(dt: float) -> void:
 	elif air:
 		picture.modulate = Color.WHITE
 		match mode:
-			PURSUE: target = 22.0+6.0*sin(visual_time*4.0)
+			PURSUE: target = 88.0+16.0*sin(visual_time*4.0)+absf(approach_speed)*0.09
 			CHARGE_READY:
-				target = 26.0+14.0*smoothstep(0.0,DIVE_WARNING,clock)
+				target = 91.0+27.0*smoothstep(0.0,DIVE_WARNING,clock)
 				lean = -facing*0.10
 			CHARGE:
-				target = lerpf(39.0,2.0,smoothstep(0.0,DIVE_DURATION*0.58,clock))
+				target = lerpf(117.0,0.0,smoothstep(0.0,DIVE_DURATION*0.46,clock))
 				lean = facing*0.13
 			CHARGE_RECOVER: target = 2.0
 		var breath := 0.022*sin(visual_time*9.0)
@@ -379,7 +401,7 @@ func _update_visual(dt: float) -> void:
 			lean = -facing*0.12*maxf(0.0,forecast_progress())
 		elif mode == CHARGE or mode == SLAM_RECOVER:
 			lean = facing*0.14*(1.0-smoothstep(0.0,0.64,clock))
-	flight_height = move_toward(flight_height,target,dt*(290.0 if mode==CHARGE else 125.0))
+	flight_height = move_toward(flight_height,target,dt*(685.0 if mode==CHARGE else 205.0))
 	var art_scale := (180.0 if air else 163.0 if world_variant==ARMORED else 148.0)/1024.0
 	# Both original drawings face left. Body X centers differ from the canvas.
 	var x_bias := (7.0 if air else 15.0)*facing
@@ -388,6 +410,7 @@ func _update_visual(dt: float) -> void:
 	picture.position = Vector2(x_bias+lunge,-(75.0 if air else 78.0 if world_variant==ARMORED else 69.0)-flight_height+footwork)
 	picture.rotation = lean
 	picture.scale = Vector2(-facing*art_scale*magnify.x,art_scale*magnify.y)
+	key_material.set_shader_parameter("wing_flex",sin(visual_time*12.0)*(0.019 if mode==CHARGE_RECOVER else 0.045) if air else 0.0)
 	key_material.set_shader_parameter("flash_amount",clampf(flash*4.2,0.0,0.60))
 
 func _power_silhouettes() -> void:

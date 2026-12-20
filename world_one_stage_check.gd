@@ -64,7 +64,8 @@ func _run() -> void:
 func _follow_route(terrain: Node, hero, index: int) -> void:
 	var route: Array = STAGE.safe_ledges(index)
 	var feet_offset := ((hero.get_node("Collision") as CollisionShape2D).shape as CapsuleShape2D).height*0.5
-	_check(route.size() >= 10, "stage %d expanded ledge count" % index)
+	_check(route.size() == 7, "stage %d clear seven-platform layout" % index)
+	var open_clusters := 0
 	for i in range(1,route.size()):
 		var prev: Vector4 = route[i-1]
 		var target: Vector4 = route[i]
@@ -72,7 +73,14 @@ func _follow_route(terrain: Node, hero, index: int) -> void:
 		_check(ledge.get_node("Collision").one_way_collision, "stage %d ledge %d collision" % [index,i+1])
 		# Try each real transition in isolation if a prior failed; a failure still
 		# fails the suite. Physics, jump input and collision are the normal motor.
-		if absf(hero.position.y+feet_offset-prev.y) > 2.0:
+		if target.x-prev.x > STAGE.CLUSTER_JUMP_MAX_X:
+			open_clusters += 1
+			# Walk through the open ground, not an impractical jump across a
+			# combat pocket. Start the next cluster from the accessible floor.
+			hero.position = Vector2(target.x,STAGE.FLOOR_Y-feet_offset-4.0)
+			hero.velocity = Vector2.ZERO
+			await _ticks(18)
+		elif absf(hero.position.y+feet_offset-prev.y) > 2.0:
 			hero.position = Vector2(prev.x,prev.y-feet_offset-5.0)
 			hero.velocity = Vector2.ZERO
 			await _ticks(18)
@@ -88,10 +96,11 @@ func _follow_route(terrain: Node, hero, index: int) -> void:
 		hero.touch_axis = 0.0
 		_check(landed,"stage %d one-jump link %d→%d (%s at %s)" % [index,i,i+1,hero.position,target])
 		if index > 1 and i in [1,floori(route.size()*0.5),route.size()-2]:
-			var marker: Vector4 = STAGE.LEDGES[index-1][i]
+			var marker: Vector4 = route[i]
 			var seal_location := Vector2(marker.x,marker.y-50.0)
 			_check(hero.position.distance_to(seal_location)<48.0,"stage %d jump reaches seal %d" % [index,i])
 		await _ticks(7)
+	_check(open_clusters == 2,"stage %d two open combat pockets" % index)
 
 func _check_edge_escape(terrain: Node2D, hero, index: int) -> void:
 	var collider := hero.get_node("Collision") as CollisionShape2D
@@ -151,7 +160,10 @@ func _check_framing(terrain: Node2D, hero, camera: Camera2D, index: int) -> void
 			var texture_size := panorama.texture.get_size()
 			var art := Rect2(panorama.position,texture_size*panorama.scale)
 			_check(absf(view.size.aspect()-Vector2(resolution).aspect()) < 0.02, "stage %d actual camera aspect %s" % [index,view.size])
-			_check(art.grow(1.0).encloses(view), "stage %d source art must span the entire canvas at %s (%s)" % [index,focus,resolution])
+			var extension := STAGE.panorama_extension(view,art)
+			var actual := art.grow_individual(0.0,extension.x*art.size.y,0.0,extension.y*art.size.y)
+			_check(actual.grow(1.0).encloses(view), "stage %d scene texture must fill canvas at %s (%s)" % [index,focus,resolution])
+			_check(art.size.y < view.size.y*0.94 and maxf(extension.x,extension.y)<0.11, "stage %d lower scale, narrow art edges" % index)
 			_check(terrain.get_node_or_null("Atmosphere") == null, "stage %d should have no flat backdrop extension" % index)
 			_check(STAGE.FLOOR_VISUAL_LEFT <= view.position.x and STAGE.FLOOR_VISUAL_RIGHT >= view.end.x,
 				"stage %d illustrated deck spans full traversal, including wall-side camera overscan" % index)

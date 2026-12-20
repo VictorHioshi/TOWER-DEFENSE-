@@ -189,7 +189,7 @@ func try_cast(id: StringName) -> bool:
 			_reticle_dir = direction
 			origin = _reticle_muzzle()
 			var picked: Node2D = _aimed_target(origin, direction, RETICLE_REACH, RETICLE_HEIGHT)
-			at = picked.global_position + Vector2(0, -72) if is_instance_valid(picked) else origin + Vector2(direction * RETICLE_REACH, 0)
+			at = _foe_aim(picked) if is_instance_valid(picked) else origin + Vector2(direction * RETICLE_REACH, 0)
 			_reticle_target = weakref(picked) if is_instance_valid(picked) else null
 			_reticle_index = 0
 			_reticle_elapsed = 0.0
@@ -241,9 +241,9 @@ func _reticle_locked_body(from: Vector2) -> Node2D:
 	var body = _reticle_target.get_ref()
 	if not is_instance_valid(body) or not body.is_inside_tree() or body.hp <= 0:
 		return null
-	var difference: Vector2 = body.global_position + Vector2(0, -72) - from
+	var difference: Vector2 = _foe_aim(body) - from
 	var forward := difference.x * _reticle_dir
-	if forward < -20.0 or forward > RETICLE_REACH or absf(difference.y) > RETICLE_HEIGHT:
+	if forward < -20.0 or forward > RETICLE_REACH or absf(difference.y) > (176.0 if body.has_method(&"aim_point") else RETICLE_HEIGHT):
 		return null
 	return body
 
@@ -252,7 +252,7 @@ func reticle_aim_point(fallback: Vector2) -> Vector2:
 		return fallback
 	var picked := _reticle_locked_body(_reticle_muzzle())
 	if is_instance_valid(picked):
-		return picked.global_position + Vector2(0,-72.0)
+		return _foe_aim(picked)
 	return _reticle_point
 
 func _step_reticle(delta: float) -> void:
@@ -265,7 +265,7 @@ func _step_reticle(delta: float) -> void:
 	var index := _reticle_index
 	var from := _reticle_muzzle()
 	var picked := _reticle_locked_body(from)
-	var target := picked.global_position + Vector2(0,-72.0) if is_instance_valid(picked) else _reticle_point
+	var target := _foe_aim(picked) if is_instance_valid(picked) else _reticle_point
 	# A lock that was lost never fires through Alise or reacquires a different enemy.
 	if not is_instance_valid(picked) and (target.x - from.x) * _reticle_dir < 1.0:
 		target = from + Vector2(_reticle_dir*RETICLE_REACH,0.0)
@@ -289,15 +289,19 @@ func _step_reticle(delta: float) -> void:
 func _is_hitstopped() -> bool:
 	return is_instance_valid(motor.combat_fx) and motor.combat_fx.is_hitstopped()
 
+func _foe_aim(foe: Node2D) -> Vector2:
+	return foe.aim_point() if foe.has_method(&"aim_point") else foe.global_position+Vector2(0,-72)
+
 func _aimed_target(at: Vector2, direction: float, reach: float, height: float):
 	var target = null
 	var closest := INF
 	for boss in get_tree().get_nodes_in_group(&"training_boss"):
 		if boss.hp <= 0:
 			continue
-		var delta: Vector2 = boss.global_position + Vector2(0, -72) - at
+		var delta: Vector2 = _foe_aim(boss) - at
 		var forward := delta.x * direction
-		if forward < -20.0 or forward > reach or absf(delta.y) > height:
+		var vertical := maxf(height,176.0) if reach==RETICLE_REACH and boss.has_method(&"aim_point") else height
+		if forward < -20.0 or forward > reach or absf(delta.y) > vertical:
 			continue
 		var distance := delta.length_squared()
 		if distance < closest:

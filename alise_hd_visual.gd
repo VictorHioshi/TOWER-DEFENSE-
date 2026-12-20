@@ -193,6 +193,9 @@ func _play_frame(clip: StringName, cell: int, left: bool) -> void:
 	body.rotation = 0.0
 
 func _shot_cell() -> int:
+	if shot_weapon == 0 and motor.shot_pitch > 0.0 and shot_clip == ATTACKS[0]:
+		# Existing raised pistol pose; only the manually elevated shot uses it.
+		return 5
 	# All actual shots start on an authored upright muzzle pose. The rifle
 	# keeps its brace during repeat fire; only the two pistols swap sheets.
 	if shot_weapon == 1:
@@ -353,7 +356,7 @@ func _hd_weapon_pose(clip: StringName, cell: int) -> Transform2D:
 		var inverse := body.transform.affine_inverse()
 		var anchor := inverse * standing_shot_point(held.origin,dimensions)
 		var tip := inverse * standing_shot_point(held * Vector2(24.0,0.0),dimensions)
-		var twist := (tip-anchor).angle() - held.x.angle()
+		var twist: float = (tip-anchor).angle() - held.x.angle() - motor.shot_pitch*facing
 		return Transform2D(held.x.rotated(twist),held.y.rotated(twist),anchor)
 	return held
 
@@ -603,21 +606,25 @@ func _echo_dash() -> void:
 func _draw() -> void:
 	if frames == null or pose != Pose.ATTACK:
 		return
+	var pitch: float = motor.shot_pitch
 	if shot_weapon == 1:
-		RifleLook.draw_muzzle(self,muzzle.position,shooting_dir,shot_age,kit.reload_left > 0.0)
+		draw_set_transform(muzzle.position,-pitch*shooting_dir)
+		RifleLook.draw_muzzle(self,Vector2.ZERO,shooting_dir,shot_age,kit.reload_left > 0.0)
+		draw_set_transform(Vector2.ZERO)
 		return
 	if shot_age > 0.056:
 		return
 	var life := 1.0 - shot_age / 0.056
 	var at := muzzle.position
-	var dir := Vector2(shooting_dir, 0.0)
+	var dir := Vector2(shooting_dir*cos(pitch),-sin(pitch))
+	var n := Vector2(-dir.y*shooting_dir,dir.x*shooting_dir)
 	var power: float = [1.0, 0.8, 1.3][shot_weapon]
 	if kit.reload_left > 0.0:
 		power *= 1.25
 	if shot_weapon == 2:
 		draw_circle(at, 15.0*power*life, Color(1.0,0.43,0.13,life*0.26),true,-1.0,true)
 		for sign_y in [-1.0,1.0]:
-			draw_line(at, at+dir*12.0*power+Vector2(0,sign_y*11.0*life),Color(1.0,0.76,0.47,life*0.61),2.1,true)
+			draw_line(at, at+dir*12.0*power+n*sign_y*11.0*life,Color(1.0,0.76,0.47,life*0.61),2.1,true)
 	draw_circle(at, 11.0*power*life, Color(1.0, 0.37, 0.13, life * 0.29), true, -1.0, true)
-	draw_colored_polygon(PackedVector2Array([at + Vector2(0, 5), at + dir * (27.0 * power), at - Vector2(0, 5), at - dir * 4.0]), Color(1, 0.75, 0.42, life))
+	draw_colored_polygon(PackedVector2Array([at + n*5.0, at + dir * (27.0 * power), at - n*5.0, at - dir * 4.0]), Color(1, 0.75, 0.42, life))
 	draw_line(at, at + dir * 14.0*power, Color(1.0, 0.96, 0.79, life), 2.4, true)

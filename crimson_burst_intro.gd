@@ -67,6 +67,12 @@ func _process(dt: float) -> void:
 		set_process(false)
 
 func _update_warning_mask() -> void:
+	var cue: Node2D
+	for foe in get_tree().get_nodes_in_group(&"training_boss"):
+		if foe.forecast_progress()>=0.0:
+			cue = foe
+			break
+	warning_overlay.source = cue
 	cutin_material.set_shader_parameter("is_warning",1.0 if warning_overlay.warning_visible() else 0.0)
 	warning_overlay.queue_redraw()
 

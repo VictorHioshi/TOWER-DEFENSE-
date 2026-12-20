@@ -85,18 +85,34 @@ func _physics_process(dt: float) -> void:
 	var dx := INF
 	var lane := INF
 	var active_warning := false
-	if is_instance_valid(golem) and golem.hp > 0:
-		dx = golem.global_position.x - alise.global_position.x
-		if golem.mode == golem.CHARGE_READY:
-			var mark_delta: float = golem.charge_finish - golem.charge_origin + golem.facing*golem.CHARGE_RADIUS
+	var target: Node2D
+	var closest := INF
+	for foe in get_tree().get_nodes_in_group(&"training_boss"):
+		if foe.hp<=0:
+			continue
+		var distance: float = absf(foe.global_position.x-alise.global_position.x)
+		# Only favor a warning that is part of the local fight, not an unseen patrol.
+		if foe.forecast_progress()>=0.0 and distance<=570.0:
+			distance -= 190.0
+		if distance < closest:
+			closest = distance
+			target = foe
+	if is_instance_valid(target):
+		dx = target.global_position.x - alise.global_position.x
+		if target.has_method(&"forecast_span") and target.forecast_progress()>=0.0:
+			var span: Vector2 = target.forecast_span()
+			lane = dx+span.y
+			active_warning = true
+		elif target.mode == target.CHARGE_READY:
+			var mark_delta: float = target.charge_finish - target.charge_origin + target.facing*target.CHARGE_RADIUS
 			lane = dx + mark_delta
 			active_warning = true
-		elif golem.mode == golem.SLAM_READY:
-			lane = dx + signf(dx)*float(golem.SLAM_RANGE)
+		elif target.mode == target.SLAM_READY:
+			lane = dx + signf(dx)*float(target.SLAM_RANGE)
 			active_warning = true
 	var plan := framing(view.x, alise.get_real_velocity().x, alise.intent_axis, alise.state == &"dash", dx, lane)
 	var near := is_finite(dx) and absf(dx) <= 580.0
-	var floor_delta: float = (golem.global_position.y - alise.global_position.y) if near else 0.0
+	var floor_delta: float = (target.global_position.y - alise.global_position.y) if is_instance_valid(target) and near else 0.0
 	var is_aerial: bool = near and not alise.is_on_floor() and floor_delta > BOOTS_Y + 12.0
 	var vertical_speed: float = alise.get_real_velocity().y
 	var zoom_target := plan.y
