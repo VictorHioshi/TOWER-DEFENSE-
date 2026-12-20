@@ -14,3 +14,19 @@ Se utilizan los cuatro panoramas y las cuatro hojas de plataformas aportados. Lo
 El rifle de Alise usa una silueta provisional compacta y una pose ilustrada de dos manos. Las texturas activas de caminata, carrera y ataque de pistola conservan su resolución y transparencia, con un ajuste local de contraste para definir mejor sus detalles. Se conserva el fogonazo reciente, el retroceso por arma, los pies anclados y el mismo combate.
 
 Mantén **Shift** y dispara con **Z** para apuntar hacia arriba en PC. En móvil, inclina el joystick hacia arriba y pulsa **Ataque**. Los disparos normales no buscan enemigos. La **Retícula** conserva su fijación como habilidad especial.
+
+### Progreso y Burst
+
+Abre **Progreso** (tecla **P** o botón junto a **Mapas**). Alise comienza como
+Pistolero de nivel 1. En el Mundo I, cada esbirro vencido y cada salida de
+mazmorra otorgan XP progresiva hasta nivel 200; la arena de práctica no da XP.
+El guardado es local al navegador o dispositivo. La barra bajo sus pies refleja
+su salud real y no se mueve al cambiar de pose.
+
+Todas las clases parten de 10% de probabilidad crítica y +40% daño al hacer
+crítico. En Alise, Burst da +20% físico, +30% mágico y reduce en 20% el daño
+recibido (el Escudo se resuelve primero). Ascuas es magia; las balas, Retícula,
+Ráfaga, Danza, Ejecución y Embestida son físicas para este sistema. Se redondea
+una vez tras los modificadores. Un crítico en el número flotante lleva `!`.
+El árbol permite mejorar ofensiva, puntería y defensa. Las demás clases tienen
+perfiles de balance pero aún no son personajes jugables.

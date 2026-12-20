@@ -21,6 +21,7 @@ func spawn_shot(stage: Node2D, at: Vector2, kind: int) -> void:
 	shot.global_position = at
 
 func verify() -> void:
+	root.get_node("Progression").set("_crit_roll_for_test", 0.99)
 	var stage: Node2D = load("res://training.tscn").instantiate()
 	root.add_child(stage)
 	await ticks(36)

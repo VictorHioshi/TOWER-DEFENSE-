@@ -17,6 +17,7 @@ func ticks(n: int, v: Node = null) -> void:
 			visited[v.pose] = true
 
 func run() -> void:
+	root.get_node("Progression").set("_crit_roll_for_test", 0.99)
 	var level = load("res://training.tscn").instantiate()
 	root.add_child(level)
 	var p = level.get_node("Alise")

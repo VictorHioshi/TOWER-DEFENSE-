@@ -35,6 +35,9 @@ var _cannon_recoil_power := 1.0
 var _reticle_target: WeakRef
 var _reticle_dir := 1.0
 var _reticle_index := -1
+var _reticle_burst := false
+var _reticle_roll := 1.0
+var _dash_roll := 1.0
 var _reticle_elapsed := 0.0
 var _reticle_point := Vector2.ZERO
 var rafaga_nozzles := PackedVector2Array()
@@ -44,6 +47,7 @@ var _dash_left := 0.0
 var _dash_at := Vector2.ZERO
 var _dash_hit: Dictionary = {}
 @onready var motor = get_parent()
+@onready var _progression := get_node_or_null("/root/Progression")
 @onready var infernal_sfx := get_node_or_null("InfernalReloadSFX") as AudioStreamPlayer
 
 func _ready() -> void:
@@ -58,6 +62,15 @@ func _exit_tree() -> void:
 	if is_instance_valid(infernal_sfx):
 		infernal_sfx.stop()
 
+
+func _stat_roll() -> float:
+	return _progression.roll() if _progression != null else 1.0
+
+func _is_critical(roll: float) -> bool:
+	return _progression != null and _progression.is_critical(roll)
+
+func _stat_damage(amount: int, kind: StringName, in_burst: bool, roll: float) -> int:
+	return _progression.outgoing_damage(amount, kind, in_burst, true, roll) if _progression != null else amount
 
 func cooldown_left(id: StringName) -> float:
 	return _cooldowns.get(id, 0.0)
@@ -192,13 +205,16 @@ func try_cast(id: StringName) -> bool:
 			at = _foe_aim(picked) if is_instance_valid(picked) else origin + Vector2(direction * RETICLE_REACH, 0)
 			_reticle_target = weakref(picked) if is_instance_valid(picked) else null
 			_reticle_index = 0
+			_reticle_burst = burst_left > 0.0
+			_reticle_roll = _stat_roll()
 			_reticle_elapsed = 0.0
 			_reticle_point = at
 		&"ascuas":
 			var boss = _aimed_target(center, direction, 535.0, 285.0)
 			at = boss.global_position if boss != null else Vector2(center.x + direction * 225.0, _floor_y(center.y + 50.0))
+			var roll := _stat_roll()
 			for i in range(4):
-				_pending.append({"left": 0.34 + i * 0.17, "id": id, "at": at, "dir": direction})
+				_pending.append({"left": 0.34 + i * 0.17, "id": id, "at": at, "dir": direction, "burst": burst_left > 0.0, "roll": roll})
 		&"recarga":
 			reload_left = RELOAD_DURATION
 			for offence in [&"reticula", &"ascuas", &"danza", &"ejecucion"]:
@@ -206,11 +222,11 @@ func try_cast(id: StringName) -> bool:
 				if remaining > 0.0:
 					_cooldowns[offence] = maxf(0.0, remaining - 1.5)
 		&"danza":
-			_area_damage(center, 148.0, 120.0, 32, direction, false, true)
+			_area_damage(center, 148.0, 120.0, 32, direction, false, true, &"physical", burst_left > 0.0, _stat_roll())
 		&"ejecucion":
 			var boss = _aimed_target(center, direction, 255.0, 110.0)
 			at = boss.global_position + Vector2(0, -48.0) if boss != null else center + Vector2(direction * 174.0, 0)
-			_pending.append({"left": 0.25, "id": id, "at": at, "dir": direction})
+			_pending.append({"left": 0.25, "id": id, "at": at, "dir": direction, "burst": burst_left > 0.0, "roll": _stat_roll()})
 		&"escudo":
 			shield_left = SHIELD_DURATION
 		&"burst":
@@ -228,6 +244,7 @@ func try_cast(id: StringName) -> bool:
 			at = center + Vector2(direction * 205.0, 0)
 			_dash_at = center + Vector2(0, -22.0)
 			_dash_left = 0.24
+			_dash_roll = _stat_roll()
 			_dash_hit.clear()
 	ability_fx.emit(id, origin, at, direction)
 	return true
@@ -273,13 +290,13 @@ func _step_reticle(delta: float) -> void:
 	var actual := 0
 	if is_instance_valid(picked):
 		var before: int = picked.hp
-		if picked.accept_damage(RETICLE_DAMAGE[index]):
+		if picked.accept_damage(_stat_damage(RETICLE_DAMAGE[index], &"physical", _reticle_burst, _reticle_roll)):
 			actual = before - int(picked.hp)
 			if actual > 0:
 				register_damage(actual)
 	if actual > 0:
 		if is_instance_valid(motor.combat_fx):
-			motor.combat_fx.precision_contact(picked, target, _reticle_dir, actual, index, final)
+			motor.combat_fx.precision_contact(picked, target, _reticle_dir, actual, index, final, _is_critical(_reticle_roll))
 	_reticle_point = target
 	_reticle_index = -1 if final else index+1
 	if final:
@@ -319,20 +336,24 @@ func _spawn_charged_shot(at: Vector2, lane_y: float, direction: float) -> void:
 	shot.kind = 2
 	shot.damage_override = 26
 	shot.crimson_enhanced = true
+	shot.damage_kind = &"physical"
 	shot.cannon_converge_distance = 83.0
 	shot.direction = direction
 	shot.skill_source = self
 	motor.get_parent().add_child(shot)
 	shot.configure_cannon_path(at, lane_y)
 
-func _hurt(boss: Node2D, damage: int, at: Vector2, direction: float, kind: int) -> void:
+func _hurt(boss: Node2D, damage: int, at: Vector2, direction: float, kind: int, critical: bool) -> void:
 	var before: int = boss.hp
 	if boss.accept_damage(damage):
 		register_damage(before - boss.hp)
+		var presenter := get_node_or_null("/root/VFXManager")
+		if presenter != null and critical:
+			presenter.damage_number(at + Vector2(0, -26), before - boss.hp, true, true)
 		if is_instance_valid(motor.combat_fx):
 			motor.combat_fx.impact(at, direction, kind)
 
-func _area_damage(at: Vector2, radius: float, vertical: float, damage: int, direction: float, finisher: bool, radial: bool = false) -> void:
+func _area_damage(at: Vector2, radius: float, vertical: float, damage: int, direction: float, finisher: bool, radial: bool, kind: StringName, in_burst: bool, roll: float) -> void:
 	for boss in get_tree().get_nodes_in_group(&"training_boss"):
 		var hit_at: Vector2 = boss.global_position + Vector2(0, -55)
 		var offset := hit_at - at
@@ -342,7 +363,7 @@ func _area_damage(at: Vector2, radius: float, vertical: float, damage: int, dire
 			continue
 		var target_max: int = boss.max_health() if boss.has_method(&"max_health") else boss.MAX_HP
 		var finisher_damage := 27 if finisher and boss.hp <= floori(float(target_max) * 0.25) else 0
-		_hurt(boss, damage + finisher_damage, hit_at, direction, 2 if finisher else 0)
+		_hurt(boss, _stat_damage(damage + finisher_damage, kind, in_burst, roll), hit_at, direction, 2 if finisher else 0, _is_critical(roll))
 
 func _physics_process(delta: float) -> void:
 	_cannon_clock = fposmod(_cannon_clock + delta, TAU / 5.3)
@@ -363,9 +384,9 @@ func _physics_process(delta: float) -> void:
 			continue
 		_pending.remove_at(i)
 		if pulse.id == &"ascuas":
-			_area_damage(pulse.at, 108.0, 115.0, 11, pulse.dir, false)
+			_area_damage(pulse.at, 108.0, 115.0, 11, pulse.dir, false, false, &"magic", pulse.burst, pulse.roll)
 		elif pulse.id == &"ejecucion":
-			_area_damage(pulse.at, 82.0, 88.0, 42, pulse.dir, true)
+			_area_damage(pulse.at, 82.0, 88.0, 42, pulse.dir, true, false, &"physical", pulse.burst, pulse.roll)
 	if _dash_left > 0.0:
 		_dash_left = maxf(0.0, _dash_left - delta)
 		var here: Vector2 = motor.global_position + Vector2(0, -22)
@@ -374,7 +395,7 @@ func _physics_process(delta: float) -> void:
 			if _dash_hit.has(entity):
 				continue
 			var before: int = boss.hp
-			if boss.hit_segment(_dash_at, here + Vector2(motor.facing * 22.0, 0), 58):
+			if boss.hit_segment(_dash_at, here + Vector2(motor.facing * 22.0, 0), _stat_damage(58, &"physical", true, _dash_roll)):
 				_dash_hit[entity] = true
 				register_damage(before - boss.hp)
 				if is_instance_valid(motor.combat_fx):

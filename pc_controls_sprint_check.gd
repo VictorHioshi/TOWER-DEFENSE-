@@ -39,7 +39,7 @@ func verify() -> void:
 			check(false, "analog walk changed below the sprint knee")
 			break
 		prior = speed
-	check(is_equal_approx(prior, 356.0) and prior / MOTOR.SPEED > 0.90 and prior / MOTOR.SPEED < 0.92,
+	check(is_equal_approx(prior, 312.0) and prior / MOTOR.SPEED >= 0.79 and prior / MOTOR.SPEED <= 0.81,
 		"only the full sprint top speed drops by approximately 9%")
 	check(TOUCH.KEY_HINTS == ["A", "Z", "↑", "ESP"], "on-screen hints reflect PC controls")
 
@@ -126,5 +126,5 @@ func verify() -> void:
 	press_key(KEY_B, false)
 	check(kit.burst_left > 0.0 and kit.meter == 0.0, "B still activates Crimson Burst")
 	if not failed:
-		print("PASS: real arrows/Space/Z/A/B; sprint 356 vs 390, original analog walk/jump/dash and rifle cadence")
+		print("PASS: real arrows/Space/Z/A/B; sprint 312 vs 390, original analog walk/jump/dash and rifle cadence")
 	quit(1 if failed else 0)

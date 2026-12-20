@@ -130,6 +130,7 @@ const ArtFit := preload("res://alise_art_fit.gd")
 const HandWeapon := preload("res://alise_hand_weapon.gd")
 const RifleLook := preload("res://rifle_shot_presentation.gd")
 const RUN_ART_SCALE := 0.78 * ArtFit.SIZE
+const CROUCH_ART_SCALE := 0.76 * ArtFit.SIZE
 # The two six-cel dash strips were painted larger than the run strip,
 # mainly on the stretched stride and final upright frames. Keep the
 # loading crouch and stylized extension, but calibrate each to the
@@ -780,6 +781,8 @@ func hand_weapon_pair(clip: String, frame: int, muzzle_pin: Vector2) -> Vector4:
 			return HandWeapon.WALK[frame]
 		"carrera":
 			return HandWeapon.RUN[frame]
+		"crouch":
+			return HandWeapon.CROUCH_READY[frame]
 		"crouch_attack":
 			return HandWeapon.CROUCH_AIM[frame]
 		"hover_neutral":
@@ -848,14 +851,14 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),indices,vertices,colors,uv,
 			PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
 	var shown_muzzle := dest.position + recoil_warp(muzzle, kick, pelvis_y) / logical_size * dest.size
-	var draw_running_pistol := weapon == 0 and sprite_state == "carrera" and not is_burst_form
-	if hand_pair != Vector4.ZERO and (weapon > 0 or draw_running_pistol):
+	var draw_carried_pistol := weapon == 0 and (sprite_state == "crouch" or (sprite_state == "carrera" and not is_burst_form))
+	if hand_pair != Vector4.ZERO and (weapon > 0 or draw_carried_pistol):
 		var hand := dest.position + recoil_warp(Vector2(hand_pair.x, hand_pair.y), kick, pelvis_y) / logical_size * dest.size
 		var nose := dest.position + recoil_warp(Vector2(hand_pair.z, hand_pair.w), kick, pelvis_y) / logical_size * dest.size
 		var scale_px := dest.size / logical_size
 		draw_set_transform(hand,hand.angle_to_point(nose)-pitch,scale_px)
-		if draw_running_pistol:
-			# Neutral run has no baked pistol; use the original rig pistol only here.
+		if draw_carried_pistol:
+			# Unarmed running and kneeling cels use the original illustrated pistol.
 			draw_texture_rect(ART_GUN, Rect2(-4,-4,21,8), false)
 		else:
 			draw_texture_rect(HandWeapon.TEXTURES[weapon], HandWeapon.BOXES[weapon], false)
@@ -922,6 +925,20 @@ func burst_hand_muzzle(direction: float, fallback: Vector2) -> Vector2:
 		50.0 + (cell.y - 160.0) * RUN_ART_SCALE - burst_hover_offset)
 	return Transform2D(base_transform.x * direction, base_transform.y, motor.to_global(position)) * local
 
+func crouch_visual_destination() -> Rect2:
+	# All six painted low cels have the same 160px boot plane. Do not
+	# introduce a fit change just because the selected weapon starts firing.
+	return Rect2(Vector2(-88.0, -160.0)*CROUCH_ART_SCALE+Vector2(0.0,50.0),
+		Vector2(176.0,168.0)*CROUCH_ART_SCALE)
+
+func crouch_hand_muzzle(direction: float, weapon: int, combo: int) -> Vector2:
+	var pin := Vector2(142.3,84.7)
+	if weapon > 0:
+		pin = HandWeapon.from_pair(HandWeapon.CROUCH_AIM[0]) * Vector2(HandWeapon.MUZZLES[weapon],0)
+	var point := recoil_warp(pin,0.0,111.0) + _recoil_profile(pin,0.62,111.0,weapon,combo)
+	var at := crouch_visual_destination().position + point * CROUCH_ART_SCALE
+	return Transform2D(base_transform.x * direction,base_transform.y,motor.to_global(position)) * at
+
 func _draw() -> void:
 	if sprite_state == "dash":
 		var dash_cel := burst_dash_echo() if is_burst_form else base_dash_echo()
@@ -949,8 +966,11 @@ func _draw() -> void:
 	var source := atlas_cel_rect(tex, sprite_frame)
 	if sprite_state == "ataque":
 		_draw_recoil_pose(tex, dest, source, SHOT_MUZZLES[sprite_frame], 94.0, true, hand_weapon_pair(sprite_state, sprite_frame, SHOT_MUZZLES[sprite_frame]))
+	elif sprite_state == "crouch":
+		_draw_recoil_pose(tex,crouch_visual_destination(),source,Vector2.ZERO,111.0,false,
+			hand_weapon_pair(sprite_state,sprite_frame,Vector2.ZERO))
 	elif sprite_state == "crouch_attack":
-		_draw_recoil_pose(tex, dest, source, Vector2(142.30, 84.70) if sprite_frame == 0 else Vector2.ZERO, 111.0, true, hand_weapon_pair(sprite_state, sprite_frame, Vector2.ZERO))
+		_draw_recoil_pose(tex, crouch_visual_destination(), source, Vector2(142.30, 84.70) if sprite_frame == 0 else Vector2.ZERO, 111.0, true, hand_weapon_pair(sprite_state, sprite_frame, Vector2.ZERO))
 	elif AIM_MUZZLES.has(sprite_state):
 		_draw_recoil_pose(tex, dest, source, AIM_MUZZLES[sprite_state][sprite_frame], 94.0, true, hand_weapon_pair(sprite_state, sprite_frame, AIM_MUZZLES[sprite_state][sprite_frame]))
 	elif (has_cast_deformation() and sprite_state != "dash") or _has_travel_deform() or _is_walk_clip() or _is_run_clip():

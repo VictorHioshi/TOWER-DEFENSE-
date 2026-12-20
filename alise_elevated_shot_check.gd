@@ -56,6 +56,7 @@ func find_round(scene: Node) -> Node2D:
 	return null
 
 func verify() -> void:
+	root.get_node("Progression").set("_crit_roll_for_test", 0.99)
 	root.size = Vector2i(1280,720)
 	var scene = preload("res://training.tscn").instantiate()
 	var bird = scene.get_node("Golem")

@@ -176,21 +176,21 @@ func _end_flash(slot: Dictionary) -> void:
 	slot.old = null
 	slot.left = 0.0
 
-func reticle_damage_number(at: Vector2, amount: int, index: int, direction: float, final: bool) -> bool:
+func reticle_damage_number(at: Vector2, amount: int, index: int, direction: float, final: bool, critical: bool = false) -> bool:
 	# Three fixed lanes stop adjacent 7s turning into an apparent “77”. Small
 	# outward-only separation across the rise; the gold finisher owns the top.
 	if final:
-		return _spawn_number(at+Vector2(0,-192),amount,true,0.0,42.0)
+		return _spawn_number(at+Vector2(0,-192),amount,true,0.0,42.0,critical)
 	var lane := float(clampi(index,0,2)-1)
 	if direction < 0.0:
 		lane = -lane
 	var y := -84.0 if is_zero_approx(lane) else -72.0
-	return _spawn_number(at+Vector2(lane*39.0,y),amount,false,lane*0.45,24.0)
+	return _spawn_number(at+Vector2(lane*39.0,y),amount,false,lane*0.45,24.0,critical)
 
-func damage_number(pos: Vector2, valor: int, grande: bool = false) -> bool:
-	return _spawn_number(pos,valor,grande,INF,48.0 if grande else 37.0)
+func damage_number(pos: Vector2, valor: int, grande: bool = false, critical: bool = false) -> bool:
+	return _spawn_number(pos,valor,grande,INF,48.0 if grande else 37.0,critical)
 
-func _spawn_number(pos: Vector2, valor: int, grande: bool, drift: float, rise: float) -> bool:
+func _spawn_number(pos: Vector2, valor: int, grande: bool, drift: float, rise: float, critical: bool = false) -> bool:
 	if not pos.is_finite() or valor <= 0:
 		return false
 	for i in range(_numbers.size()):
@@ -198,9 +198,9 @@ func _spawn_number(pos: Vector2, valor: int, grande: bool, drift: float, rise: f
 		if s.age >= 0.0:
 			continue
 		var label: Label = s.label
-		label.text = str(valor)
+		label.text = str(valor) + ("!" if critical else "")
 		label.add_theme_font_size_override("font_size", 32 if grande else 23)
-		label.add_theme_color_override("font_color", Color("#ffca79") if grande else Color("#fff1df"))
+		label.add_theme_color_override("font_color", Color("#ff987a") if critical else (Color("#ffca79") if grande else Color("#fff1df")))
 		label.reset_size()
 		s.age = 0.0
 		s.at = pos

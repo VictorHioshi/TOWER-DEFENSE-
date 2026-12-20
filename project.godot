@@ -4,6 +4,7 @@ config/name="Age of Defenders: Demon Souls"
 run/main_scene="res://world_one_campaign.tscn"
 [autoload]
 VFXManager="*res://vfx/vfx_manager.gd"
+Progression="*res://alise_progression.gd"
 
 [display]
 window/size/viewport_width=1280

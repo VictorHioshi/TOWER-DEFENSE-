@@ -19,6 +19,7 @@ func visible_box(label: Label) -> Rect2:
 	return Rect2(label.position + (label.size - drawn) * 0.5, drawn).grow(2.0)
 
 func verify() -> void:
+	root.get_node("Progression").set("_crit_roll_for_test", 0.99)
 	var stage: Node = load("res://training.tscn").instantiate()
 	root.add_child(stage)
 	var player = stage.get_node("Alise")

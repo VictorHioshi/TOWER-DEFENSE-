@@ -105,5 +105,59 @@ func verify() -> void:
 	expect(boss.gust_resolved and p.health==93,"Veteran Gryphon gust failed to hit once within the ring.")
 	await ticks(20)
 	expect(p.health==93,"Veteran Gryphon gust repeatedly damaged on the same landing.")
+	root.remove_child(stage)
+	stage.queue_free()
+	await verify_ledge_pursuit()
 	print("World 1-1: light/heavy esbirros; reduced bodies and mirrored hits; directional lance; locked, jumpable Gryphon dive; campaign-owned defeat.")
 	quit(1 if fails else 0)
+
+
+func verify_ledge_pursuit() -> void:
+	var world = load("res://world_one_campaign.tscn").instantiate()
+	root.add_child(world)
+	for index in range(1,5):
+		if index != 1:
+			world.play_map(index)
+		var hero = world.alise
+		hero.set_physics_process(false)
+		hero.position = Vector2(1220,610)
+		await ticks(5)
+		var foe: Node2D = null
+		for entry in world.live_foes:
+			var actor: Node2D = entry.node
+			actor.set_physics_process(false)
+			if actor.world_variant != actor.GRYPHON:
+				foe = actor
+				break
+		expect(is_instance_valid(foe),"Stage %d did not spawn a grounded foe." % index)
+		if not is_instance_valid(foe): continue
+		for entry in world.live_foes:
+			if entry.node != foe: entry.node.set_physics_process(false)
+		var terrain := world.arena.get_node("WorldOneTerrain") as Node2D
+		var ledge: Vector4 = terrain.route[2]
+		var edge := ledge.x-ledge.z*0.5
+		foe.configure_world_variant(foe.world_variant)
+		foe.position = Vector2(edge-12.0,610)
+		foe.set_roam_window(foe.position.x-32.0,edge)
+		hero.position = Vector2(ledge.x+156.0,610)
+		foe.set_physics_process(true)
+		await ticks(50)
+		expect(foe.position.x>edge+36.0 and is_equal_approx(foe.position.y,610),
+			"Stage %d ground foe did not pass former limit under its real one-way ledge." % index)
+		foe.position.x = ledge.x-24.0
+		hero.position = Vector2(ledge.x,ledge.y-50)
+		foe.mode = foe.PURSUE
+		await ticks(65)
+		expect(foe.mode==foe.PURSUE and not foe.moving,
+			"Stage %d starts an unreachable attack or walks in place below the ledge." % index)
+		hero.position.y = 560.0
+		await ticks(5)
+		expect(foe.mode==foe.SLAM_READY,"Stage %d ground foe did not re-engage on landing." % index)
+		foe.mode = foe.PURSUE
+		foe.position.x = foe.ground_max
+		hero.position.x = foe.ground_max+170.0
+		await ticks(3)
+		expect(foe.position.x==foe.ground_max and not foe.moving and foe.approach_speed==0.0,
+			"Stage %d ground foe walks against the true world boundary." % index)
+	world.queue_free()
+	print("World 1-1–1-4: real one-way ledges, grounded pursuit beyond the old leash, reachable lance windup and stable boundary idle.")

@@ -2,7 +2,7 @@ extends CharacterBody2D
 
 signal motion_changed(state: StringName)
 const SPEED := 390.0
-const SPRINT_SPEED := 356.0
+const SPRINT_SPEED := 312.0
 const SPRINT_KNEE := 0.66
 const GRAVITY := 1900.0
 const DASH_TIME := 0.18
@@ -51,6 +51,10 @@ func receive_hit(amount: int, source: Vector2 = Vector2.INF) -> void:
 		return
 	if amount > 0 and is_instance_valid(crimson_skills) and crimson_skills.absorb_hit(source):
 		return
+	var progression := get_node_or_null("/root/Progression")
+	if amount > 0 and progression != null:
+		var in_burst: bool = is_instance_valid(crimson_skills) and crimson_skills.burst_left > 0.0
+		amount = progression.incoming_damage(amount, in_burst)
 	health = maxi(0, health - amount)
 	hurt_left = 0.8
 	if is_instance_valid(combat_fx) and combat_fx.is_inside_tree():

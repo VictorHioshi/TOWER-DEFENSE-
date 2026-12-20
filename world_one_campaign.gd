@@ -1,6 +1,7 @@
 extends Node2D
 ## A separate game director; the original Cathedral scene remains usable.
 const DREARIA := preload("res://training.tscn")
+const PROGRESS_PANEL := preload("res://alise_progression_panel.gd")
 const MAPS := [
 	["Arena de práctica","Catedral de Drearia"],
 	["1-1","Puerta del Alba"],
@@ -43,6 +44,12 @@ var title_label: Label
 var status_label: Label
 var next_button: Button
 var menu: PanelContainer
+var progression_panel
+var progress_button: Button
+var xp_toast: Label
+var xp_toast_timer: Timer
+var xp_toast_amount := 0
+@onready var progression = get_node("/root/Progression")
 
 class TrailMark extends Node2D:
 	var taken := false
@@ -81,6 +88,20 @@ func make_hud() -> void:
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	xp_toast = note("",14,Color("#ffd7a0"))
+	xp_toast.name = "AliseXpToast"
+	frame.add_child(xp_toast)
+	xp_toast.position = Vector2(120,30)
+	xp_toast.custom_minimum_size.x = 150.0
+	xp_toast.hide()
+	xp_toast_timer = Timer.new()
+	xp_toast_timer.one_shot = true
+	xp_toast_timer.wait_time = 1.9
+	add_child(xp_toast_timer)
+	xp_toast_timer.timeout.connect(func():
+		xp_toast_amount = 0
+		xp_toast.hide())
+	progression.xp_gained.connect(_show_xp_toast)
 	var dock := VBoxContainer.new()
 	dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(dock)
@@ -99,6 +120,12 @@ func make_hud() -> void:
 	maps.name = "OpenWorldMaps"
 	maps.pressed.connect(toggle_menu)
 	strip.add_child(maps)
+	progress_button = button("")
+	progress_button.name = "OpenAliseProgression"
+	progress_button.pressed.connect(toggle_progression)
+	strip.add_child(progress_button)
+	progression.changed.connect(_refresh_progress_button)
+	_refresh_progress_button()
 	status_label = note("",14,PALE)
 	dock.add_child(status_label)
 	next_button = button("Siguiente  →")
@@ -135,6 +162,21 @@ func make_hud() -> void:
 	close.pressed.connect(toggle_menu)
 	col.add_child(close)
 	menu.hide()
+	progression_panel = PROGRESS_PANEL.new()
+	frame.add_child(progression_panel)
+	progression_panel.prepare(self)
+
+func _show_xp_toast(amount: int, level: int) -> void:
+	xp_toast_amount += amount
+	xp_toast.text = "+%d XP  ·  Nivel %d" % [xp_toast_amount,level]
+	xp_toast.show()
+	xp_toast_timer.start()
+
+func _refresh_progress_button() -> void:
+	if not is_instance_valid(progress_button):
+		return
+	var available := "  ·  +%d" % progression.unspent_points() if progression.unspent_points() > 0 else ""
+	progress_button.text = "Progreso Nv. %d  ·  P%s" % [progression.level,available]
 
 func note(value: String, font_size: int, ink: Color) -> Label:
 	var label := Label.new()
@@ -170,17 +212,44 @@ func button(caption: String) -> Button:
 	return result
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode == KEY_M or event.keycode == KEY_M):
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.physical_keycode == KEY_M or event.keycode == KEY_M:
 		toggle_menu()
-		get_viewport().set_input_as_handled()
-	elif menu and menu.visible and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+	elif event.physical_keycode == KEY_P or event.keycode == KEY_P:
+		toggle_progression()
+	elif event.keycode == KEY_ESCAPE and is_instance_valid(progression_panel) and progression_panel.visible:
+		toggle_progression()
+	elif event.keycode == KEY_ESCAPE and menu and menu.visible:
 		toggle_menu()
-		get_viewport().set_input_as_handled()
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+func _update_arena_pause() -> void:
+	if not is_instance_valid(arena):
+		return
+	var overlay_open: bool = menu.visible or (is_instance_valid(progression_panel) and progression_panel.visible)
+	if overlay_open:
+		var touch := arena.get_node_or_null("HUD/Touch")
+		if touch != null:
+			touch._clear_touches()
+	arena.process_mode = Node.PROCESS_MODE_DISABLED if overlay_open else Node.PROCESS_MODE_INHERIT
 
 func toggle_menu() -> void:
 	menu.visible = not menu.visible
-	if is_instance_valid(arena):
-		arena.process_mode = Node.PROCESS_MODE_DISABLED if menu.visible else Node.PROCESS_MODE_INHERIT
+	if menu.visible and is_instance_valid(progression_panel):
+		progression_panel.hide()
+	_update_arena_pause()
+
+func toggle_progression() -> void:
+	if not is_instance_valid(progression_panel):
+		return
+	progression_panel.visible = not progression_panel.visible
+	if progression_panel.visible:
+		menu.hide()
+		progression_panel.refresh()
+	_update_arena_pause()
 
 func play_map(index: int) -> void:
 	if index < 0 or index >= MAPS.size():
@@ -204,6 +273,8 @@ func play_map(index: int) -> void:
 	seals.clear()
 	gate = null
 	menu.hide()
+	if is_instance_valid(progression_panel):
+		progression_panel.hide()
 	arena = DREARIA.instantiate()
 	var opponent: Node2D = arena.get_node("Golem")
 	if index > 0:
@@ -284,6 +355,7 @@ func _update_roaming_patrol(dt: float) -> void:
 				actor.queue_free()
 				live_foes.remove_at(i)
 				defeated += 1
+				progression.gain_xp(progression.dungeon_foe_xp(current_map))
 				recount = true
 			continue
 		actor.hud.hide()
@@ -316,7 +388,7 @@ func open_gate() -> void:
 		gate.queue_redraw()
 
 func _physics_process(dt: float) -> void:
-	if menu.visible or won or not is_instance_valid(alise):
+	if menu.visible or (is_instance_valid(progression_panel) and progression_panel.visible) or won or not is_instance_valid(alise):
 		return
 	if current_map > 0:
 		_update_roaming_patrol(dt)
@@ -341,7 +413,10 @@ func refresh_goal() -> void:
 			"  ·  Salida abierta" if gate.unlocked else ""]
 
 func finish_map() -> void:
+	if won:
+		return
 	won = true
+	progression.gain_xp(progression.dungeon_clear_xp(current_map))
 	cleared[current_map] = true
 	status_label.text = "Mundo I completado" if cleared.size() == 4 else "%s completado" % MAPS[current_map][0]
 	next_button.text = "Ver mapas" if current_map == 4 else "Siguiente etapa  →"

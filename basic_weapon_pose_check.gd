@@ -27,6 +27,7 @@ func _first_projectile() -> Node2D:
 	return null
 
 func verify() -> void:
+	root.get_node("Progression").set("_crit_roll_for_test", 0.99)
 	stage = load("res://training.tscn").instantiate()
 	root.add_child(stage)
 	player = stage.get_node("Alise")

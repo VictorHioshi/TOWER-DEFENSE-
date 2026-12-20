@@ -1,0 +1,173 @@
+extends Node
+## Local progression for the playable Pistolero. Other classes are data only.
+signal changed
+signal xp_gained(amount: int, attained_level: int)
+
+const SAVE_PATH := "user://alise_progression_v1.cfg"
+const MAX_LEVEL := 200
+const PASSIVE_MILESTONES: Array[int] = [2,3,5,8,13,21]
+const BASE_CRIT_CHANCE := 0.10
+const BASE_CRIT_DAMAGE := 0.40
+const PLAYABLE_CLASS := &"pistolero"
+# Burst values are additive contributions to that stat, not multipliers.
+const CLASSES := {
+	&"pistolero": {"title":"Pistolero","physical":0.20,"defense":0.20,"magic":0.30},
+	&"mago": {"title":"Mago","physical":0.05,"defense":0.14,"magic":0.48},
+	&"asesino": {"title":"Asesino","physical":0.31,"defense":0.12,"magic":0.22},
+	&"lancero": {"title":"Lancero","physical":0.26,"defense":0.24,"magic":0.20},
+	&"arquero": {"title":"Arquero","physical":0.24,"defense":0.13,"magic":0.30},
+	&"guerrero": {"title":"Guerrero","physical":0.29,"defense":0.28,"magic":0.12},
+	&"nigromante": {"title":"Nigromante","physical":0.10,"defense":0.22,"magic":0.39},
+	&"defensor": {"title":"Defensor","physical":0.14,"defense":0.44,"magic":0.0},
+}
+const PASSIVES := {
+	&"pulso": {"title":"Pulso firme","description":"+6% de daño físico","rank":2,"requires":&""},
+	&"mira": {"title":"Mira precisa","description":"+5 pts. de prob. crítica","rank":2,"requires":&""},
+	&"temple": {"title":"Temple","description":"5% menos daño recibido","rank":2,"requires":&""},
+	&"cuervo": {"title":"Cuervo carmesí","description":"+10% físico en Burst","rank":3,"requires":&"pulso"},
+	&"ascua": {"title":"Ascua latente","description":"+10% mágico en Burst","rank":3,"requires":&"mira"},
+	&"blindaje": {"title":"Blindaje carmesí","description":"10% menos daño en Burst","rank":3,"requires":&"temple"},
+}
+const PASSIVE_ORDER: Array[StringName] = [&"pulso",&"mira",&"temple",&"cuervo",&"ascua",&"blindaje"]
+
+var total_xp := 0
+var level := 1
+var owned: Array[StringName] = []
+var _save_path := SAVE_PATH
+var crit_rng := RandomNumberGenerator.new()
+var _crit_roll_for_test := -1.0
+
+func _ready() -> void:
+	crit_rng.randomize()
+	load_from(_save_path)
+
+static func xp_for_next(from_level: int) -> int:
+	if from_level >= MAX_LEVEL:
+		return 0
+	var l := maxi(1,from_level)
+	return 70 + l*30 + roundi(pow(float(l-1),1.18)*5.0)
+
+static func required_total(for_level: int) -> int:
+	var result := 0
+	for rank in range(1,clampi(for_level,1,MAX_LEVEL)):
+		result += xp_for_next(rank)
+	return result
+
+func _calculate_level() -> void:
+	var left := total_xp
+	level = 1
+	while level < MAX_LEVEL and left >= xp_for_next(level):
+		left -= xp_for_next(level)
+		level += 1
+
+func level_xp() -> int:
+	return total_xp-required_total(level)
+
+func unspent_points() -> int:
+	var earned := 0
+	for milestone in PASSIVE_MILESTONES:
+		if level >= milestone:
+			earned += 1
+	return maxi(earned-owned.size(),0)
+
+func can_unlock(id: StringName) -> bool:
+	if not PASSIVES.has(id) or owned.has(id) or unspent_points() <= 0:
+		return false
+	var passive: Dictionary = PASSIVES[id]
+	return level >= int(passive.rank) and (passive.requires == &"" or owned.has(passive.requires))
+
+func unlock(id: StringName) -> bool:
+	if not can_unlock(id):
+		return false
+	owned.append(id)
+	_save()
+	changed.emit()
+	return true
+
+func gain_xp(amount: int) -> void:
+	if amount <= 0 or level == MAX_LEVEL:
+		return
+	var old_xp := total_xp
+	total_xp = mini(total_xp+amount,required_total(MAX_LEVEL))
+	_calculate_level()
+	_save()
+	changed.emit()
+	xp_gained.emit(total_xp-old_xp,level)
+
+func dungeon_foe_xp(stage: int) -> int:
+	return 14 + maxi(0,stage-1)*4 if stage > 0 else 0
+
+func dungeon_clear_xp(stage: int) -> int:
+	return 35 + maxi(0,stage-1)*12 if stage > 0 else 0
+
+func class_burst_stats(id: StringName = PLAYABLE_CLASS) -> Dictionary:
+	return (CLASSES.get(id,CLASSES[PLAYABLE_CLASS]) as Dictionary).duplicate()
+
+func crit_chance() -> float:
+	return BASE_CRIT_CHANCE + (0.05 if owned.has(&"mira") else 0.0)
+
+func roll() -> float:
+	if DisplayServer.get_name() == "headless" and _crit_roll_for_test >= 0.0:
+		return clampf(_crit_roll_for_test,0.0,1.0)
+	return crit_rng.randf()
+
+func is_critical(crit_roll: float) -> bool:
+	return crit_roll < crit_chance()
+
+func outgoing_damage(amount: int, kind: StringName = &"physical", burst := false, allow_crit := true, crit_roll: float = -1.0) -> int:
+	if amount <= 0:
+		return 0
+	var bonus := 0.0
+	var magical := kind == &"magic" or kind == &"magical"
+	if not magical and owned.has(&"pulso"):
+		bonus += 0.06
+	if burst:
+		var stats: Dictionary = CLASSES[PLAYABLE_CLASS]
+		bonus += float(stats.magic if magical else stats.physical)
+		if (magical and owned.has(&"ascua")) or (not magical and owned.has(&"cuervo")):
+			bonus += 0.10
+	var result := float(amount)*(1.0+bonus)
+	if allow_crit:
+		var result_roll := roll() if crit_roll < 0.0 else crit_roll
+		if is_critical(result_roll):
+			result *= 1.0 + BASE_CRIT_DAMAGE
+	return maxi(1,roundi(result))
+
+func incoming_damage(amount: int, burst := false) -> int:
+	if amount <= 0:
+		return 0
+	var reduction := 0.05 if owned.has(&"temple") else 0.0
+	if burst:
+		reduction += float(CLASSES[PLAYABLE_CLASS].defense)
+		if owned.has(&"blindaje"):
+			reduction += 0.10
+	return maxi(1,roundi(float(amount)*(1.0-clampf(reduction,0.0,0.80))))
+
+func load_from(path: String = SAVE_PATH) -> void:
+	_save_path = path
+	total_xp = 0
+	owned.clear()
+	var save := ConfigFile.new()
+	if not _save_path.is_empty() and save.load(_save_path) == OK and int(save.get_value("progress","version",0)) == 1:
+		total_xp = clampi(int(save.get_value("progress","xp",0)),0,required_total(MAX_LEVEL))
+		_calculate_level()
+		var saved: Variant = save.get_value("progress","passives",[])
+		if saved is Array:
+			for id in PASSIVE_ORDER:
+				if (saved.has(id) or saved.has(String(id))) and can_unlock(id):
+					owned.append(id)
+	else:
+		_calculate_level()
+	changed.emit()
+
+func _save() -> void:
+	# Empty path is explicitly supported by headless fixtures. Production always
+	# persists in the same project/origin across stage and release transitions.
+	if _save_path.is_empty():
+		return
+	var save := ConfigFile.new()
+	save.set_value("progress","version",1)
+	save.set_value("progress","xp",total_xp)
+	save.set_value("progress","passives",owned)
+	if save.save(_save_path) != OK:
+		push_warning("No se pudo guardar la progresión local de Alise.")

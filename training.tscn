@@ -1,4 +1,4 @@
-[gd_scene load_steps=19 format=3]
+[gd_scene load_steps=20 format=3]
 [ext_resource type="Script" path="res://alise_motor.gd" id="1"]
 [ext_resource type="Script" path="res://rig.gd" id="2"]
 [ext_resource type="Script" path="res://touch_hud.gd" id="3"]
@@ -15,6 +15,8 @@
 [ext_resource type="Script" path="res://reticle_precision_fx.gd" id="14_reticle_fx"]
 [ext_resource type="Script" path="res://alise_hd_visual.gd" id="15_hd_visual"]
 [ext_resource type="Script" path="res://alise_focus_camera.gd" id="16_focus_camera"]
+[ext_resource type="Script" path="res://alise_health_bar.gd" id="17_alise_hp"]
+
 [sub_resource type="CapsuleShape2D" id="Capsule"]
 radius = 22.0
 height = 100.0
@@ -56,6 +58,8 @@ position = Vector2(400, 500)
 script = ExtResource("1")
 [node name="Collision" type="CollisionShape2D" parent="Alise"]
 shape = SubResource("Capsule")
+[node name="HealthBar" type="Node2D" parent="Alise"]
+script = ExtResource("17_alise_hp")
 [node name="Rig" type="Node2D" parent="Alise"]
 script = ExtResource("2")
 [node name="CrimsonSkills" type="Node2D" parent="Alise"]

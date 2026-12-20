@@ -35,6 +35,7 @@ func fire_for(tick_count: int) -> void:
 		await physics_frame
 
 func verify() -> void:
+	root.get_node("Progression").set("_crit_roll_for_test", 0.99)
 	stage = load("res://training.tscn").instantiate()
 	root.add_child(stage)
 	player = stage.get_node("Alise")
@@ -91,7 +92,7 @@ func verify() -> void:
 	if left_shots.size() == 2:
 		expect(is_equal_approx(left_shots[0].cannon_lane_y, player.global_position.y - 25.0 + player.CROUCH_MUZZLE_DROP), "Crouched phantom convergence did not use the lower lane.")
 	await ticks(35)
-	expect(boss.hp == 566 and hits == 2 and player.combat_fx.confirmed_hits == strikes_before + 1, "A normal Magnum + two 3-damage cannon hits should preserve base damage and only one normal hitstop.")
+	expect(boss.hp == 558 and hits == 2 and player.combat_fx.confirmed_hits == strikes_before + 1, "A normal Magnum + two 3-damage cannon hits should apply Burst to each round but retain only one normal hitstop.")
 	expect(is_zero_approx(kit.meter), "Passive cannon hits recharged Burst.")
 	await ticks(12)
 
@@ -110,7 +111,7 @@ func verify() -> void:
 		expect(not is_equal_approx(manual[0].cannon_lane_y, manual[1].cannon_lane_y), "Manual Ráfaga merged its two lanes.")
 	expect(volleys.size() == old_volleys and player.shot_count == old_count, "Ráfaga triggered a recursive passive or consumed a normal shot.")
 	await ticks(43)
-	expect(boss.hp == 514, "Manual Ráfaga damage changed.")
+	expect(boss.hp == 496, "Manual Ráfaga should apply the 20% Pistolero Burst bonus to each shot.")
 	kit.burst_left = 0.0
 	boss.position.x = 1850
 	await fire_for(1)

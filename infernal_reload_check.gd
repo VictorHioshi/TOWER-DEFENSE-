@@ -53,7 +53,9 @@ func verify() -> void:
 	player.touch_crouch = true
 	await ticks(4)
 	check(art.infernal_active, "The actor never gained its sustained aura.")
-	var muzzle: Vector2 = player.global_position + Vector2(-48.0,-25.0+player.CROUCH_MUZZLE_DROP)
+	var rig = player.get_node("Rig")
+	var muzzle: Vector2 = rig.crouch_hand_muzzle(-1.0,1,(player.attack_combo+1)%2)
+	var lane: float = player.global_position.y-25.0+player.CROUCH_MUZZLE_DROP
 	var previous: int = player.shot_count
 	player.touch_attack = true
 	await ticks(2)
@@ -65,7 +67,8 @@ func verify() -> void:
 		check(event.d == -1.0 and event.w == 1 and event.at.is_equal_approx(muzzle),
 			"Flash and casing used the wrong mirrored, lowered muzzle.")
 		check(enhanced[0].damage_override == 0 and not enhanced[0].phantom_cannon
-			and enhanced[0].infernal_distance > 10.0 and is_equal_approx(player.attack_duration,0.12*0.74),
+			and enhanced[0].infernal_distance > 10.0 and is_equal_approx(player.attack_duration,0.12*0.74)
+			and is_equal_approx(enhanced[0].global_position.y,lane),
 			"Trail changed damage, rifle cadence, or projectile type.")
 	var flashes: Array = art.motifs.filter(func(v: Dictionary): return v.id == &"recarga_tiro")
 	var shells: Array = art.particles.filter(func(v): return v.ink == art.Ink.CASING)

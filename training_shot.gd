@@ -8,6 +8,9 @@ var life := 0.65
 var visual_launch_offset := Vector2.ZERO
 var visual_age := 0.0
 var damage_override := 0
+var damage_kind := &"physical"
+var _resolved_damage := 0
+var _critical := false
 var crimson_enhanced := false
 var infernal_round := false
 var infernal_distance := 0.0
@@ -22,6 +25,15 @@ var _follows_nozzle := false
 var _base_rifle_look := false
 
 func _ready() -> void:
+	# Resolve once on launch. Crossing the Burst boundary or passing near a
+	# second target never rerolls a round or changes its attack type.
+	_resolved_damage = damage_override if damage_override > 0 else [12,6,28][kind]
+	var progression := get_node_or_null("/root/Progression")
+	if progression != null:
+		var in_burst: bool = is_instance_valid(skill_source) and skill_source.burst_left > 0.0
+		var roll: float = progression.roll()
+		_critical = progression.is_critical(roll)
+		_resolved_damage = progression.outgoing_damage(_resolved_damage, damage_kind, in_burst, true, roll)
 	# Keep the chosen visual even if Burst starts before this round lands.
 	_base_rifle_look = kind == 1 and not (is_instance_valid(skill_source) and skill_source.burst_left > 0.0)
 	if shot_pitch > 0.0:
@@ -69,8 +81,7 @@ func _physics_process(delta: float) -> void:
 			return _segment_entry(a,previous,current) < _segment_entry(b,previous,current))
 	for boss in opponents:
 		var before: int = boss.hp
-		var damage: int = damage_override if damage_override > 0 else [12,6,28][kind]
-		if boss.hit_segment(previous, global_position, damage):
+		if boss.hit_segment(previous, global_position, _resolved_damage):
 			var impact_at := previous.lerp(global_position, 0.65)
 			if phantom_cannon:
 				# A support hit gets a small cosmetic accent, not its own freeze
@@ -85,7 +96,7 @@ func _physics_process(delta: float) -> void:
 				var presenter := get_node_or_null("/root/VFXManager")
 				if is_instance_valid(presenter):
 					presenter.flash_enemy(boss)
-					presenter.damage_number(impact_at + Vector2(0, -31), before - boss.hp, kind == 2)
+					presenter.damage_number(impact_at + Vector2(0, -31), before - boss.hp, kind == 2 or _critical, _critical)
 			queue_free()
 			return
 	life -= delta

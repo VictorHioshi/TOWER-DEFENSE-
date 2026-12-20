@@ -22,6 +22,8 @@ const HD_B := [
 	Vector4(129,49,149,20), Vector4(140,28,171,18), Vector4(141,61,171,54), Vector4(103,104,107,130)]
 const HOVER_IDLE := [
 	Vector4(101,83,113,98), Vector4(101,85,113,100), Vector4(101,86,114,101), Vector4(101,87,114,101)]
+const CROUCH_READY := [
+	Vector4(109,96,122,107), Vector4(112,126,124,135), Vector4(112,125,124,134)]
 const CROUCH_AIM := [
 	Vector4(119,86,143,84), Vector4(107,68,131,54), Vector4(116,86,140,83)]
 

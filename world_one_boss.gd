@@ -2,6 +2,8 @@ extends "res://training_boss.gd"
 ## Regular foes for 1-1 only. Original practice arena retains its independent Golem.
 ## Source drawings are keyed at render time and articulated procedurally; they are not sprite sheets.
 
+const STAGE := preload("res://world_one_stage.gd")
+const GROUND_EDGE_CLEARANCE := 35.0
 const KEY := preload("res://assets/world1/world_boss_key.gdshader")
 const PORTRAITS := [
 	preload("res://assets/world1/knight_11.jpg"),
@@ -42,6 +44,9 @@ var key_material: ShaderMaterial
 var flight_height := 0.0
 var roam_min := -420.0
 var roam_max := 1890.0
+var has_ground_lane := false
+var ground_min := -420.0
+var ground_max := 1890.0
 var wave_health := 350
 var approach_speed := 0.0
 var guard_glint := 0.0
@@ -76,6 +81,9 @@ func configure_world_variant(variant: int, vitality := 0) -> void:
 func set_roam_window(min_x: float,max_x: float) -> void:
 	roam_min = min_x
 	roam_max = maxf(min_x,max_x)
+	if not has_ground_lane:
+		ground_min = roam_min
+		ground_max = roam_max
 
 func max_health() -> int:
 	return wave_health
@@ -110,6 +118,12 @@ func empowered_dive() -> bool:
 
 func _ready() -> void:
 	super._ready()
+	has_ground_lane = get_parent().has_node("WorldOneTerrain")
+	if has_ground_lane:
+		# The ledges are one-way floor caps for Alise; the lancer stays on the
+		# continuous ground lane and may follow her past its original spawn window.
+		ground_min = STAGE.LEFT_BARRIER + GROUND_EDGE_CLEARANCE
+		ground_max = STAGE.RIGHT_BARRIER - GROUND_EDGE_CLEARANCE
 	hp = max_health()
 	health_bar.max_value = max_health()
 	health_bar.hide() # Esbirros use an unobtrusive world-space health pip.
@@ -174,14 +188,18 @@ func _lancer_step(dt: float, dx: float) -> void:
 		PURSUE:
 			facing = signf(dx) if absf(dx)>1.0 else facing
 			if absf(dx)>_lance_reach()*0.76:
-				moving = true
 				var pace := 79.0 if world_variant==ARMORED else 108.0
 				approach_speed = move_toward(approach_speed,facing*pace,dt*510.0)
-				position.x = clampf(position.x+approach_speed*dt,roam_min,roam_max)
-				stride = fposmod(stride+absf(approach_speed)*dt/55.0,1.0)
+				var before := position.x
+				position.x = clampf(position.x+approach_speed*dt,ground_min,ground_max)
+				var travelled := absf(position.x-before)
+				moving = travelled > 0.01
+				if not moving:
+					approach_speed = 0.0
+				stride = fposmod(stride+travelled/55.0,1.0)
 			else:
 				approach_speed = 0.0
-				if _has_attack_slot():
+				if _in_lance_height() and _has_attack_slot():
 					mode = SLAM_READY
 					clock = 0.0
 		SLAM_READY:
@@ -189,13 +207,16 @@ func _lancer_step(dt: float, dx: float) -> void:
 				mode = SLAM_RECOVER
 				clock = 0.0
 				var along := dx*facing
-				var dy: float = global_position.y-player.global_position.y
-				if along >= -14.0 and along <= _lance_reach() and dy >= -10.0 and dy < 54.0:
+				if along >= -14.0 and along <= _lance_reach() and _in_lance_height():
 					player.receive_hit(13 if world_variant==ARMORED else LANCE_DAMAGE,global_position+Vector2(facing*17.0,-42.0))
 		SLAM_RECOVER:
 			if clock >= (GUARD_RECOVERY if world_variant==ARMORED else LANCE_RECOVERY):
 				mode = PURSUE
 				clock = 0.0
+
+func _in_lance_height() -> bool:
+	var dy: float = global_position.y-player.global_position.y
+	return dy >= -10.0 and dy < 54.0
 
 func _gryphon_step(dt: float, dx: float) -> void:
 	match mode:

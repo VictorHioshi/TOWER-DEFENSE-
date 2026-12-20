@@ -25,6 +25,7 @@ func by_player(offset: float, hp: int = -1) -> void:
 		boss.hp = hp
 
 func verify() -> void:
+	root.get_node("Progression").set("_crit_roll_for_test", 0.99)
 	var stage: Node = load("res://training.tscn").instantiate()
 	root.add_child(stage)
 	player = stage.get_node("Alise")
@@ -94,14 +95,14 @@ func verify() -> void:
 	by_player(220.0, 600)
 	expect(kit.try_cast(&"rafaga") and not kit.try_cast(&"rafaga"), "Twin shot did not unlock or ignored its cooldown.")
 	await ticks(39)
-	expect(boss.hp == 548 and is_zero_approx(kit.meter), "Both charged trajectories should hit once, without charging Burst during Burst.")
+	expect(boss.hp == 538 and is_zero_approx(kit.meter), "Both charged trajectories should hit once, without charging Burst during Burst.")
 	await ticks(9)
 
-	by_player(112.0, 548)
+	by_player(112.0, 538)
 	var before: float = player.global_position.x
 	expect(kit.try_cast(&"embestida") and not kit.try_cast(&"embestida"), "Crimson dash did not start or ignored its cooldown.")
 	await ticks(34)
-	expect(boss.hp == 490 and player.global_position.x > before + 80.0, "Crimson dash failed to move or damage exactly once.")
+	expect(boss.hp == 468 and player.global_position.x > before + 80.0, "Crimson dash failed to move or damage exactly once.")
 	await ticks(560)
 	expect(is_zero_approx(kit.burst_left) and not kit.try_cast(&"rafaga") and not kit.try_cast(&"embestida"), "Burst actions stayed active after expiration.")
 	expect(seen.size() == 9, "A gameplay ability did not dispatch its distinct VFX event.")
