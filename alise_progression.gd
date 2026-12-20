@@ -50,6 +50,7 @@ const WEAPON_PASSIVE_IDS: Array[StringName] = [&"maestria_pistolas",&"maestria_r
 const PASSIVE_ORDER: Array[StringName] = [&"pulso",&"mira",&"temple",&"cuervo",&"ascua",&"blindaje"]
 
 var _stat_ranks: Dictionary = {}
+var _cleared_missions: Array[int] = []
 var equipped_weapon := 0
 var active_skills: Array[int] = DEFAULT_ACTIVE_SKILLS.duplicate()
 var total_xp := 0
@@ -87,12 +88,25 @@ func _calculate_level() -> void:
 func level_xp() -> int:
 	return total_xp-required_total(level)
 
-func unspent_points() -> int:
+func earned_passive_points() -> int:
 	var earned := 0
 	for milestone in PASSIVE_MILESTONES:
 		if level >= milestone:
 			earned += 1
-	return maxi(earned-owned.size(),0)
+	return earned
+
+func unspent_points() -> int:
+	return maxi(earned_passive_points()-owned.size(),0)
+
+func mission_completed(id: int) -> bool:
+	return id in _cleared_missions or (id == 4 and finale_defeated)
+
+func record_mission_clear(id: int) -> void:
+	if id < 1 or id > 4 or id in _cleared_missions:
+		return
+	_cleared_missions.append(id)
+	_save()
+	changed.emit()
 
 func stat_rank(id: StringName) -> int:
 	return int(_stat_ranks.get(id,0))
@@ -279,6 +293,7 @@ func load_from(path: String = SAVE_PATH) -> void:
 	active_skills.assign(DEFAULT_ACTIVE_SKILLS)
 	owned.clear()
 	_stat_ranks.clear()
+	_cleared_missions.clear()
 	finale_defeated = false
 	finale_reward = &""
 	var save := ConfigFile.new()
@@ -290,6 +305,11 @@ func load_from(path: String = SAVE_PATH) -> void:
 		total_xp = clampi(int(save.get_value("progress","xp",0)),0,required_total(MAX_LEVEL))
 		_calculate_level()
 		_load_stat_ranks(save.get_value("stats","allocations",{}))
+		var missions: Variant = save.get_value("progress","missions",[])
+		if missions is Array:
+			for id: Variant in missions:
+				if id is int and id >= 1 and id <= 4 and id not in _cleared_missions:
+					_cleared_missions.append(id)
 		var weapon: Variant = save.get_value("loadout","weapon",0)
 		if weapon is int and weapon >= 0 and weapon < WEAPON_NAMES.size():
 			equipped_weapon = weapon
@@ -314,6 +334,7 @@ func _save() -> void:
 	save.set_value("progress","version",1)
 	save.set_value("progress","xp",total_xp)
 	save.set_value("progress","passives",owned)
+	save.set_value("progress","missions",_cleared_missions)
 	save.set_value("progress","finale_defeated",finale_defeated)
 	save.set_value("progress","finale_reward",String(finale_reward))
 	save.set_value("loadout","weapon",equipped_weapon)

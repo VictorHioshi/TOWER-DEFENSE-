@@ -4,6 +4,7 @@ const DREARIA := preload("res://training.tscn")
 const STAGE_LAYOUT := preload("res://world_one_stage.gd")
 const PROGRESS_PANEL := preload("res://alise_progression_panel.gd")
 const LOBBY := preload("res://world_one_lobby.gd")
+const DEBRIEF := preload("res://world_one_debrief.gd")
 const FINALE := preload("res://plaza_final_golem.gd")
 const FINALE_MAP := 4
 const PRACTICE_TARGETS := ["Catedral", "Lancero", "Acorazado", "Grifo"]
@@ -15,6 +16,13 @@ const MAPS := [
 	["1-2","Viaducto de las Cascadas"],
 	["1-3","Ruinas de los Guardianes"],
 	["1-4","Plaza del Sol"]]
+const MISSION_GOALS := [
+	"",
+	"Supera 3 oleadas (20 esbirros) y alcanza la salida.",
+	"Reúne los sellos del viaducto y derrota a las patrullas.",
+	"Recoge los sellos de las ruinas y abre paso a la salida.",
+	"Abre la plaza y derrota al Gólem del Sol.",
+]
 const EXIT_X := 2030.0
 const PATROL_VARIANTS := [0,1,0,1,2]
 const PATROL_HEALTH := [350,350,350,500,500]
@@ -42,6 +50,12 @@ var lobby: Control
 var combat_menu_back: Button
 var lobby_hud: VBoxContainer
 var current_map := -1
+var debrief: PanelContainer
+var mission_cards: Array[Label] = []
+var mission_elapsed := 0.0
+var mission_xp_start := 0
+var mission_level_start := 1
+var mission_passives_start := 0
 # Test fixtures may opt out of the new equipment rules without changing production.
 var weapon_specializations_enabled := true
 var practice_panel: PanelContainer
@@ -187,8 +201,8 @@ func make_hud() -> void:
 	menu.add_theme_stylebox_override("panel",box(Color("#171321"), Color("#b78b67"), 1, 13))
 	frame.add_child(menu)
 	menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	menu.offset_left = -235
-	menu.offset_right = 235
+	menu.offset_left = -408 if start_in_lobby else -235
+	menu.offset_right = 408 if start_in_lobby else 235
 	menu.offset_top = -244
 	menu.offset_bottom = 244
 	var margin := MarginContainer.new()
@@ -198,8 +212,14 @@ func make_hud() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation",10)
 	margin.add_child(col)
-	col.add_child(note("MAPAS  ·  MUNDO I",22,GOLD))
-	col.add_child(note("Selecciona una etapa  ·  M para volver",14,PALE))
+	col.add_child(note("EXPEDICIONES  ·  MUNDO I" if start_in_lobby else "MAPAS  ·  MUNDO I",22,GOLD))
+	col.add_child(note("Selecciona una misión. La XP de combate se suma a la de salida.",14,PALE) if start_in_lobby else note("Selecciona una etapa  ·  M para volver",14,PALE))
+	var mission_grid := GridContainer.new()
+	if start_in_lobby:
+		mission_grid.columns = 2
+		mission_grid.add_theme_constant_override("h_separation",12)
+		mission_grid.add_theme_constant_override("v_separation",10)
+		col.add_child(mission_grid)
 	for i in range(MAPS.size()):
 		var caption := "Entrenamiento  ·  Probar armas y poderes" if i==0 else "%s   ·   %s" % [MAPS[i][0],MAPS[i][1]]
 		var row := button(caption)
@@ -209,7 +229,25 @@ func make_hud() -> void:
 			row.pressed.connect(_open_practice)
 		else:
 			row.pressed.connect(func(): call_deferred("play_map",i))
-		col.add_child(row)
+		if start_in_lobby and i > 0:
+			var card := PanelContainer.new()
+			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			card.add_theme_stylebox_override("panel",box(Color("#291d30"),Color("#765466"),1,10))
+			mission_grid.add_child(card)
+			var stack := VBoxContainer.new()
+			stack.add_theme_constant_override("separation",4)
+			card.add_child(stack)
+			var intro := note(MISSION_GOALS[i],15,PALE)
+			intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			intro.custom_minimum_size = Vector2(340,40)
+			intro.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			var reward := note("",13,GOLD)
+			mission_cards.append(reward)
+			stack.add_child(row)
+			stack.add_child(intro)
+			stack.add_child(reward)
+		else:
+			col.add_child(row)
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation",10)
 	col.add_child(footer)
@@ -236,11 +274,18 @@ func make_hud() -> void:
 	_build_finale_reward(frame)
 	_build_practice(frame)
 	if start_in_lobby:
+		debrief = DEBRIEF.new()
+		frame.add_child(debrief)
+		debrief.prepare(self)
+		debrief.continue_requested.connect(advance)
+		debrief.lobby_requested.connect(func(): call_deferred("_open_lobby"))
 		lobby = LOBBY.new()
 		frame.add_child(lobby)
 		lobby.setup(self)
 		frame.move_child(lobby,0)
 		lobby.hide()
+		progression.changed.connect(_refresh_mission_cards)
+		_refresh_mission_cards()
 
 func _open_lobby() -> void:
 	if is_instance_valid(arena):
@@ -257,6 +302,7 @@ func _open_lobby() -> void:
 	practice_panel.hide()
 	progression_panel.hide()
 	reward_panel.hide()
+	debrief.hide()
 	lobby.show_home()
 	_sync_lobby()
 
@@ -264,13 +310,22 @@ func _open_lobby_maps() -> void:
 	if is_instance_valid(lobby) and lobby.visible and lobby.selected_hero == &"alise":
 		toggle_menu()
 
+func _refresh_mission_cards() -> void:
+	for i in mission_cards.size():
+		var id := i+1
+		var state := "Completada  ·  " if progression.mission_completed(id) else ""
+		var prize := "%d XP de salida" % progression.dungeon_clear_xp(id)
+		if id == FINALE_MAP:
+			prize = "Premio solar + XP en la primera victoria"
+		mission_cards[i].text = state+prize
+
 func _sync_lobby() -> void:
 	if not is_instance_valid(lobby):
 		return
 	var at_title := current_map < 0
 	lobby_hud.visible = not at_title
 	lobby.visible = at_title
-	lobby.set_modal(menu.visible or practice_panel.visible or progression_panel.visible)
+	lobby.set_modal(menu.visible or practice_panel.visible or progression_panel.visible or reward_panel.visible)
 	combat_menu_back.text = "Volver a selección" if at_title else "Volver al juego"
 	menu.find_child("ReturnToLobby",true,false).visible = not at_title
 	progression_panel.find_child("CloseProgression",true,false).text = "Volver al inicio" if at_title else "Volver al juego  ·  P"
@@ -401,11 +456,15 @@ func _show_finale_reward() -> void:
 	if progression.finale_defeated and progression.finale_reward == &"" and is_instance_valid(reward_panel):
 		menu.hide()
 		progression_panel.hide()
+		if is_instance_valid(debrief):
+			debrief.hide()
 		reward_panel.show()
 		_update_arena_pause()
 
 func _close_finale_reward() -> void:
 	reward_panel.hide()
+	if is_instance_valid(debrief) and won and current_map == FINALE_MAP:
+		debrief.show()
 	_update_arena_pause()
 
 func _claim_finale_reward(id: StringName) -> void:
@@ -476,6 +535,11 @@ func _input(event: InputEvent) -> void:
 			_close_finale_reward()
 		else:
 			return
+	elif is_instance_valid(debrief) and debrief.visible:
+		if event.keycode == KEY_ESCAPE:
+			call_deferred("_open_lobby")
+		else:
+			return
 	elif is_instance_valid(practice_panel) and practice_panel.visible and event.keycode == KEY_ESCAPE:
 		_close_practice()
 	elif event.physical_keycode == KEY_M or event.keycode == KEY_M:
@@ -494,7 +558,7 @@ func _update_arena_pause() -> void:
 	_sync_lobby()
 	if not is_instance_valid(arena):
 		return
-	var overlay_open: bool = menu.visible or (is_instance_valid(practice_panel) and practice_panel.visible) or (is_instance_valid(progression_panel) and progression_panel.visible) or (is_instance_valid(reward_panel) and reward_panel.visible)
+	var overlay_open: bool = menu.visible or (is_instance_valid(practice_panel) and practice_panel.visible) or (is_instance_valid(progression_panel) and progression_panel.visible) or (is_instance_valid(reward_panel) and reward_panel.visible) or (is_instance_valid(debrief) and debrief.visible)
 	if overlay_open:
 		var touch := arena.get_node_or_null("HUD/Touch")
 		if touch != null:
@@ -518,6 +582,11 @@ func toggle_menu() -> void:
 	if menu.visible and is_instance_valid(progression_panel):
 		progression_panel.hide()
 	_update_arena_pause()
+
+func open_lobby_gear(tab: int) -> void:
+	if current_map < 0 and not progression_panel.visible:
+		toggle_progression()
+		progression_panel.tabs.current_tab = tab
 
 func open_lobby_stats() -> void:
 	if current_map < 0 and not progression_panel.visible:
@@ -553,6 +622,12 @@ func play_map(index: int) -> void:
 	if is_instance_valid(manager):
 		manager.reset_effects()
 	current_map = index
+	mission_elapsed = 0.0
+	mission_xp_start = progression.total_xp
+	mission_level_start = progression.level
+	mission_passives_start = progression.earned_passive_points()
+	if is_instance_valid(debrief):
+		debrief.hide()
 	if is_instance_valid(lobby):
 		lobby.hide()
 		lobby_hud.show()
@@ -813,6 +888,7 @@ func _physics_process(dt: float) -> void:
 		boss._update_visual(0.0)
 		boss.queue_redraw()
 	if current_map > 0:
+		mission_elapsed += dt
 		_update_roaming_patrol(dt)
 		for seal in seals:
 			if not seal.taken and alise.position.distance_to(seal.position) < 48.0:
@@ -853,9 +929,24 @@ func finish_map() -> void:
 	else:
 		progression.gain_xp(progression.dungeon_clear_xp(current_map))
 	cleared[current_map] = true
+	if start_in_lobby:
+		progression.record_mission_clear(current_map)
 	status_label.text = "Mundo I completado" if current_map == FINALE_MAP else "%s completado" % MAPS[current_map][0]
 	next_button.text = "Ver mapas" if current_map == 4 else "Siguiente etapa"
-	next_button.show()
+	next_button.visible = not start_in_lobby
+	if is_instance_valid(debrief):
+		debrief.show_report({
+			"title":"%s  ·  %s" % MAPS[current_map],
+			"xp":progression.total_xp-mission_xp_start,
+			"level_before":mission_level_start,
+			"level_after":progression.level,
+			"stat_points":progression.level-mission_level_start,
+			"passive_points":progression.earned_passive_points()-mission_passives_start,
+			"elapsed":mission_elapsed,
+			"summary":"%d esbirros derrotados  ·  %d sellos  ·  Gólem del Sol vencido" % [defeated,picked] if current_map == FINALE_MAP else ("%d esbirros derrotados en %d oleadas" % [defeated,WAVE_COUNTS.size()] if current_map==1 else "%d esbirros derrotados  ·  %d sellos" % [defeated,picked]),
+			"final_stage":current_map==FINALE_MAP,
+		})
+		_update_arena_pause()
 	if current_map==FINALE_MAP:
 		_show_finale_reward()
 
