@@ -160,8 +160,8 @@ func make_hud() -> void:
 	menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	menu.offset_left = -235
 	menu.offset_right = 235
-	menu.offset_top = -214
-	menu.offset_bottom = 214
+	menu.offset_top = -244
+	menu.offset_bottom = 244
 	var margin := MarginContainer.new()
 	for side in ["left","right","top","bottom"]:
 		margin.add_theme_constant_override("margin_"+side,18)
@@ -169,7 +169,7 @@ func make_hud() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation",10)
 	margin.add_child(col)
-	col.add_child(note("MUNDO I  ·  RUTA DEL ALBA",22,GOLD))
+	col.add_child(note("MENÚ PRINCIPAL  ·  MUNDO I",22,GOLD))
 	col.add_child(note("Selecciona una etapa  ·  M para volver",14,PALE))
 	for i in range(MAPS.size()):
 		var caption := "%s   ·   %s" % [MAPS[i][0],MAPS[i][1]]
@@ -178,9 +178,18 @@ func make_hud() -> void:
 		row.custom_minimum_size.y = 43
 		row.pressed.connect(func(): call_deferred("play_map",i))
 		col.add_child(row)
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation",10)
+	col.add_child(footer)
+	var tree_button := button("Árbol de habilidades")
+	tree_button.name = "OpenAbilityTree"
+	tree_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tree_button.pressed.connect(toggle_progression)
+	footer.add_child(tree_button)
 	var close := button("Volver al juego")
+	close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	close.pressed.connect(toggle_menu)
-	col.add_child(close)
+	footer.add_child(close)
 	menu.hide()
 	progression_panel = PROGRESS_PANEL.new()
 	frame.add_child(progression_panel)
@@ -471,7 +480,12 @@ func _spawn_foe(encounter: Dictionary, wave_slot := -1) -> void:
 		actor.set_wave_arrival(wave_slot)
 	var limits := STAGE_LAYOUT.playable_bounds(current_map)
 	var right_limit := limits.y-35.0 if wave_slot >= 0 else gate.position.x-36.0
-	actor.set_roam_window(maxf(x-204.0,limits.x+35.0),minf(x+226.0,right_limit))
+	if wave_slot >= 0:
+		# Flying units must leave their original spawn pocket to screen
+		# the whole arena. Ground travel already uses the continuous lane.
+		actor.set_roam_window(limits.x+35.0,right_limit)
+	else:
+		actor.set_roam_window(maxf(x-204.0,limits.x+35.0),minf(x+226.0,right_limit))
 	arena.add_child(actor)
 	actor.reset_physics_interpolation()
 	actor.hud.hide()

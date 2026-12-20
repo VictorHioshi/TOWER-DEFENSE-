@@ -28,7 +28,8 @@ const STANDING_SCALE := [0.76, 0.725]
 const A_IDLE_FEET_X := 9.0
 # World-space visual displacement only, in pistol / rifle / Magnum order.
 const STANDING_KICK := [Vector3(2.2,4.1,2.1), Vector3(1.75,3.2,1.1), Vector3(2.8,5.1,3.1)]
-const STANDING_RETURN := [0.137,0.103,0.170]
+const STANDING_RETURN := [0.137,0.103,0.193]
+const SHOT_LANDING_SETTLE := 0.10
 const SHOT_MESH_X := [0.0,0.28,0.46,0.62,0.76,0.89,1.0]
 const SHOT_MESH_Y := [0.0,0.23,0.35,0.49,0.62,0.76,0.88,1.0]
 
@@ -65,6 +66,8 @@ var shot_pose_kick := 0.0
 var shot_duration := 0.24
 var shot_weapon := 0
 var hd_stationary_shot := false
+var landing_shot_bridge := false
+var _air_shot_serial := -1
 var shooting_dir := 1.0
 var shot_clip: StringName = ATTACKS[0]
 var skill_id: StringName = &""
@@ -207,9 +210,9 @@ func _shot_cell() -> int:
 	if shot_weapon == 1:
 		return UPRIGHT_AIM[1]
 	if shot_weapon == 2:
-		# Existing next cel raises the wrist; return gently to the aim cel
-		# instead of alternating the Magnum with the second pistol.
-		return 4 if shot_age >= 0.019 and shot_age < 0.078 else UPRIGHT_AIM[0]
+		# One anchored cel across the whole impulse. The wrist and shoulder
+		# absorb the Magnum's weight instead of stepping to a different atlas plant.
+		return UPRIGHT_AIM[0]
 	if shot_clip == ATTACKS[1]:
 		return 7 if shot_age >= shot_duration * 0.83 else UPRIGHT_AIM[1]
 	if shot_age < minf(0.036, shot_duration * 0.22):
@@ -221,8 +224,8 @@ func _present_shot() -> void:
 	_play_frame(shot_clip, _shot_cell(), shooting_dir < 0.0)
 	var duration: float = [0.082, 0.061, 0.124][shot_weapon]
 	var impulse := 1.0 - smoothstep(0.005, duration, shot_age)
-	# Tiny body compensation at the planted FOOT. The Magnum's larger
-	# forearm action comes from cel 4, not from rocking the whole sprite.
+	# Tiny body compensation at the planted foot. The larger Magnum impulse
+	# is drawn in the shoulder/forearm lattice and never moves the root.
 	var lean: float = [0.0, 0.006, 0.010][shot_weapon]
 	body.skew = -shooting_dir * lean * impulse
 	_update_muzzle()
@@ -247,7 +250,12 @@ func standing_shot_point(local: Vector2, dimensions: Vector2) -> Vector2:
 	var force: Vector3 = STANDING_KICK[shot_weapon]
 	var cloth: Vector2 = legacy.silk_deform_at(Vector2(side*176.0, (1.0-height)*168.0))
 	var pixel := dimensions * body.scale / Vector2(176,168)
-	return base + shot_pose_kick * Vector2(-shooting_dir * (force.x*chest + force.y*reach), -force.z*reach) 		+ cloth * pixel * Vector2(shooting_dir,1.0)
+	var compression := smoothstep(0.0,SHOT_LANDING_SETTLE,land_left)
+	# Continue the airborne follow-through from a lightly compressed shoulder.
+	# Both recoil and landing compression go to zero below the pelvis.
+	return base + shot_pose_kick * Vector2(-shooting_dir * (force.x*chest + force.y*reach), -force.z*reach) \
+		+ Vector2(shooting_dir * 1.8, 3.2) * compression * chest \
+		+ cloth * pixel * Vector2(shooting_dir,1.0)
 
 func draw_standing_shot(canvas: Node2D) -> void:
 	if pose != Pose.ATTACK or not body.visible:
@@ -333,6 +341,12 @@ func _air_frame(clip: StringName, cell: int, left: bool) -> void:
 
 
 func begin_shot(combo: int, kind: int, duration: float, direction: float, fallback: Vector2) -> Vector2:
+	landing_shot_bridge = false
+	_air_shot_serial = -1 if motor.is_on_floor() else motor.shot_count
+	shot_weapon = kind
+	shot_duration = duration
+	shooting_dir = direction
+	shot_clip = ATTACKS[(combo + 1) % 2] if kind == 0 else ATTACKS[1 if kind == 1 else 0]
 	hd_stationary_shot = frames != null and kit.burst_left <= 0.0 and not motor.is_crouching \
 		and not _moving(motor.velocity.x, motor.is_on_floor())
 	if not hd_stationary_shot:
@@ -340,11 +354,7 @@ func begin_shot(combo: int, kind: int, duration: float, direction: float, fallba
 		if motor.is_crouching:
 			return legacy.crouch_hand_muzzle(direction,kind,combo)
 		return legacy.burst_hand_muzzle(direction, fallback) if kit.burst_left > 0.0 else legacy.moving_hand_muzzle(direction, fallback, kind, combo)
-	shot_clip = ATTACKS[(combo + 1) % 2] if kind == 0 else ATTACKS[1 if kind == 1 else 0]
-	shot_weapon = kind
-	shot_duration = duration
 	shot_age = 0.0
-	shooting_dir = direction
 	_present_shot()
 	# Confirmed impacts keep their existing shake. Firing in empty space
 	# no longer moves the camera or rocks the whole stationary sprite.
@@ -366,7 +376,8 @@ func _hd_weapon_pose(clip: StringName, cell: int) -> Transform2D:
 		var inverse := body.transform.affine_inverse()
 		var anchor := inverse * standing_shot_point(held.origin,dimensions)
 		var tip := inverse * standing_shot_point(held * Vector2(24.0,0.0),dimensions)
-		var twist: float = (tip-anchor).angle() - held.x.angle() - motor.shot_pitch*facing
+		var magnum_lift := 0.075 * shot_pose_kick if shot_weapon == 2 else 0.0
+		var twist: float = (tip-anchor).angle() - held.x.angle() - (motor.shot_pitch+magnum_lift)*facing
 		return Transform2D(held.x.rotated(twist),held.y.rotated(twist),anchor)
 	return held
 
@@ -480,8 +491,16 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 		contact_shadow.modulate.a = lerpf(0.90, 0.13, height)
 	if initialized:
 		if grounded and not prev_grounded:
-			land_left = 0.10
+			land_left = SHOT_LANDING_SETTLE
 			land_clip = &"salto" if prev_air_jump else &"doble_salto"
+			if _air_shot_serial == motor.shot_count and motor.attack_left > 0.0 and shot_weapon == motor.weapon \
+					and kit.burst_left <= 0.0 and not motor.is_crouching and not dashing and not _moving(vx, grounded):
+				hd_stationary_shot = true
+				landing_shot_bridge = true
+				# Continue the real air shot's timer. Never spawn another projectile
+				# or replay its flash when the feet reach the ground.
+				shot_age = clampf(shot_duration-motor.attack_left, 0.0, shot_duration)
+			_air_shot_serial = -1
 			if is_instance_valid(motion_fx):
 				motion_fx.land(feet)
 		if dashing and not prev_dash and kit.burst_left <= 0.0 and is_instance_valid(motion_fx):
@@ -607,7 +626,7 @@ func _echo_dash() -> void:
 		motion_fx.dash_sample(legacy.global_transform, cel.texture, cel.source, cel.dest)
 
 func _draw() -> void:
-	if frames == null or pose != Pose.ATTACK:
+	if frames == null or pose != Pose.ATTACK or landing_shot_bridge:
 		return
 	var pitch: float = motor.shot_pitch
 	if shot_weapon == 1:

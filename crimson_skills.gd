@@ -15,6 +15,9 @@ const INPUT_QUEUED := 1
 const INPUT_CAST := 2
 const INPUT_BUFFER := 0.17
 const ASCUAS_RADIUS := 108.0
+const SCORCH_RADIUS := 102.0
+const SCORCH_LIFE := 2.65
+const MARK_DURATION := 3.1
 
 const RETICLE_BEATS := [0.25, 0.36, 0.47, 0.60]
 const RETICLE_DAMAGE := [7, 7, 7, 15]
@@ -66,6 +69,16 @@ var rafaga_nozzles := PackedVector2Array()
 var queued_skill: StringName = &""
 var _input_queue_left := 0.0
 var ascuas_floor := Vector2.ZERO
+var scorch_at := Vector2.ZERO
+var scorch_left := 0.0
+var scorch_burst := false
+var scorch_clock := 0.0
+var mark_left := 0.0
+var mark_target: WeakRef
+var mark_power := 0
+var mark_first_serial := 0
+var dance_left := 0.0
+var counter_left := 0.0
 var _cooldowns: Dictionary = {}
 var _pending: Array[Dictionary] = []
 var _dash_left := 0.0
@@ -209,7 +222,11 @@ func absorb_hit(source: Vector2 = Vector2.INF) -> bool:
 	var contact := (source - hub).normalized() if source.is_finite() else Vector2(motor.facing, -0.12).normalized()
 	if contact.is_zero_approx():
 		contact = Vector2(motor.facing, 0.0)
-	shield_guarded.emit(hub + contact * 62.0, signf(contact.x) if absf(contact.x) > 0.08 else motor.facing)
+	var side: float = signf(contact.x) if absf(contact.x) > 0.08 else motor.facing
+	shield_guarded.emit(hub + contact * 62.0, side)
+	# Contact arms a short, directional retaliation. Expiry never attacks.
+	_pending.append({"left":0.08,"id":&"contra","at":hub,"dir":side,"burst":burst_left>0.0})
+	counter_left = 0.45
 	return true
 
 # Direct callers keep strict single-attempt semantics; only an actual input may queue.
@@ -313,7 +330,7 @@ func try_cast(id: StringName, input_assist := false) -> bool:
 			at = _foe_aim(boss) if airborne else ascuas_floor
 			var roll := _stat_roll()
 			for i in range(4):
-				_pending.append({"left": 0.34 + i * 0.17, "id": id, "at": at, "dir": direction, "burst": burst_left > 0.0, "roll": roll})
+				_pending.append({"left": 0.34 + i * 0.17, "id": id, "at": at, "dir": direction, "burst": burst_left > 0.0, "roll": roll, "last": i == 3})
 		&"recarga":
 			reload_left = RELOAD_DURATION
 			for offence in [&"reticula", &"ascuas", &"danza", &"ejecucion"]:
@@ -321,7 +338,13 @@ func try_cast(id: StringName, input_assist := false) -> bool:
 				if remaining > 0.0:
 					_cooldowns[offence] = maxf(0.0, remaining - 1.5)
 		&"danza":
-			_area_damage(center, 148.0, 120.0, 32, direction, false, true, &"physical", burst_left > 0.0, _stat_roll())
+			var roll := _stat_roll()
+			dance_left = 0.62
+			_area_damage(center, 148.0, 120.0, 32, direction, false, true, &"physical", burst_left > 0.0, roll)
+			# The outer two sweeps travel with Alise, not the origin of the cast.
+			for i in range(2):
+				_pending.append({"left":0.20+float(i)*0.23,"id":&"danza_giro","dir":direction,
+					"burst":burst_left>0.0,"roll":roll,"last":i==1})
 		&"ejecucion":
 			var boss = _aimed_target(center, direction, 255.0, 110.0)
 			at = boss.global_position + Vector2(0, -48.0) if boss != null else center + Vector2(direction * 174.0, 0)
@@ -402,6 +425,11 @@ func _step_reticle(delta: float) -> void:
 			actual = before - int(picked.hp)
 			if actual > 0:
 				register_damage(actual)
+				if final and picked.hp > 0:
+					mark_target = weakref(picked)
+					mark_left = MARK_DURATION
+					mark_power = 32 if _reticle_burst else 24
+					mark_first_serial = motor.shot_count+1
 	if actual > 0:
 		if is_instance_valid(motor.combat_fx):
 			motor.combat_fx.precision_contact(picked, target, _reticle_dir, actual, index, final, _is_critical(_reticle_roll))
@@ -452,27 +480,70 @@ func _spawn_charged_shot(at: Vector2, lane_y: float, direction: float, cast_x: f
 	shot.configure_cannon_path(at, lane_y)
 	shot.aim_manual_crimson_lane(cast_x,aim)
 
-func _hurt(boss: Node2D, damage: int, at: Vector2, direction: float, kind: int, critical: bool) -> void:
-	var before: int = boss.hp
-	if boss.accept_damage(damage):
-		register_damage(before - boss.hp)
-		var presenter := get_node_or_null("/root/VFXManager")
-		if presenter != null and critical:
-			presenter.damage_number(at + Vector2(0, -26), before - boss.hp, true, true)
-		if is_instance_valid(motor.combat_fx):
-			motor.combat_fx.impact(at, direction, kind)
+func marked_enemy() -> Node2D:
+	var enemy = mark_target.get_ref() if mark_target != null else null
+	return enemy if mark_left > 0.0 and is_instance_valid(enemy) and enemy.hp > 0 else null
 
-func _area_damage(at: Vector2, radius: float, vertical: float, damage: int, direction: float, finisher: bool, radial: bool, kind: StringName, in_burst: bool, roll: float, use_live_height := false) -> void:
+func mark_bonus(enemy: Node, serial: int) -> int:
+	return mark_power if serial >= mark_first_serial and marked_enemy() == enemy else 0
+
+func spend_mark(enemy: Node, serial: int, at: Vector2, direction: float) -> void:
+	if mark_target == null or mark_target.get_ref() != enemy or serial < mark_first_serial or mark_left <= 0.0:
+		return
+	mark_left = 0.0
+	mark_target = null
+	ability_fx.emit(&"marca_impacto",at,at,direction)
+
+func _hurt(boss: Node2D, damage: int, at: Vector2, direction: float, kind: int, critical: bool,
+		show_number: bool, fire: bool) -> bool:
+	var before: int = boss.hp
+	if not boss.accept_damage(damage) or boss.hp >= before:
+		return false
+	register_damage(before - boss.hp)
+	if show_number:
+		var presenter := get_node_or_null("/root/VFXManager")
+		if presenter != null:
+			presenter.damage_number(at + Vector2(0,-23),before-boss.hp,kind==2,critical,fire)
+	if kind >= 0 and is_instance_valid(motor.combat_fx):
+		motor.combat_fx.impact(at, direction, kind)
+	return true
+
+func _area_damage(at: Vector2, radius: float, vertical: float, damage: int, direction: float, finisher: bool, radial: bool, kind: StringName, in_burst: bool, roll: float, use_live_height := false, quiet := false, side_only := false) -> void:
+	var visible_contacts := 0
+	var arena: Node = motor.get_parent()
 	for boss in get_tree().get_nodes_in_group(&"training_boss"):
+		if boss.hp <= 0 or not arena.is_ancestor_of(boss):
+			continue
 		var hit_at: Vector2 = _foe_aim(boss) if use_live_height and boss.has_method(&"aim_point") else boss.global_position + Vector2(0,-55)
 		var offset := hit_at - at
-		if absf(offset.x) > radius or absf(offset.y) > vertical or boss.hp <= 0:
+		if absf(offset.x) > radius or absf(offset.y) > vertical or (side_only and offset.x*direction < -7.0):
 			continue
 		if radial and Vector2(offset.x / radius, offset.y / vertical).length_squared() > 1.0:
 			continue
 		var target_max: int = boss.max_health() if boss.has_method(&"max_health") else boss.MAX_HP
-		var finisher_damage := 27 if finisher and boss.hp <= floori(float(target_max) * 0.25) else 0
-		_hurt(boss, _stat_damage(damage + finisher_damage, kind, in_burst, roll), hit_at, direction, 2 if finisher else 0, _is_critical(roll))
+		var finisher_damage := 0
+		if finisher and boss.hp <= floori(float(target_max)*0.25):
+			finisher_damage = 27 + mini(18,int(float(target_max-boss.hp)*0.055))
+		var impact := -1 if quiet or visible_contacts > 0 else (2 if finisher else 0)
+		if _hurt(boss,_stat_damage(damage+finisher_damage,kind,in_burst,roll),hit_at,direction,
+				impact,_is_critical(roll),visible_contacts<4,kind!=&"physical"):
+			visible_contacts += 1
+
+func _update_skill_followups(delta: float) -> void:
+	mark_left = maxf(0.0,mark_left-delta)
+	if marked_enemy() == null:
+		mark_left = 0.0
+		mark_target = null
+	dance_left = maxf(0.0,dance_left-delta)
+	counter_left = maxf(0.0,counter_left-delta)
+	if scorch_left <= 0.0:
+		return
+	scorch_clock += minf(scorch_left,delta)
+	scorch_left = maxf(0.0,scorch_left-delta)
+	while scorch_clock >= 0.55:
+		scorch_clock -= 0.55
+		# Actual location is rechecked on every beat; walking out avoids it.
+		_area_damage(scorch_at,SCORCH_RADIUS,67.0,12,motor.facing,false,true,&"fire",scorch_burst,1.0,true,true)
 
 func _ignite_arena() -> void:
 	burn_targets.clear()
@@ -527,6 +598,7 @@ func _physics_process(delta: float) -> void:
 	reload_left = maxf(0.0, reload_left - delta)
 	_base_fire_lock = maxf(0.0, _base_fire_lock - delta)
 	_step_reticle(delta)
+	_update_skill_followups(delta)
 	for i in range(_pending.size() - 1, -1, -1):
 		var pulse := _pending[i]
 		pulse.left -= delta
@@ -536,8 +608,21 @@ func _physics_process(delta: float) -> void:
 		if pulse.id == &"ascuas":
 			ascuas_impact.emit()
 			_area_damage(pulse.at, ASCUAS_RADIUS, 115.0, 11, pulse.dir, false, false, &"magic", pulse.burst, pulse.roll,true)
+			if pulse.last:
+				scorch_at = ascuas_floor+Vector2(0,-52)
+				scorch_burst = pulse.burst
+				scorch_left = SCORCH_LIFE
+				scorch_clock = 0.0
 		elif pulse.id == &"ejecucion":
-			_area_damage(pulse.at, 82.0, 88.0, 42, pulse.dir, true, false, &"physical", pulse.burst, pulse.roll)
+			_area_damage(pulse.at, 82.0, 88.0, 55, pulse.dir, true, false, &"physical", pulse.burst, pulse.roll,true)
+		elif pulse.id == &"danza_giro":
+			var center: Vector2 = motor.global_position+Vector2(0,-36)
+			var sweep: int = 27 if pulse.last else 19
+			_area_damage(center,148.0,99.0,sweep,pulse.dir,false,true,&"physical",pulse.burst,pulse.roll,true,true)
+			ability_fx.emit(&"danza_giro",center,center,pulse.dir)
+		elif pulse.id == &"contra":
+			_area_damage(pulse.at,149.0,99.0,39,pulse.dir,false,true,&"fire",pulse.burst,1.0,true,true,true)
+			ability_fx.emit(&"contra",pulse.at,pulse.at+Vector2(126*pulse.dir,0),pulse.dir)
 	if _dash_left > 0.0:
 		_dash_left = maxf(0.0, _dash_left - delta)
 		var here: Vector2 = motor.global_position+Vector2(0,-31)

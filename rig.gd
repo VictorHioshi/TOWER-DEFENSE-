@@ -696,7 +696,8 @@ func attack_pose_cel() -> int:
 	return 3
 
 func recoil_strength() -> float:
-	var recovery: float = shot_visual_age / RECOIL_SECONDS[shot_visual_weapon]
+	var return_time: float = minf(RECOIL_SECONDS[shot_visual_weapon], motor.attack_duration * 0.96)
+	var recovery: float = shot_visual_age / maxf(0.035, return_time)
 	# Start with a visible snap; the peak follows one tick later. The stable
 	# ready pose has zero procedural kick, not a repeated breathing motion.
 	if recovery < 0.14:
@@ -784,9 +785,13 @@ func _recoil_profile(local: Vector2, kick: float, pelvis_y: float, weapon: int, 
 			var weight := smoothstep(81.0, 137.0, local.x) if other_arm else smoothstep(104.0, 144.0, local.x)
 			return (Vector2(-1.52, -0.47) if other_arm else Vector2(-1.42, -1.08)) * upper * weight * kick
 		1:
-			return -Vector2(1.12, 0.26) * kick * hand
+			# Long rifle stock takes the recoil into the shoulder, not the legs.
+			var stock := smoothstep(69.0, 113.0, local.x) * upper
+			return -(Vector2(0.84, 0.12) * hand + Vector2(0.28, 0.04) * stock) * kick
 		_:
-			return -Vector2(1.55, 1.17) * kick * hand
+			# Heavier Magnum lift transfers back through the upper body only.
+			var chest := smoothstep(74.0, 103.0, local.x) * upper
+			return -(Vector2(1.09, 1.15) * hand + Vector2(0.45,0.16) * chest) * kick
 
 func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2:
 	var above_hip := clampf((pelvis_y - local.y) / 35.0, 0.0, 1.0)
@@ -821,9 +826,9 @@ func hand_weapon_pair(clip: String, frame: int, muzzle_pin: Vector2) -> Vector4:
 	return Vector4.ZERO
 
 func _hand_weapon_index() -> int:
-	# Selection in motion is immediate; a released shot keeps its own art
-	# until its recoil window ends (selection cannot teleport its flash).
-	return shot_visual_weapon if shot_visual_age < 0.055 else motor.weapon
+	# A real released shot keeps the shot's artwork, but once the player
+	# switches into low ready never show the old receiver on the new grip.
+	return shot_visual_weapon if motor.attack_left > 0.0 and shot_visual_age < 0.055 else motor.weapon
 
 func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vector2, pelvis_y: float = 94.0, use_shot: bool = true, hand_pair := Vector4.ZERO) -> void:
 	var kick := recoil_strength() if use_shot else 0.0
@@ -897,8 +902,10 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		if compact:
 			var compact_pose := Transform2D(ray.angle(),scale_px,0.0,hand)
 			HandWeapon.draw_compact_brace(self,Callable(),compact_pose,scale_px.x,false)
-		elif weapon == 1 and muzzle != Vector2.ZERO:
-			var source_shoulder := Vector2(hand_pair.x-24.0,hand_pair.y-7.0)
+		elif weapon == 1:
+			# Low-ready running, crouch and hover also visibly support the
+			# stock. Both hands stay pinned through carry -> aim -> recovery.
+			var source_shoulder := Vector2(hand_pair.x-24.0,hand_pair.y-(7.0 if muzzle != Vector2.ZERO else 16.0))
 			var shoulder := dest.position + recoil_warp(source_shoulder,kick,pelvis_y) / logical_size * dest.size
 			var support := hand + ray * HandWeapon.RIFLE_FOREGRIP.x * scale_px.x + ray.orthogonal() * HandWeapon.RIFLE_FOREGRIP.y * scale_px.y
 			HandWeapon.draw_rifle_support(self, HandWeapon.rifle_support(shoulder,support,scale_px.x,1.0),scale_px.x)

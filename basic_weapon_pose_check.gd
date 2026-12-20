@@ -63,9 +63,13 @@ func verify() -> void:
 	await ticks(1)
 	expect(visual.body.frame == 3 and visual.shot_weapon == 2, "Magnum did not begin at its intended muzzle cel.")
 	await ticks(3)
-	expect(visual.body.frame == 4 and visual.body.animation == &"ataque_pistola", "Magnum forearm does not visibly lift into its existing recoil cel.")
+	var lifted: Transform2D = visual._hd_weapon_pose(visual.body.animation,visual.body.frame)
+	expect(visual.body.frame == 3 and visual.body.animation == &"ataque_pistola",
+		"Magnum recoil must retain the planted aim drawing.")
 	await ticks(10)
-	expect(visual.body.frame == 3, "Magnum did not settle back after the brief wrist kick.")
+	var settled: Transform2D = visual._hd_weapon_pose(visual.body.animation,visual.body.frame)
+	expect(visual.body.frame == 3 and absf(lifted.x.angle_to(settled.x)) > 0.035,
+		"Magnum must still show a visible wrist lift then settle, without switching the foot plant.")
 	await ticks(32)
 
 	for direction: float in [-1.0,1.0]:

@@ -35,6 +35,9 @@ func _ready() -> void:
 	# Resolve once on launch. Crossing the Burst boundary or passing near a
 	# second target never rerolls a round or changes its attack type.
 	_resolved_damage = damage_override if damage_override > 0 else [12,6,28][kind]
+	if infernal_round:
+		_resolved_damage = maxi(_resolved_damage+2,roundi(float(_resolved_damage)*1.35))
+		damage_kind = &"fire"
 	var progression := get_node_or_null("/root/Progression")
 	if progression != null:
 		var in_burst: bool = is_instance_valid(skill_source) and skill_source.burst_left > 0.0
@@ -107,13 +110,23 @@ func _physics_process(delta: float) -> void:
 	# Traversal order within a group isn't how a swept shot meets actors.
 	# Rank only when needed; the hit method remains the authority on damage.
 	if opponents.size() > 1:
-		var current := global_position
-		opponents.sort_custom(func(a: Node, b: Node) -> bool:
-			return _segment_entry(a,previous,current) < _segment_entry(b,previous,current))
+		# Compute each range once instead of rerunning four segment tests
+		# inside every comparator for every cannon round in a crowded wave.
+		var order: Dictionary = {}
+		var entries: Array[Node] = []
+		for enemy in opponents:
+			var range_to := _segment_entry(enemy,previous,global_position)
+			if not is_inf(range_to):
+				order[enemy] = range_to
+				entries.append(enemy)
+		entries.sort_custom(func(a: Node, b: Node) -> bool: return order[a] < order[b])
+		opponents = entries
 	for boss in opponents:
 		var before: int = boss.hp
 		var finisher: bool = is_instance_valid(combo_source) and combo_source.is_finisher(boss, kind, combo_serial)
 		var damage: int = combo_source.finisher_damage(_resolved_damage) if finisher else _resolved_damage
+		var bonus: int = skill_source.mark_bonus(boss,combo_serial) if combo_serial > 0 and is_instance_valid(skill_source) else 0
+		damage += bonus
 		if boss.hit_segment(previous, global_position, damage):
 			var impact_at := previous.lerp(global_position, 0.65)
 			if phantom_cannon:
@@ -130,6 +143,8 @@ func _physics_process(delta: float) -> void:
 					if finisher:
 						combo_source.get_parent().combat_sound.cue(3)
 				if is_instance_valid(skill_source):
+					if bonus > 0 and boss.hp < before:
+						skill_source.spend_mark(boss,combo_serial,impact_at,direction)
 					skill_source.register_damage(before - boss.hp)
 				if is_instance_valid(fx):
 					fx.impact(impact_at, direction, kind)

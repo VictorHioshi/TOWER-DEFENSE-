@@ -35,12 +35,12 @@ const NAMES: Array[String] = [
 ]
 const KEYS: Array[String] = ["1", "2", "3", "4", "5", "6", "B", "7", "8"]
 const DETAILS: Array[String] = [
-	"Retícula de Ataque Carmesí · Fija al enemigo y dispara una ráfaga de cuatro impactos.",
-	"Lluvia de Ascuas · Cuatro impactos en una zona.",
-	"Recarga Infernal · Acelera los disparos y acorta la recarga de habilidades ofensivas.",
-	"Danza de Disparos 360° · Dispara a los enemigos que te rodean.",
-	"Ejecución de Ceniza · Golpe concentrado con una breve preparación.",
-	"Escudo de Fuego Áurico-Carmesí · Absorbe un golpe y se quiebra por ese lado.",
+	"Retícula de Ataque Carmesí · El último impacto marca al objetivo. Tu siguiente bala contra él suma daño.",
+	"Lluvia de Ascuas · Cuatro impactos y un campo de fuego: daña a quienes se quedan.",
+	"Recarga Infernal · Balas de fuego más fuertes y rápidas; recorta los tiempos de recarga.",
+	"Danza de Disparos 360° · Tres barridos a corta distancia que se mueven contigo.",
+	"Ejecución de Ceniza · Golpe concentrado. Remata con más fuerza al cuarto de vida.",
+	"Escudo de Fuego Áurico-Carmesí · Bloquea un golpe y devuelve fuego hacia el lado del ataque.",
 	"Encarnación Carmesí · Llena la barra con golpes. Enciende a los enemigos presentes durante 9 s.",
 	"Ráfaga de Cañones · Dos cañones incendian la línea del enemigo, incluso en el aire.",
 	"Embestida Carmesí · Atraviesa rivales cercanos en tierra o aire; requiere un dash disponible."
@@ -201,6 +201,11 @@ func _process(delta: float) -> void:
 	if skills.has_method(&"cast_lock_reason"):
 		snapshot.append(hash(skills.cast_lock_reason(&"embestida")))
 		snapshot.append(hash(skills.queued_skill))
+	if skills.has_method(&"marked_enemy"):
+		snapshot.append(int(ceilf(skills.mark_left * 10.0)))
+		snapshot.append(int(ceilf(skills.scorch_left * 10.0)))
+		snapshot.append(int(skills.dance_left > 0.0))
+		snapshot.append(int(skills.counter_left > 0.0))
 	for skill_id in IDS:
 		snapshot.append(int(ceilf(skills.cooldown_left(skill_id) * 10.0)))
 	var next_hash := hash(snapshot)
@@ -226,6 +231,15 @@ func _status(slot: int, wait: float) -> String:
 		return "ACTIVAR" if skills.meter >= 100.0 else "CARGA %d%%" % int(skills.meter)
 	if slot > BURST_SLOT and skills.burst_left <= 0.0:
 		return "SOLO EN BURST"
+	if skills.has_method(&"marked_enemy"):
+		if slot == 0 and skills.mark_left > 0.0:
+			return "MARCADO"
+		if slot == 1 and skills.scorch_left > 0.0:
+			return "CAMPO %.1fs" % _rounded_time(skills.scorch_left)
+		if slot == 3 and skills.dance_left > 0.0:
+			return "GIRANDO"
+		if slot == 5 and skills.counter_left > 0.0:
+			return "CONTRAGOLPE"
 	if slot == 2 and skills.reload_left > 0.0:
 		return "ACTIVA · %.1fs" % _rounded_time(skills.reload_left)
 	if slot == 5 and skills.shield_left > 0.0:
@@ -321,7 +335,9 @@ func _draw_slot(slot: int, font: Font) -> void:
 			fraction = 1.0-wait/float(skills.COOLDOWNS[IDS[slot]])
 		draw_rect(meter, TRACK)
 		draw_rect(Rect2(meter.position+Vector2(0.0,meter.size.y*(1.0-fraction)),Vector2(2.0,meter.size.y*fraction)),accent)
-	_draw_centered(font, Vector2(center_x, rect.position.y + 78.0), status, 10, accent if active or queued or not locked else DIM)
+	var effect_readout := status.begins_with("CAMPO") or status in ["MARCADO","GIRANDO","CONTRAGOLPE"]
+	_draw_centered(font, Vector2(center_x, rect.position.y + 78.0), status, 9 if status == "CONTRAGOLPE" else 10,
+		accent if active or queued or not locked or effect_readout else DIM)
 
 func _draw_burst_status(rect: Rect2, font: Font, wait: float, powered: bool) -> void:
 	var text_x := rect.position.x + 72.0

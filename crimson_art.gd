@@ -36,7 +36,7 @@ const DURATIONS := {
 	&"reticula": 1.0, &"reticula_tiro": 0.24, &"ascuas": 1.30,
 	&"recarga": 0.82, &"recarga_tiro": 0.16, &"recarga_humo": 0.54, &"danza": 0.68, &"ejecucion": 0.89,
 	&"escudo": 0.60, &"escudo_impact": 0.36, &"burst": 1.10,
-	&"rafaga": 0.51, &"embestida": 0.52, &"embestida_contact": 0.24, &"canon_tiro": 0.16
+	&"marca_impacto": 0.36, &"danza_giro": 0.29, &"contra": 0.40, &"rafaga": 0.51, &"embestida": 0.52, &"embestida_contact": 0.24, &"canon_tiro": 0.16
 }
 # Each palette separates the familiar three forms without a broad screen tint.
 const CANNON_IGNITION_COLORS := [Color("#ffad65"), Color("#fff1a0"), Color("#ff643f")]
@@ -270,7 +270,7 @@ func _process(dt: float) -> void:
 						Vector2(-player.facing, -0.28), 0.53, 146.0, 0.51)
 				break
 	_update_dash_wake(step, active)
-	var active_ink: bool = infernal_active or not dash_wake.is_empty() or not particles.is_empty() or not motifs.is_empty() or entry > 0.0 or shield > 0.0 or not skills.burn_targets.is_empty()
+	var active_ink: bool = infernal_active or not dash_wake.is_empty() or not particles.is_empty() or not motifs.is_empty() or entry > 0.0 or shield > 0.0 or not skills.burn_targets.is_empty() or skills.scorch_left > 0.0 or skills.mark_left > 0.0
 	if active_ink or had_ink:
 		queue_redraw()
 	had_ink = active_ink
@@ -766,6 +766,7 @@ func _draw() -> void:
 		return
 	_draw_afflicted()
 	warning_floor = _boss_warning_floor()
+	_draw_skill_status()
 	var at := to_local(last_position)
 	var facing: float = player.facing
 	_dash_comet()
@@ -778,6 +779,37 @@ func _draw() -> void:
 	for fx in motifs:
 		draw_effect(fx,at)
 	_particle_ink()
+
+func _draw_skill_status() -> void:
+	if skills.scorch_left > 0.0:
+		var floor_hub := to_local(skills.scorch_at+Vector2(0,51))
+		var gain := smoothstep(0.0,0.32,skills.scorch_left)
+		var radius: float = skills.SCORCH_RADIUS
+		ground_wave(floor_hub,radius,gain*_floor_decor(floor_hub,radius),2.3)
+		for i in range(3):
+			var wave := sin(ticks*11.0+float(i)*2.1)
+			var width := radius*0.64
+			var height := 32.0+wave*6.0
+			var base := floor_hub+Vector2(float(i-1)*width,0)
+			draw_texture_rect(BURN_MARK,Rect2(base-Vector2(width*0.5,height),Vector2(width,height)),
+				false,Color(1,1,1,gain*(0.72+0.15*wave)))
+	var target: Node2D = skills.marked_enemy()
+	if target == null:
+		return
+	var at := to_local(skills._foe_aim(target))
+	if not get_viewport_rect().grow(12.0).has_point(get_global_transform_with_canvas()*at):
+		return
+	var drift := 1.5*sin(ticks*8.0)
+	var alpha := smoothstep(0.0,0.28,skills.mark_left)
+	for side in [-1.0,1.0]:
+		var x: float = side*(27.0+drift)
+		arc(at, absf(x),PI if side<0 else -0.73,PI+0.73 if side<0 else 0.73,CORE,alpha*0.83,2.0)
+		draw_line(at+Vector2(x,0),at+Vector2(x+side*7,0),Color(GOLD,alpha),2.1,true)
+	var font := ThemeDB.fallback_font
+	var label := "MARCADO"
+	var pos := at+Vector2(-font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x*0.5,-32)
+	draw_string_outline(font,pos,label,HORIZONTAL_ALIGNMENT_LEFT,-1,11,4,Color("#281325",alpha))
+	draw_string(font,pos,label,HORIZONTAL_ALIGNMENT_LEFT,-1,11,Color(CORE,alpha))
 
 func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 	var t: float = fx.time
@@ -872,6 +904,28 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 					var f := float(i)-1.0
 					var base := hub+Vector2(f*31.0,52.0)
 					flame_ribbon(base,base+Vector2(f*9.0,-14.0),base+Vector2(f*16.0,-34.0),7.4,ignition*0.84)
+		&"marca_impacto":
+			flare(b,20.0+k*16.0,1.0-k,GOLD)
+			for i in range(4):
+				var axis := Vector2.from_angle(float(i)*TAU/4.0+0.62)
+				ray(b+axis*9.0,b+axis*(18.0+k*37.0),1.0-k,2.4,GOLD)
+		&"danza_giro":
+			var hub := player_at+Vector2(0,-35)
+			draw_set_transform(hub,0.0,Vector2(1.0,0.54))
+			var radius := lerpf(35.0,148.0,1.0-(1.0-k)*(1.0-k))
+			for side in [-1.0,1.0]:
+				var angle: float = k*1.6+(PI if side<0 else 0.0)
+				arc(Vector2.ZERO,radius,angle-0.46,angle+2.1,EMBER,(1.0-k)*0.7,8.0)
+				arc(Vector2.ZERO,radius,angle-0.28,angle+1.7,CORE,1.0-k,2.2)
+			draw_set_transform(Vector2.ZERO)
+		&"contra":
+			var hub := a
+			for i in range(3):
+				var angle := float(i-1)*0.38
+				var axis := Vector2(d,0).rotated(angle)
+				var tip := hub+axis*lerpf(48.0,149.0,k)
+				flame_ribbon(hub+axis*31.0,hub+axis*74.0+Vector2(0,-9),tip,9.0-i*1.5,1.0-k)
+			flare(hub+Vector2(47*d,0),21.0,1.0-k,GLASS)
 		&"burst":
 			_burst_release(player_at, t, d)
 		&"rafaga":

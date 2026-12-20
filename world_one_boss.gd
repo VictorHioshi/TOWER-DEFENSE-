@@ -41,6 +41,9 @@ const GRYPHON_PASS_RADIUS := 37.0
 const DIVE_LINE_HEIGHT := 22.0
 const AIR_INK := Color("#69dcff")
 const GOLD_ART := Color("#ffd87e")
+const GROUND_LINE_GAP := 99.0
+const AIR_LINE_GAP := 125.0
+const WAVE_ATTACK_BREATH := 0.42
 const BODY_SCALE := 0.84
 const ELITE_BODY_SCALE := 0.90
 const POWER_WINDUP := 0.67
@@ -70,6 +73,9 @@ var approach_speed := 0.0
 var elite := false
 var wave_participant := false
 var arrival_left := 0.0
+var wave_order := -1
+var air_rank := 0
+var last_wave_attack_left := 0.0
 var guard_glint := 0.0
 var gust_resolved := false
 # Projectile data lives on the foe. No particles or transient Nodes for casts.
@@ -86,6 +92,9 @@ func configure_world_variant(variant: int, vitality := 0, special := false) -> v
 	world_variant = clampi(variant,KNIGHT,ARMORED)
 	elite = special and world_variant == ARMORED
 	wave_participant = false
+	wave_order = -1
+	air_rank = 0
+	last_wave_attack_left = 0.0
 	arrival_left = 0.0
 	wave_health = vitality if vitality>0 else VITALITY[world_variant]
 	hp = max_health()
@@ -127,6 +136,7 @@ func set_roam_window(min_x: float,max_x: float) -> void:
 
 func set_wave_arrival(slot: int) -> void:
 	wave_participant = true
+	wave_order = slot
 	arrival_left = 0.27+float(slot%4)*0.13
 	charge_cooldown += float(slot%4)*0.34 if world_variant==GRYPHON else 0.0
 
@@ -266,6 +276,7 @@ func _physics_process(dt: float) -> void:
 	if combat_fx != null and combat_fx.is_hitstopped():
 		return
 	clock += dt
+	last_wave_attack_left = maxf(0.0,last_wave_attack_left-dt)
 	_power_cooldown = maxf(0.0,_power_cooldown-dt)
 	_step_power(dt)
 	visual_time += dt
@@ -346,24 +357,73 @@ func _step_power(dt: float) -> void:
 	_power_remaining -= distance
 
 func _has_attack_slot() -> bool:
+	if wave_participant and last_wave_attack_left > 0.0:
+		return false
 	for peer in get_tree().get_nodes_in_group(&"training_boss"):
-		if peer == self or peer.hp<=0 or not peer.has_method(&"encounter_role"):
+		if peer == self or peer.get_parent() != get_parent() or peer.hp<=0 or not peer.has_method(&"encounter_role"):
 			continue
 		if peer.forecast_progress()>=0.0 or peer.mode==CHARGE or (peer.mode==SLAM_RECOVER and peer.clock<0.28):
 			return false
+		# Do not announce another attack while an earlier projectile is
+		# still crossing the lane, or immediately on its impact.
+		if wave_participant and peer.wave_participant and (peer._power_remaining>0.0 or peer.last_wave_attack_left>0.78):
+			return false
 	return true
 
-func _ground_wave_pace(dx: float, pace: float) -> float:
-	if not wave_participant:
-		return pace
-	var nearest := INF
+func _wave_after_attack() -> void:
+	if wave_participant:
+		last_wave_attack_left = 0.78 + WAVE_ATTACK_BREATH
+
+func _formation_slot(dx: float, air: bool) -> Vector2i:
+	var rank := 0
+	var count := 1
+	var side := -1.0 if dx > 0.0 else 1.0
 	for peer in get_tree().get_nodes_in_group(&"training_boss"):
-		if peer == self or peer.hp<=0 or not peer.has_method(&"encounter_role") or peer.world_variant==GRYPHON:
+		if peer == self or peer.get_parent()!=get_parent() or peer.hp<=0 or not peer.has_method(&"encounter_role"):
 			continue
-		var step: float = (peer.global_position.x-global_position.x)*facing
-		if step>0.0 and step<absf(dx):
-			nearest = minf(nearest,step)
-	return pace*smoothstep(51.0,94.0,nearest) if nearest<94.0 else pace
+		if not peer.wave_participant or (peer.world_variant==GRYPHON)!=air:
+			continue
+		var ahead: float = (global_position.x-peer.global_position.x)*side
+		var peer_side: float = (peer.global_position.x-player.global_position.x)*side
+		if peer_side >= 0.0:
+			count += 1
+			if ahead>0.05 or (absf(ahead)<=0.05 and peer.wave_order<wave_order):
+				rank += 1
+	return Vector2i(rank,count)
+
+func _move_wave_slot(dt: float, dx: float, slot: Vector2i, air: bool, pace: float) -> void:
+	var side := -1.0 if dx > 0.0 else 1.0
+	var inner := 133.0 if air else _lance_reach()*0.68
+	var preferred_gap := AIR_LINE_GAP if air else GROUND_LINE_GAP
+	var bounds := Vector2(roam_min,roam_max) if air else Vector2(ground_min,ground_max)
+	var room: float = (bounds.y-player.global_position.x) if side>0.0 else (player.global_position.x-bounds.x)
+	# Share scarce wall-side space among all slots rather than funneling
+	# the last two into one position.
+	var reachable := maxf(0.0,room)
+	var tail := maxi(0,slot.y-1)
+	var first := minf(inner,reachable/(1.0+float(tail)*0.29))
+	var gap := minf(preferred_gap,(reachable-first)/float(maxi(1,tail)))
+	var resting := clampf(player.global_position.x+side*(first+float(slot.x)*gap),bounds.x,bounds.y)
+	if slot.x > 0 and absf(resting-position.x)>1.0:
+		# Do not walk through the unit in front of this slot. This also
+		# decongests fixed spawn points as they march into formation.
+		for peer in get_tree().get_nodes_in_group(&"training_boss"):
+			if peer == self or peer.get_parent()!=get_parent() or peer.hp<=0 or not peer.has_method(&"encounter_role"):
+				continue
+			if not peer.wave_participant or (peer.world_variant==GRYPHON)!=air:
+				continue
+			var offset: float = (position.x-peer.position.x)*side
+			if offset>=0.0 and offset<gap and (peer.position.x-player.position.x)*side>=0.0:
+				resting = clampf(player.global_position.x + side*maxf((resting-player.global_position.x)*side,(peer.position.x-player.global_position.x)*side+gap),bounds.x,bounds.y)
+	var delta_x := resting-position.x
+	var desired := clampf(delta_x*4.7,-pace,pace)
+	var before := position.x
+	approach_speed = move_toward(approach_speed,desired,dt*(410.0 if air else 510.0))
+	position.x = clampf(position.x+approach_speed*dt,bounds.x,bounds.y)
+	var travelled := absf(position.x-before)
+	moving = travelled>0.025
+	if not air:
+		stride = fposmod(stride+travelled/55.0,1.0)
 
 func _lancer_step(dt: float, dx: float) -> void:
 	match mode:
@@ -374,9 +434,22 @@ func _lancer_step(dt: float, dx: float) -> void:
 				attack_style = RUNE_BLADE
 				_prepare_power()
 				mode = SLAM_READY
+			elif wave_participant:
+				var slot := _formation_slot(dx,false)
+				var stance := choose_ground_attack(absf(dx),-player.get_real_velocity().x*facing,player.is_crouching)
+				var reach := 78.0 if stance==SHIELD_BASH else 123.0 if stance==LOW_SWEEP else _lance_reach()
+				var backs_to_wall := (dx>=0.0 and position.x-ground_min<2.0) or (dx<0.0 and ground_max-position.x<2.0)
+				var has_room := absf(dx)>=minf(56.0,reach*0.54) or backs_to_wall
+				if slot.x==0 and has_room and absf(dx)<=reach*0.82 and _in_lance_height() and _has_attack_slot():
+					approach_speed = 0.0
+					attack_style = stance
+					mode = SLAM_READY
+					clock = 0.0
+				else:
+					_move_wave_slot(dt,dx,slot,false,95.0 if world_variant==ARMORED else 116.0)
 			elif absf(dx)>_lance_reach()*0.76:
 				var pace := 79.0 if world_variant==ARMORED else 108.0
-				approach_speed = move_toward(approach_speed,facing*_ground_wave_pace(dx,pace),dt*510.0)
+				approach_speed = move_toward(approach_speed,facing*pace,dt*510.0)
 				var before := position.x
 				position.x = clampf(position.x+approach_speed*dt,ground_min,ground_max)
 				var travelled := absf(position.x-before)
@@ -392,6 +465,7 @@ func _lancer_step(dt: float, dx: float) -> void:
 					clock = 0.0
 		SLAM_READY:
 			if clock >= _lance_windup():
+				_wave_after_attack()
 				mode = SLAM_RECOVER
 				clock = 0.0
 				if attack_style == RUNE_BLADE:
@@ -431,6 +505,10 @@ func _gryphon_step(dt: float, dx: float) -> void:
 					clock = 0.0
 				else:
 					_start_dive(dx)
+			elif wave_participant:
+				var slot := _formation_slot(dx,true)
+				air_rank = slot.x
+				_move_wave_slot(dt,dx,slot,true,139.0)
 			else:
 				var desired := facing*142.0 if absf(dx)>240.0 else (-facing*91.0 if absf(dx)<88.0 else sin(visual_time*3.0)*52.0)
 				approach_speed = move_toward(approach_speed,desired,dt*360.0)
@@ -441,12 +519,14 @@ func _gryphon_step(dt: float, dx: float) -> void:
 				mode = CHARGE_RECOVER if _casting_feather else CHARGE
 				clock = 0.0
 				if _casting_feather:
+					_wave_after_attack()
 					_release_power()
 		CHARGE:
 			_gryphon_dive()
 		CHARGE_RECOVER:
 			if _can_gust() and not gust_resolved and clock >= GUST_WINDUP:
 				gust_resolved = true
+				_wave_after_attack()
 				var lift: float = global_position.y-player.global_position.y
 				if absf(dx)<=GUST_RADIUS and lift>=-10.0 and lift<68.0:
 					player.receive_hit(GUST_DAMAGE,global_position+Vector2(0,-13))
@@ -479,6 +559,7 @@ func _gryphon_dive() -> void:
 		charge_contact = true
 		player.receive_hit(DIVE_DAMAGE,global_position+Vector2(-facing*11.0,-47.0))
 	if progress >= 1.0:
+		_wave_after_attack()
 		mode = CHARGE_RECOVER
 		clock = 0.0
 
@@ -670,7 +751,9 @@ func _update_visual(dt: float) -> void:
 	elif air:
 		picture.modulate = Color.WHITE
 		match mode:
-			PURSUE: target = 88.0+16.0*sin(visual_time*4.0)+absf(approach_speed)*0.09
+			PURSUE:
+				var tier := float(air_rank%2)*39.0 if wave_participant else 0.0
+				target = 88.0+tier+16.0*sin(visual_time*4.0)+absf(approach_speed)*0.09
 			CHARGE_READY:
 				target = 91.0+27.0*smoothstep(0.0,DIVE_WARNING,clock)
 				lean = -facing*0.10

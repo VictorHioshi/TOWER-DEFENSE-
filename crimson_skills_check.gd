@@ -77,7 +77,7 @@ func verify() -> void:
 	by_player(195.0, 100)
 	expect(kit.try_cast(&"ejecucion") and boss.hp == 100, "Execution did not give a warning window.")
 	await ticks(27)
-	expect(boss.hp == 31, "Execution did not award its low-health finisher bonus.")
+	expect(boss.hp == 0, "Execution did not finish the low-health practice target.")
 	await ticks(9)
 
 	expect(kit.try_cast(&"escudo") and kit.shield_left > 4.0, "Shield did not arm.")
@@ -90,6 +90,9 @@ func verify() -> void:
 	expect(player.health == health - 20 and guard_events.size() == 1, "Second hit was incorrectly absorbed.")
 	await ticks(12)
 
+	# Re-arm the practice mannequin so the new genuine Execution kill does
+	# not leave the Burst snapshot with no live target.
+	by_player(220.0, 600)
 	expect(kit.try_cast(&"burst") and kit.burst_left > 8.9 and is_zero_approx(kit.meter), "Burst did not spend all charge.")
 	expect(not kit.try_cast(&"burst"), "Burst was refreshable.")
 	by_player(220.0, 600)
@@ -107,7 +110,8 @@ func verify() -> void:
 	expect(boss.hp + burn_during_dash == 449 and player.global_position.x > before + 80.0, "Crimson dash failed to move or damage exactly once.")
 	await ticks(560)
 	expect(is_zero_approx(kit.burst_left) and not kit.try_cast(&"rafaga") and not kit.try_cast(&"embestida"), "Burst actions stayed active after expiration.")
-	expect(seen.size() == 9, "A gameplay ability did not dispatch its distinct VFX event.")
+	for id in kit.COOLDOWNS:
+		expect(seen.has(id), "A gameplay ability did not dispatch its distinct VFX event: "+String(id))
 	by_player(-300.0, 500)
 	expect(kit.try_cast(&"reticula") and boss.hp == 500 and is_zero_approx(kit.meter), "A missed reticle damaged a boss behind Alise or earned meter.")
 	by_player(170.0, 500)
