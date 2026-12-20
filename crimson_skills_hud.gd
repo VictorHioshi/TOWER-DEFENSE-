@@ -64,6 +64,8 @@ var action_succeeded := false
 var action_outcome := 0
 var refresh_left := 0.0
 var display_hash := 0
+var link_slot := -1
+var link_clock := 0.0
 var pressed_pointer_frame := -1
 var pressed_pointer_slot := -1
 
@@ -205,14 +207,21 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(skills):
 		return
 	selection_left = maxf(0.0, selection_left - delta)
+	link_clock = fposmod(link_clock + delta,0.84)
 	refresh_left -= delta
 	if refresh_left > 0.0:
 		return
 	refresh_left = 0.055
+	var next_link := IDS.find(skills.suggested_link_skill())
+	if not is_slot_visible(next_link):
+		next_link = -1
+	if next_link != link_slot:
+		link_clock = 0.0
+	link_slot = next_link
 	var snapshot := PackedInt32Array([
 		int(skills.meter), int(ceilf(skills.burst_left * 10.0)), int(ceilf(skills.shield_left * 10.0)),
 		int(ceilf(skills.reload_left * 10.0)), int(selection_left > 0.0),
-		int(slot_at(get_local_mouse_position())>=0)
+		int(slot_at(get_local_mouse_position())>=0), link_slot, int(link_clock*35.0) if link_slot>=0 else 0
 	])
 	if skills.has_method(&"cast_lock_reason"):
 		snapshot.append(hash(skills.cast_lock_reason(&"embestida")))
@@ -310,11 +319,17 @@ func _draw_slot(slot: int, font: Font) -> void:
 	var queued: bool = skills.has_method(&"request_input_cast") and skills.queued_skill == IDS[slot]
 	var active: bool = ((slot==2 and skills.reload_left>0.0) or (slot==5 and skills.shield_left>0.0)
 		or (slot==BURST_SLOT and skills.burst_left>0.0))
+	var linked := slot == link_slot and not locked and not queued
 	var focused := slot == hovered_slot or recent or queued
 	var accent := GOLD if slot >= BURST_SLOT else Color("#ffd17d") if slot==2 else Color("#8ee8df") if slot==5 else ROSE
 	var edge := (GOLD if queued else Color("#fc889b")) if recent and action_outcome != 2 else accent
 	var awake := active or focused or not locked
-	_draw_plate(rect, INK.lightened(0.065) if focused else DARK, edge if awake else BORDER, 7.0, 2.1 if active or focused else 1.25)
+	if linked:
+		var pulse := 0.5 + 0.5*cos(link_clock/0.84*TAU)
+		_draw_plate(rect.grow(3), Color.TRANSPARENT, Color("#ffab50",0.35+0.45*pulse), 8.0, 5.0)
+		_draw_plate(rect, Color("#3b222b"), Color("#ffdf91"), 7.0, 2.75)
+	else:
+		_draw_plate(rect, INK.lightened(0.065) if focused else DARK, edge if awake else BORDER, 7.0, 2.1 if active or focused else 1.25)
 	var icon_tint := Color(0.58, 0.51, 0.54) if locked and not active else Color.WHITE
 	var icon_size := 56.0 if slot == BURST_SLOT else 52.0
 	var icon := Rect2(rect.position + Vector2(7.0 if slot == BURST_SLOT else 10.0, 6.0), Vector2(icon_size, icon_size))
@@ -338,12 +353,12 @@ func _draw_slot(slot: int, font: Font) -> void:
 
 	var center_x := rect.get_center().x
 	_draw_centered(font, Vector2(center_x, rect.position.y + 68.0), NAMES[slot], 12, CREAM if not locked else DIM)
-	var status := _status(slot, wait)
+	var status := "ENLACE  ›" if linked else _status(slot, wait)
 	if status.begins_with("ACTIV"):
 		status = status.replace("ACTIVO · ", "ACT. ").replace("ACTIVA · ", "ACT. ")
 	if queued:
 		status = "EN ESPERA"
-	elif recent and action_outcome==0 and wait<=0.0 and not locked:
+	elif not linked and recent and action_outcome==0 and wait<=0.0 and not locked:
 		status = "NO LISTA"
 	var meter := Rect2(icon.end.x-3.0,icon.position.y+4.0,2.0,43.0)
 	if active or wait>0.0:
@@ -356,7 +371,7 @@ func _draw_slot(slot: int, font: Font) -> void:
 		draw_rect(Rect2(meter.position+Vector2(0.0,meter.size.y*(1.0-fraction)),Vector2(2.0,meter.size.y*fraction)),accent)
 	var effect_readout := status.begins_with("CAMPO") or status in ["MARCADO","GIRANDO","CONTRAGOLPE"]
 	_draw_centered(font, Vector2(center_x, rect.position.y + 78.0), status, 9 if status == "CONTRAGOLPE" else 10,
-		accent if active or queued or not locked or effect_readout else DIM)
+		Color("#ffdf91") if linked else (accent if active or queued or not locked or effect_readout else DIM))
 
 func _draw_burst_status(rect: Rect2, font: Font, wait: float, powered: bool) -> void:
 	var text_x := rect.position.x + 72.0

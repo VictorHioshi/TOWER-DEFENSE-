@@ -84,7 +84,11 @@ func _control_overlap() -> int:
 # These are the real route inputs, not the numbered powers. Only one
 # button lights up, and only after an attack actually connects.
 func recommended_combo_action() -> StringName:
-	if motor.health <= 0 or motor.combo_ui.left <= 0.0:
+	if motor.health <= 0:
+		return &""
+	if is_instance_valid(motor.crimson_skills) and motor.crimson_skills.marked_enemy() != null:
+		return &"ataque"
+	if motor.combo_ui.left <= 0.0:
 		return &""
 	if motor.mastery_enabled:
 		if motor.combo_ui.phase == 1:

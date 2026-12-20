@@ -46,6 +46,8 @@ const COOLDOWNS := {
 
 var meter := 60.0
 var burst_left := 0.0
+var _volley_followup_left := 0.0
+var _burst_volley_used := false
 # One snapshot shared by the timed status and the existing CrimsonArt pass.
 # No per-enemy scenes, spawns or timers.
 var burn_targets: Dictionary = {}
@@ -234,6 +236,25 @@ func skill_equipped(id: StringName) -> bool:
 	var index := BASE_SKILLS.find(id)
 	return index < 0 or not motor.fixed_weapon_loadout() or index in motor.equipped_skill_slots
 
+# HUD advice only. The same input, cooldown and damage rules still apply.
+func suggested_link_skill() -> StringName:
+	if queued_skill != &"" or motor.health <= 0:
+		return &""
+	if burst_left > 0.0:
+		if _volley_followup_left > 0.0 and cast_lock_reason(&"embestida").is_empty():
+			return &"embestida"
+		if not _burst_volley_used and cast_lock_reason(&"rafaga").is_empty():
+			return &"rafaga"
+	if reload_left > 0.0 and _reticle_index < 0 and marked_enemy() == null and cast_lock_reason(&"reticula").is_empty():
+		return &"reticula"
+	if scorch_left > 0.0 and motor.global_position.distance_to(scorch_at+Vector2(0,52)) <= SCORCH_RADIUS and cast_lock_reason(&"danza").is_empty():
+		return &"danza"
+	return &""
+
+func confirm_volley_damage() -> void:
+	if burst_left > 0.0:
+		_volley_followup_left = 1.7
+
 # Direct callers keep strict single-attempt semantics; only an actual input may queue.
 func cast_lock_reason(id: StringName) -> String:
 	if not COOLDOWNS.has(id):
@@ -363,8 +384,12 @@ func try_cast(id: StringName, input_assist := false) -> bool:
 		&"burst":
 			meter = 0.0
 			burst_left = BURST_DURATION
+			_burst_volley_used = false
+			_volley_followup_left = 0.0
 			_ignite_arena()
 		&"rafaga":
+			_burst_volley_used = true
+			_volley_followup_left = 0.0
 			origin = muzzle
 			at = muzzle + Vector2(direction * 460.0, 0)
 			# Only sample an aim point at cast time; the twin paths can still miss.
@@ -379,6 +404,7 @@ func try_cast(id: StringName, input_assist := false) -> bool:
 			_spawn_charged_shot(rafaga_nozzles[1], muzzle.y + 7.0, direction, muzzle.x, at + Vector2(0,7.0))
 			_cannon_recoils(true)
 		&"embestida":
+			_volley_followup_left = 0.0
 			at = center + Vector2(direction * 205.0, 0)
 			_dash_at = center + Vector2(0,-31.0)
 			_dash_left = 0.24
@@ -613,6 +639,7 @@ func _physics_process(delta: float) -> void:
 	# Tick nine must land before the existing Burst timer is decremented to zero.
 	_update_burn(delta)
 	burst_left = maxf(0.0, burst_left - delta)
+	_volley_followup_left = maxf(0.0, _volley_followup_left - delta)
 	shield_left = maxf(0.0, shield_left - delta)
 	if shield_left <= 0.0:
 		shield_charges = 0

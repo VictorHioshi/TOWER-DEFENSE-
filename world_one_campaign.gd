@@ -3,6 +3,7 @@ extends Node2D
 const DREARIA := preload("res://training.tscn")
 const STAGE_LAYOUT := preload("res://world_one_stage.gd")
 const PROGRESS_PANEL := preload("res://alise_progression_panel.gd")
+const LOBBY := preload("res://world_one_lobby.gd")
 const FINALE := preload("res://plaza_final_golem.gd")
 const FINALE_MAP := 4
 const PRACTICE_TARGETS := ["Catedral", "Lancero", "Acorazado", "Grifo"]
@@ -36,6 +37,10 @@ const ACTIVE_CAP := 2
 const PATROL_RECOVER := 0.40
 const GOLD := Color("#e8b67f")
 const PALE := Color("#fff0d9")
+@export var start_in_lobby := false
+var lobby: Control
+var combat_menu_back: Button
+var lobby_hud: VBoxContainer
 var current_map := -1
 # Test fixtures may opt out of the new equipment rules without changing production.
 var weapon_specializations_enabled := true
@@ -108,7 +113,10 @@ class TrailMark extends Node2D:
 
 func _ready() -> void:
 	make_hud()
-	play_map(1)
+	if start_in_lobby:
+		_open_lobby()
+	else:
+		play_map(1)
 
 func make_hud() -> void:
 	var layer := CanvasLayer.new()
@@ -140,6 +148,7 @@ func make_hud() -> void:
 	dock.offset_left = 286
 	dock.offset_right = 620
 	dock.offset_top = 12
+	lobby_hud = dock
 	dock.alignment = BoxContainer.ALIGNMENT_CENTER
 	title_label = note("",15,GOLD)
 	dock.add_child(title_label)
@@ -189,7 +198,7 @@ func make_hud() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation",10)
 	margin.add_child(col)
-	col.add_child(note("MENÚ PRINCIPAL  ·  MUNDO I",22,GOLD))
+	col.add_child(note("MAPAS  ·  MUNDO I",22,GOLD))
 	col.add_child(note("Selecciona una etapa  ·  M para volver",14,PALE))
 	for i in range(MAPS.size()):
 		var caption := "Entrenamiento  ·  Probar armas y poderes" if i==0 else "%s   ·   %s" % [MAPS[i][0],MAPS[i][1]]
@@ -213,12 +222,58 @@ func make_hud() -> void:
 	close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	close.pressed.connect(toggle_menu)
 	footer.add_child(close)
+	combat_menu_back = close
+	if start_in_lobby:
+		var home := button("Inicio  ·  Salir de esta partida")
+		home.name = "ReturnToLobby"
+		home.pressed.connect(func(): call_deferred("_open_lobby"))
+		col.add_child(home)
+		menu.offset_bottom += 36
 	menu.hide()
 	progression_panel = PROGRESS_PANEL.new()
 	frame.add_child(progression_panel)
 	progression_panel.prepare(self)
 	_build_finale_reward(frame)
 	_build_practice(frame)
+	if start_in_lobby:
+		lobby = LOBBY.new()
+		frame.add_child(lobby)
+		lobby.setup(self)
+		frame.move_child(lobby,0)
+		lobby.hide()
+
+func _open_lobby() -> void:
+	if is_instance_valid(arena):
+		remove_child(arena)
+		arena.queue_free()
+		arena = null
+	var manager := get_node_or_null("/root/VFXManager")
+	if is_instance_valid(manager):
+		manager.reset_effects()
+	current_map = -1
+	lobby_hud.hide()
+	xp_toast.hide()
+	menu.hide()
+	practice_panel.hide()
+	progression_panel.hide()
+	reward_panel.hide()
+	lobby.show_home()
+	_sync_lobby()
+
+func _open_lobby_maps() -> void:
+	if is_instance_valid(lobby) and lobby.visible and lobby.selected_hero == &"alise":
+		toggle_menu()
+
+func _sync_lobby() -> void:
+	if not is_instance_valid(lobby):
+		return
+	var at_title := current_map < 0
+	lobby_hud.visible = not at_title
+	lobby.visible = at_title
+	lobby.set_modal(menu.visible or practice_panel.visible or progression_panel.visible)
+	combat_menu_back.text = "Volver a selección" if at_title else "Volver al juego"
+	menu.find_child("ReturnToLobby",true,false).visible = not at_title
+	progression_panel.find_child("CloseProgression",true,false).text = "Volver al inicio" if at_title else "Volver al juego  ·  P"
 
 func _build_practice(frame: Control) -> void:
 	practice_panel = PanelContainer.new()
@@ -292,7 +347,7 @@ func _open_practice() -> void:
 
 func _close_practice() -> void:
 	practice_panel.hide()
-	menu.visible = current_map!=0
+	menu.visible = current_map>0
 	_update_arena_pause()
 
 func _refresh_practice() -> void:
@@ -436,6 +491,7 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _update_arena_pause() -> void:
+	_sync_lobby()
 	if not is_instance_valid(arena):
 		return
 	var overlay_open: bool = menu.visible or (is_instance_valid(practice_panel) and practice_panel.visible) or (is_instance_valid(progression_panel) and progression_panel.visible) or (is_instance_valid(reward_panel) and reward_panel.visible)
@@ -446,6 +502,12 @@ func _update_arena_pause() -> void:
 	arena.process_mode = Node.PROCESS_MODE_DISABLED if overlay_open else Node.PROCESS_MODE_INHERIT
 
 func toggle_menu() -> void:
+	if current_map < 0 and is_instance_valid(lobby) and lobby.selected_hero == &"":
+		progression_panel.hide()
+		practice_panel.hide()
+		lobby.show_roster()
+		_sync_lobby()
+		return
 	if reward_panel.visible:
 		_close_finale_reward()
 	if practice_panel.visible:
@@ -485,6 +547,9 @@ func play_map(index: int) -> void:
 	if is_instance_valid(manager):
 		manager.reset_effects()
 	current_map = index
+	if is_instance_valid(lobby):
+		lobby.hide()
+		lobby_hud.show()
 	practice_button.visible = index==0
 	_refresh_progress_button()
 	practice_panel.hide()

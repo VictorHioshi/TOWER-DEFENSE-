@@ -152,6 +152,8 @@ func _physics_process(delta: float) -> void:
 			if is_instance_valid(presenter):
 				presenter.cannon_fire_number(boss,impact_at,dealt,direction,_critical)
 		elif dealt > 0:
+			if crimson_enhanced and is_instance_valid(skill_source):
+				skill_source.confirm_volley_damage()
 			if can_use_link:
 				combo_source.accept(boss,kind,combo_airborne,combo_serial,finisher)
 				if finisher:
