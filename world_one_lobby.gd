@@ -154,9 +154,9 @@ func show_roster() -> void:
 	select_button = _action("ConfirmHero","Ir a selección de mapa   ›",director._open_lobby_maps)
 	_action("RosterBack","Volver al inicio",show_home)
 	select_button.disabled = selected_hero != &"alise"
-	choose.text = "✓  Alise  ·  Pistolera" if not select_button.disabled else choose.text
+	choose.text = "Alise  ·  Seleccionada" if not select_button.disabled else choose.text
 
 func _select_alise() -> void:
 	selected_hero = &"alise"
-	(actions.get_node("SelectAlise") as Button).text = "✓  Alise  ·  Pistolera"
+	(actions.get_node("SelectAlise") as Button).text = "Alise  ·  Seleccionada"
 	select_button.disabled = false

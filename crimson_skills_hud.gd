@@ -212,7 +212,7 @@ func _process(delta: float) -> void:
 	if refresh_left > 0.0:
 		return
 	refresh_left = 0.055
-	var next_link := IDS.find(skills.suggested_link_skill())
+	var next_link := IDS.find(skills.suggested_link_skill()) if skills.has_method(&"suggested_link_skill") else -1
 	if not is_slot_visible(next_link):
 		next_link = -1
 	if next_link != link_slot:
