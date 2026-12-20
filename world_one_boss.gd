@@ -42,7 +42,12 @@ const DIVE_LINE_HEIGHT := 22.0
 const AIR_INK := Color("#69dcff")
 const GOLD_ART := Color("#ffd87e")
 var world_variant := KNIGHT
-var picture: Sprite2D
+enum { STAB, LOW_SWEEP, SHIELD_BASH }
+var attack_style := STAB
+var resolved_swings := 0
+var air_press := false
+static var shared_skin: ArrayMesh
+var picture: MeshInstance2D
 var key_material: ShaderMaterial
 var flight_height := 0.0
 var roam_min := -420.0
@@ -78,6 +83,9 @@ func configure_world_variant(variant: int, vitality := 0, special := false) -> v
 	stride = 0.0
 	approach_speed = 0.0
 	guard_glint = 0.0
+	attack_style = STAB
+	resolved_swings = 0
+	air_press = false
 	gust_resolved = false
 	flight_height = 86.0 if world_variant == GRYPHON else 0.0
 	if is_instance_valid(picture):
@@ -113,9 +121,37 @@ func variant_name() -> String:
 	return "LANCERO DE MARFIL"
 
 func _lance_windup() -> float:
+	if attack_style == SHIELD_BASH:
+		return 0.52
+	if attack_style == LOW_SWEEP:
+		return 0.72
 	return ELITE_WARNING if elite else GUARD_WARNING if world_variant==ARMORED else LANCE_WARNING
+
 func _lance_reach() -> float:
+	if attack_style == SHIELD_BASH:
+		return 78.0
+	if attack_style == LOW_SWEEP:
+		return 123.0
 	return ELITE_REACH if elite else GUARD_REACH if world_variant==ARMORED else LANCE_RANGE
+
+func choose_ground_attack(distance: float,closing_speed: float,crouched: bool) -> int:
+	if elite:
+		return STAB
+	if world_variant == ARMORED:
+		return SHIELD_BASH if distance < 63.0 else STAB
+	elif crouched or closing_speed > 130.0 or (resolved_swings>0 and resolved_swings%3==2):
+		return LOW_SWEEP
+	return STAB
+
+func _attack_damage() -> int:
+	if attack_style == SHIELD_BASH:
+		return 10
+	if attack_style == LOW_SWEEP:
+		return 9
+	return 17 if elite else 13 if world_variant==ARMORED else LANCE_DAMAGE
+
+func _can_gust() -> bool:
+	return air_press or empowered_dive()
 func armor_protecting() -> bool:
 	return world_variant==ARMORED and hp>0 and mode!=SLAM_RECOVER
 
@@ -144,7 +180,8 @@ func _ready() -> void:
 	health_bar.max_value = max_health()
 	health_bar.hide() # Esbirros use an unobtrusive world-space health pip.
 	_update_hud()
-	picture = Sprite2D.new()
+	picture = MeshInstance2D.new()
+	picture.mesh = _skin_mesh()
 	picture.name = "BossIllustration"
 	picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	key_material = ShaderMaterial.new()
@@ -154,9 +191,37 @@ func _ready() -> void:
 	_install_portrait()
 	_update_visual(0.0)
 
+static func _skin_mesh() -> ArrayMesh:
+	if shared_skin != null:
+		return shared_skin
+	# 24×24 reusable quads give the vertex rig enough control near
+	# knees, shoulders and wing joints; all opponents share one mesh.
+	const CELLS := 24
+	var verts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for y in range(CELLS+1):
+		for x in range(CELLS+1):
+			var uv := Vector2(x,y)/float(CELLS)
+			uvs.append(uv)
+			verts.append((uv-Vector2.ONE*0.5)*1024.0)
+	for y in CELLS:
+		for x in CELLS:
+			var base := y*(CELLS+1)+x
+			indices.append_array(PackedInt32Array([base,base+1,base+CELLS+1,base+1,base+CELLS+2,base+CELLS+1]))
+	var data := []
+	data.resize(Mesh.ARRAY_MAX)
+	data[Mesh.ARRAY_VERTEX] = verts
+	data[Mesh.ARRAY_TEX_UV] = uvs
+	data[Mesh.ARRAY_INDEX] = indices
+	shared_skin = ArrayMesh.new()
+	shared_skin.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
+	return shared_skin
+
 func _install_portrait() -> void:
 	var art_index := GRYPHON if world_variant==GRYPHON else KNIGHT
 	picture.texture = PORTRAITS[art_index]
+	key_material.set_shader_parameter("is_gryphon",world_variant==GRYPHON)
 	key_material.set_shader_parameter("backdrop", BACKDROPS[art_index])
 	key_material.set_shader_parameter("silhouette",MATTES[art_index])
 
@@ -233,6 +298,7 @@ func _lancer_step(dt: float, dx: float) -> void:
 			else:
 				approach_speed = 0.0
 				if _in_lance_height() and _has_attack_slot():
+					attack_style = choose_ground_attack(absf(dx),-player.get_real_velocity().x*facing,player.is_crouching)
 					mode = SLAM_READY
 					clock = 0.0
 		SLAM_READY:
@@ -241,10 +307,12 @@ func _lancer_step(dt: float, dx: float) -> void:
 				clock = 0.0
 				var along := dx*facing
 				if along >= -14.0 and along <= _lance_reach() and _in_lance_height():
-					player.receive_hit(17 if elite else 13 if world_variant==ARMORED else LANCE_DAMAGE,global_position+Vector2(facing*17.0,-42.0))
+					player.receive_hit(_attack_damage(),global_position+Vector2(facing*17.0,-42.0))
+				resolved_swings += 1
 		SLAM_RECOVER:
 			if clock >= (ELITE_RECOVERY if elite else GUARD_RECOVERY if world_variant==ARMORED else LANCE_RECOVERY):
 				mode = PURSUE
+				attack_style = STAB
 				clock = 0.0
 
 func _in_lance_height() -> bool:
@@ -257,7 +325,14 @@ func _gryphon_step(dt: float, dx: float) -> void:
 			if absf(dx)>12.0:
 				facing = signf(dx)
 			if charge_cooldown <= 0.0 and absf(dx)<470.0 and _has_attack_slot():
-				_start_dive(dx)
+				if absf(dx)<75.0 and global_position.y-player.global_position.y<67.0:
+					air_press = true
+					charge_cooldown = 2.8
+					gust_resolved = false
+					mode = CHARGE_RECOVER
+					clock = 0.0
+				else:
+					_start_dive(dx)
 			else:
 				var desired := facing*142.0 if absf(dx)>240.0 else (-facing*91.0 if absf(dx)<88.0 else sin(visual_time*3.0)*52.0)
 				approach_speed = move_toward(approach_speed,desired,dt*360.0)
@@ -270,16 +345,18 @@ func _gryphon_step(dt: float, dx: float) -> void:
 		CHARGE:
 			_gryphon_dive()
 		CHARGE_RECOVER:
-			if empowered_dive() and not gust_resolved and clock >= GUST_WINDUP:
+			if _can_gust() and not gust_resolved and clock >= GUST_WINDUP:
 				gust_resolved = true
 				var lift: float = global_position.y-player.global_position.y
 				if absf(dx)<=GUST_RADIUS and lift>=-10.0 and lift<68.0:
 					player.receive_hit(GUST_DAMAGE,global_position+Vector2(0,-13))
 			if clock >= DIVE_RECOVERY:
 				mode = PURSUE
+				air_press = false
 				clock = 0.0
 
 func _start_dive(dx: float) -> void:
+	air_press = false
 	charge_origin = position.x
 	charge_finish = clampf(position.x + facing*clampf(absf(dx)+59.0,168.0,360.0), roam_min,roam_max)
 	charge_contact = false
@@ -333,7 +410,7 @@ func forecast_progress() -> float:
 		return clampf(clock/_lance_windup(),0.0,1.0) if mode==SLAM_READY else -1.0
 	if mode == CHARGE_READY:
 		return clampf(clock/DIVE_WARNING,0.0,1.0)
-	if empowered_dive() and mode==CHARGE_RECOVER and not gust_resolved:
+	if _can_gust() and mode==CHARGE_RECOVER and not gust_resolved:
 		return clampf(clock/GUST_WINDUP,0.0,1.0)
 	return -1.0
 
@@ -422,8 +499,11 @@ func _update_hud() -> void:
 			cue = "ESTOCADA DEL CENTINELA  ·  SALTA O RETROCEDE"
 			color = ELITE_INK
 		else:
-			cue = "GOLPE ACORAZADO  ·  SALTA O RETROCEDE" if world_variant==ARMORED else "LANZA A RAS DE SUELO  ·  SALTA O RETROCEDE"
-	elif mode==CHARGE_RECOVER and empowered_dive() and not gust_resolved:
+			match attack_style:
+				SHIELD_BASH: cue = "EMPUJE DE PLACAS  ·  RETROCEDE"
+				LOW_SWEEP: cue = "BARRIDO BAJO  ·  SALTA"
+				_: cue = "GOLPE ACORAZADO  ·  SALTA O RETROCEDE" if world_variant==ARMORED else "ESTOCADA  ·  SALTA O RETROCEDE"
+	elif mode==CHARGE_RECOVER and _can_gust() and not gust_resolved:
 		cue = "RÁFAGA DE VIENTO  ·  SALTA O RETROCEDE"
 		color = AIR_INK
 	elif (mode == SLAM_RECOVER and clock>0.18) or mode == CHARGE_RECOVER:
@@ -472,8 +552,57 @@ func _update_visual(dt: float) -> void:
 	picture.position = Vector2(x_bias+lunge,-(75.0 if air else 78.0 if world_variant==ARMORED else 69.0)-flight_height+footwork)
 	picture.rotation = lean
 	picture.scale = Vector2(-facing*art_scale*magnify.x,art_scale*magnify.y)
-	key_material.set_shader_parameter("wing_flex",sin(visual_time*12.0)*(0.019 if mode==CHARGE_RECOVER else 0.045) if air else 0.0)
+	key_material.set_shader_parameter("grounded_pose",grounded_pose())
+	key_material.set_shader_parameter("flight_pose",flight_pose())
 	key_material.set_shader_parameter("flash_amount",clampf(flash*4.2,0.0,0.60))
+
+func grounded_pose() -> Vector4:
+	if world_variant == GRYPHON:
+		return Vector4.ZERO
+	var pace := sin(stride*TAU)
+	var walking := 1.0 if moving else 0.0
+	var front := pace*0.33*walking
+	var rear := -pace*0.33*walking
+	var arm := sin(stride*TAU-0.7)*0.13*walking
+	var brace := -pace*0.24*walking
+	if mode == SLAM_READY:
+		var wind := smoothstep(0.0,_lance_windup(),clock)
+		front = -0.19*wind
+		rear = 0.19*wind
+		arm = (-0.48 if attack_style==LOW_SWEEP else -0.27)*wind
+		brace = (0.60 if attack_style==SHIELD_BASH else 0.31)*wind
+	elif mode == SLAM_RECOVER:
+		var strike := 1.0-smoothstep(0.11,0.54,clock)
+		front = 0.38*strike
+		rear = -0.29*strike
+		arm = (0.16 if attack_style==SHIELD_BASH else 0.62)*strike
+		brace = (-0.50 if attack_style==SHIELD_BASH else -0.16)*strike
+	if hp <= 0:
+		var collapse := smoothstep(0.0,0.50,clock)
+		return Vector4(-0.65,0.42,-0.20,-0.43)*collapse
+	brace += guard_glint*1.9
+	return Vector4(front,rear,arm,brace)
+
+func flight_pose() -> Vector4:
+	if world_variant != GRYPHON:
+		return Vector4.ZERO
+	var phase := visual_time*10.7
+	var flap := sin(phase)
+	var opposite := sin(phase+0.42)
+	if hp <= 0:
+		var slump := smoothstep(0.0,0.56,clock)
+		return Vector4(-0.54,0.65,0.42,-0.15)*slump
+	match mode:
+		CHARGE_READY:
+			var tuck := smoothstep(0.0,DIVE_WARNING,clock)
+			return Vector4(-0.34*tuck+flap*0.20,0.36*tuck-opposite*0.24,0.33*tuck,0.19*flap)
+		CHARGE:
+			var rake := sin(clampf(clock/DIVE_DURATION,0.0,1.0)*PI)
+			return Vector4(-0.65*rake,0.65*rake,-0.66*rake,0.25*rake)
+		CHARGE_RECOVER:
+			var shock := sin(clampf(clock/GUST_WINDUP,0.0,1.0)*PI)
+			return Vector4(0.32*shock+0.12,-0.26*shock-0.08,0.21*shock,0.19*flap)
+	return Vector4(flap*0.43,-opposite*0.49,0.14*flap,0.24*opposite)
 
 func _power_silhouettes() -> void:
 	if hp <= 0:

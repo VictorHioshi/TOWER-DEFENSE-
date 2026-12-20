@@ -4,6 +4,9 @@ signal motion_changed(state: StringName)
 const SPEED := 390.0
 const SPRINT_SPEED := 312.0
 const SPRINT_KNEE := 0.66
+const AIR_SPEED := 256.0
+const AIR_TURN := 1560.0
+const AIR_BRAKE := 2420.0
 const GRAVITY := 1900.0
 const DASH_TIME := 0.18
 const FIRST_JUMP_SPEED := 760.0
@@ -30,6 +33,8 @@ var shot_count := 0
 var health := 100
 var hurt_left := 0.0
 var combat_fx: Node2D
+var combo_ui := preload("res://alise_combo.gd").new()
+var combat_sound := preload("res://alise_combat_sound.gd").new()
 @onready var hd_visual: Node2D = get_node_or_null("HDVisual")
 @onready var crimson_skills: Node = get_node_or_null("CrimsonSkills")
 @onready var body_collider: CollisionShape2D = $Collision
@@ -39,6 +44,13 @@ var standing_shape_transform: Transform2D
 var crouching_shape_transform: Transform2D
 
 func _ready() -> void:
+	add_child(combo_ui)
+	add_child(combat_sound)
+	if is_instance_valid(crimson_skills):
+		crimson_skills.reticle_round.connect(_power_reticle)
+		crimson_skills.shield_guarded.connect(_power_shield)
+		crimson_skills.ability_fx.connect(_power_release)
+		crimson_skills.ascuas_impact.connect(_power_ascuas)
 	standing_capsule = body_collider.shape as CapsuleShape2D
 	crouch_capsule = standing_capsule.duplicate() as CapsuleShape2D
 	crouch_capsule.height = CROUCH_HEIGHT
@@ -48,6 +60,22 @@ func _ready() -> void:
 	combat_fx = preload("res://combat_fx.gd").new()
 	combat_fx.set_camera(get_node_or_null("Camera2D") as Camera2D)
 	get_parent().add_child.call_deferred(combat_fx)
+func _power_reticle(_launch: Vector2, _impact: Vector2, _direction: float, index: int, hit: bool) -> void:
+	if index == 3 and hit:
+		combat_sound.cue(4)
+
+func _power_shield(_point: Vector2, _direction: float) -> void:
+	combat_sound.cue(5)
+
+func _power_ascuas() -> void:
+	combat_sound.cue(6)
+
+func _power_release(id: StringName, _origin: Vector2, _target: Vector2, _direction: float) -> void:
+	if id == &"burst":
+		combat_sound.cue(7)
+	elif id == &"rafaga" or id == &"embestida":
+		combat_sound.cue(8)
+
 func receive_hit(amount: int, source: Vector2 = Vector2.INF) -> void:
 	if hurt_left > 0.0 or dash_left > 0.0:
 		return
@@ -57,6 +85,8 @@ func receive_hit(amount: int, source: Vector2 = Vector2.INF) -> void:
 	if amount > 0 and progression != null:
 		var in_burst: bool = is_instance_valid(crimson_skills) and crimson_skills.burst_left > 0.0
 		amount = progression.incoming_damage(amount, in_burst)
+	if amount > 0:
+		combo_ui.clear()
 	health = maxi(0, health - amount)
 	hurt_left = 0.8
 	if is_instance_valid(combat_fx) and combat_fx.is_inside_tree():
@@ -88,6 +118,10 @@ func fire() -> void:
 	bullet.kind = weapon
 	bullet.infernal_round = is_instance_valid(crimson_skills) and crimson_skills.reload_left > 0.0
 	bullet.skill_source = crimson_skills
+	bullet.combo_source = combo_ui
+	bullet.combo_serial = shot_count
+	bullet.combo_airborne = not is_on_floor()
+	combat_sound.cue(weapon)
 	get_parent().add_child(bullet)
 	var muzzle := global_position + Vector2(facing * (48.0 if weapon == 1 else 40.0), -25.0 + (CROUCH_MUZZLE_DROP if is_crouching else 0.0))
 	var visual_muzzle := muzzle
@@ -229,6 +263,7 @@ func _physics_process(delta: float) -> void:
 		if global_position.y >= _drop_restore_y or _drop_timeout <= 0.0:
 			_restore_drop_floor()
 	hurt_left = maxf(0.0, hurt_left - delta)
+	combo_ui.step(delta)
 	var axis := Input.get_axis("ui_left", "ui_right")
 	if absf(touch_axis) > 0.15:
 		axis = signf(touch_axis) * clampf((absf(touch_axis)-0.15)/0.85,0.0,1.0)
@@ -291,17 +326,23 @@ func _physics_process(delta: float) -> void:
 		_set_motion(&"dash")
 	else:
 		var grounded := is_on_floor() and not started_drop
-		var target_speed := move_speed_for_axis(axis) if grounded else axis * SPEED
+		var target_speed := move_speed_for_axis(axis) if grounded else axis * AIR_SPEED
+		# Remove residual dash or run velocity on return to normal air steering.
+		# Dash itself, coyote timing and the vertical jump arc are unchanged.
+		if not grounded:
+			velocity.x = clampf(velocity.x, -AIR_SPEED, AIR_SPEED)
 		if is_crouching:
 			# An intentional crouch stays planted. If there's real low
 			# headroom after releasing Down, steer out in the short capsule
 			# instead of getting trapped in a pose that cannot stand or move.
 			target_speed = clampf(target_speed,-FORCED_CROUCH_SPEED,FORCED_CROUCH_SPEED) if not wants_crouch else 0.0
-		velocity.x = move_toward(velocity.x,target_speed,delta * (2600.0 if grounded else 1500.0))
+		var acceleration := 2600.0 if grounded else (AIR_BRAKE if absf(axis) < 0.01 else AIR_TURN)
+		velocity.x = move_toward(velocity.x,target_speed,delta * acceleration)
 		velocity.y = minf(velocity.y + GRAVITY * delta, 1000.0)
 		if jump_buffer > 0.0 and not is_crouching:
 			if coyote > 0.0:
 				velocity.y = -FIRST_JUMP_SPEED
+				velocity.x = clampf(velocity.x, -AIR_SPEED, AIR_SPEED)
 				coyote = 0.0
 				jump_buffer = 0.0
 			elif air_jump and not is_on_floor():

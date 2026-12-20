@@ -37,7 +37,11 @@ var reticle_recoil_age := INF
 var reticle_round_index := -1
 const SHARED_HIT_FLASH := preload("res://vfx/enemy_flash.gdshader")
 const BURST_PALETTE := preload("res://assets/crimson/alise_burst_palette.gdshader")
+const CHARACTER_GRADE := preload("res://assets/alise/alise_character_grade.gdshader")
+var grade_material: ShaderMaterial
 var burst_material: ShaderMaterial
+var silk_lag := Vector2.ZERO
+var _last_silk_velocity := Vector2.ZERO
 var is_burst_form := false
 @onready var burst_skills: Node = get_node_or_null("../CrimsonSkills")
 
@@ -226,6 +230,9 @@ func _ready() -> void:
 	visibility_changed.connect(_release_hidden_legacy_atlas)
 	burst_material = ShaderMaterial.new()
 	burst_material.shader = BURST_PALETTE
+	grade_material = ShaderMaterial.new()
+	grade_material.shader = CHARACTER_GRADE
+	material = grade_material
 	if is_instance_valid(burst_skills):
 		burst_skills.ability_fx.connect(_on_skill_cast)
 		if burst_skills.has_signal(&"reticle_round"):
@@ -453,7 +460,7 @@ func _update_burst_attire(dt: float) -> void:
 	else:
 		burst_hover_offset = move_toward(burst_hover_offset, target, dt*(99.0 if needs_hover else 195.0))
 	var has_redrawn_cel := (needs_hover and not uses_cast_sprite()) or sprite_state == "dash"
-	var desired: Material = burst_material if is_burst_form and not has_redrawn_cel else null
+	var desired: Material = burst_material if is_burst_form and not has_redrawn_cel else grade_material
 	if material is ShaderMaterial and material.shader == SHARED_HIT_FLASH and not is_burst_form:
 		return # The existing VFXManager owns and restores this brief flash.
 	if material != desired:
@@ -521,6 +528,12 @@ func _update_travel_visual(dt: float, speed: float, dashing: bool) -> void:
 	else:
 		_cloth_speed = speed_fraction
 		cloth_lag = 0.0
+	var axis := Vector2(speed, motor.velocity.y)
+	var impulse := (axis - _last_silk_velocity) / maxf(dt, 0.001)
+	var wind := Vector2(clampf(speed / 180.0 + impulse.x / 700.0,-3.8,4.6),
+		clampf(-axis.y / 135.0 - impulse.y / 2300.0,-4.0,4.0))
+	silk_lag = silk_lag.lerp(wind,1.0-exp(-dt*11.0))
+	_last_silk_velocity = axis
 	_travel_speed = speed
 
 func _ground_clip(speed_ratio: float, firing: bool) -> String:
@@ -733,6 +746,18 @@ func travel_deform_at(local: Vector2, pelvis_y: float = 94.0) -> Vector2:
 	return Vector2(4.8 * travel_lean * upper - 8.0 * cloth_lag * tip,
 		2.5 * absf(travel_lean) * upper + 3.5 * cloth_lag * tip) * travel_gain
 
+func silk_deform_at(point: Vector2) -> Vector2:
+	# Two overlapping fabric regions share the same painted atlas. Their
+	# roots, face, gun muzzle and boot rows are fixed during deformation.
+	var tip := 1.0 - smoothstep(21.0, 66.0, point.x)
+	var hair := tip * smoothstep(15.0,44.0,point.y)*(1.0-smoothstep(77.0,104.0,point.y))
+	var hem := tip * smoothstep(92.0,115.0,point.y)*(1.0-smoothstep(131.0,152.0,point.y))
+	var t := cloth_time
+	return Vector2((-silk_lag.x + sin(t*8.0-point.y*0.07)*1.4)*hair
+		+ (-silk_lag.x*1.18+sin(t*6.0-point.y*0.055-1.45)*1.65)*hem,
+		(silk_lag.y*0.57 + sin(t*7.0-point.x*0.1)*1.32)*hair
+		+ (silk_lag.y*0.82 + sin(t*5.3-point.x*0.085-1.6)*1.8)*hem)
+
 func _fit_gait_head(local: Vector2) -> Vector2:
 	if not _is_walk_clip() and not _is_run_clip():
 		return Vector2.ZERO
@@ -773,7 +798,7 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 		var arm := smoothstep(88.0, 151.0, local.x)
 		# The texture below the pelvis is unchanged, including planted feet.
 		result += Vector2(action.x + action.z * arm, action.y * (0.82 + 0.18 * arm)) * shoulder
-	return result + travel_deform_at(local, pelvis_y) + gait_mesh_offset(local)
+	return result + travel_deform_at(local, pelvis_y) + gait_mesh_offset(local) + silk_deform_at(local)
 
 func hand_weapon_pair(clip: String, frame: int, muzzle_pin: Vector2) -> Vector4:
 	match clip:
@@ -809,8 +834,9 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 	var pitch: float = motor.shot_pitch * (1.0-smoothstep(0.14,0.24,shot_visual_age)) if muzzle != Vector2.ZERO else 0.0
 	var logical_size := Vector2(176, 168)
 	var follows_travel := _has_travel_deform() or _has_hover_deform()
+	var cloth_active := not sprite_state.begins_with("crouch") and (is_hover_clip(sprite_state) or _is_run_clip() or _is_walk_clip() or AIM_MUZZLES.has(sprite_state))
 	var fit_head := _is_walk_clip() or _is_run_clip()
-	if kick <= 0.0001 and not has_cast_deformation() and not follows_travel and not fit_head and not compact:
+	if kick <= 0.0001 and not has_cast_deformation() and not follows_travel and not cloth_active and not fit_head and not compact:
 		draw_texture_rect_region(tex, dest, source)
 	else:
 		var tex_size := tex.get_size()
@@ -825,6 +851,9 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		if compact:
 			columns = HandWeapon.cut_axis(columns,HandWeapon.RUN_RIFLE_MASK,0)
 			rows = HandWeapon.cut_axis(rows,HandWeapon.RUN_RIFLE_MASK,1)
+		if cloth_active:
+			columns = HandWeapon.cut_axis(columns,[Rect2(27.0,43.0,28.0,88.0)],0)
+			rows = HandWeapon.cut_axis(rows,[Rect2(27.0,43.0,28.0,88.0),Rect2(27.0,96.0,28.0,51.0)],1)
 		var vertices := PackedVector2Array()
 		var uv := PackedVector2Array()
 		var colors := PackedColorArray()

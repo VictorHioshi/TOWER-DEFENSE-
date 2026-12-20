@@ -109,7 +109,7 @@ func verify() -> void:
 	check(absf(first_launch + 760.0) < 0.1 and p.air_jump and p.dash_left <= 0.0,
 		"Up launches the original first jump, not a dash")
 	await ticks(21)
-	check(is_equal_approx(p.velocity.x, 390.0), "air steering keeps its original horizontal maximum")
+	check(is_equal_approx(p.velocity.x, MOTOR.AIR_SPEED) and MOTOR.AIR_SPEED < MOTOR.SPRINT_SPEED, "air steering has the tighter lateral cap")
 	press_key(KEY_UP, true)
 	var second_launch := 0.0
 	for _i in range(3):
@@ -126,5 +126,5 @@ func verify() -> void:
 	press_key(KEY_B, false)
 	check(kit.burst_left > 0.0 and kit.meter == 0.0, "B still activates Crimson Burst")
 	if not failed:
-		print("PASS: real arrows/Space/Z/A/B; sprint 312 vs 390, original analog walk/jump/dash and rifle cadence")
+		print("PASS: real arrows/Space/Z/A/B; sprint 312 vs 390, original analog walk, tighter lateral air control, full dash and rifle cadence")
 	quit(1 if failed else 0)

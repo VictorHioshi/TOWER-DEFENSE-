@@ -34,7 +34,7 @@ Dos proyectiles de apoyo salen por cada disparo normal aceptado en Burst y
 siguen su apunte horizontal o elevado sin perseguir objetivos. Cada impacto
 quita 4 PV de fuego sin crítico ni guardia con las estadísticas iniciales (3 base,
 +30% mágico); el número naranja reúne impactos rápidos en el mismo enemigo.
-Ráfaga conserva dos disparos de 26 base (34 de fuego por impacto en Burst sin
+Ráfaga lanza dos disparos de 34 base (44 de fuego por impacto en Burst sin
 crítico ni guardia). Este daño directo se suma a la quemadura del campo.
 Al activar Crimson Burst, los enemigos vivos de la arena en ese momento
 arden durante 9 s. Cada segundo pierden el equivalente al 1,5% de sus PV
@@ -44,3 +44,25 @@ y no se hereda a la siguiente oleada.
 
 El árbol permite mejorar ofensiva, puntería y defensa. Las demás clases tienen
 perfiles de balance pero aún no son personajes jugables.
+
+### Continuidad de combate y final
+
+- El aire limita la velocidad horizontal a 256 px/s y frena al soltar
+  dirección, sin cambiar altura, doble salto, impulso del dash ni velocidad de suelo.
+- Abre un **enlace** al acertar con pistolas desde el suelo. Acierta al mismo
+  enemigo durante el salto y remata con Magnum. El remate añade un 32% al daño
+  del disparo antes de aplicar la defensa del objetivo. El HUD indica el paso
+  siguiente; las balas de apoyo, la quemadura y los fallos no suman pasos.
+- Ráfaga busca un punto alcanzable al momento de lanzar: los dos disparos
+  mejorados parten de sus bocas y pueden fallar si el objetivo esquiva.
+  Embestida tiene un barrido de varias posiciones y toca una sola vez a cada
+  enemigo, incluso en el aire si está dentro de la pasada.
+- El Lancero reacciona a Alise agachada o acercándose con un barrido. El
+  Acorazado elige un golpe frontal a corta distancia y se abre al recuperar.
+  El Grifo decide entre picado y ráfaga en función de la cercanía. Sus mallas
+  animan patas, brazos, alas, cola y armas según la acción, conservando el arte.
+- La Plaza del Sol (1-4) termina con el Gólem del Sol: rompe su primera
+  coraza y aprende a esquivar la segunda fase antes de aprovechar su abertura.
+  Tras la victoria se guarda una elección permanente: **Fuego del Sol** aumenta
+  el bono de magia durante Burst en 20 puntos porcentuales; **Escudo del Sol**
+  bloquea dos golpes y dura 1,8 s más.

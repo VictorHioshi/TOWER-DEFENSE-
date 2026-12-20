@@ -35,7 +35,7 @@ const DURATIONS := {
 	&"reticula": 1.0, &"reticula_tiro": 0.24, &"ascuas": 1.30,
 	&"recarga": 0.82, &"recarga_tiro": 0.16, &"recarga_humo": 0.54, &"danza": 0.68, &"ejecucion": 0.89,
 	&"escudo": 0.60, &"escudo_impact": 0.36, &"burst": 1.10,
-	&"rafaga": 0.51, &"embestida": 0.52, &"canon_tiro": 0.16
+	&"rafaga": 0.51, &"embestida": 0.52, &"embestida_contact": 0.24, &"canon_tiro": 0.16
 }
 # Each palette separates the familiar three forms without a broad screen tint.
 const CANNON_IGNITION_COLORS := [Color("#ffad65"), Color("#fff1a0"), Color("#ff643f")]
@@ -75,6 +75,7 @@ func _ready() -> void:
 	skills.ability_fx.connect(_effect)
 	skills.cannon_volley.connect(_cannon_volley)
 	skills.cannon_hit.connect(_cannon_contact)
+	skills.rush_contact.connect(_rush_contact)
 	skills.shield_guarded.connect(_shield_guarded)
 	skills.infernal_shot.connect(_infernal_shot)
 	skills.reticle_round.connect(_reticle_round)
@@ -87,6 +88,10 @@ func _cannon_contact(at: Vector2, direction: float) -> void:
 	cast_serial += 1
 	_emit(to_local(at), 4, cast_serial, Ink.CINDER, GOLD, Vector2(-direction,-0.24), 0.68, 86.0, 0.22)
 	queue_redraw()
+
+func _rush_contact(at: Vector2, direction: float) -> void:
+	_effect(&"embestida_contact",at,at,direction)
+	_emit(to_local(at),8,cast_serial,Ink.SHARD,GOLD,Vector2(direction,-0.38),1.15,160.0,0.25)
 
 func _shield_guarded(at: Vector2, direction: float) -> void:
 	previous_shield = 0.0
@@ -835,7 +840,8 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 			for i in range(muzzles.size()):
 				var barrel := muzzles[i]
 				var muzzle_fade := 1.0 - smoothstep(0.008,0.135,t)
-				var jet := Vector2(d*lerpf(22.0,86.0,smoothstep(0.0,0.10,t)),0.0)
+				var heading := (b-barrel).normalized()
+				var jet := heading*lerpf(26.0,103.0,smoothstep(0.0,0.10,t))
 				_draw_cannon_shot(barrel,d,int(fx.get("form",0)),t,true)
 				if muzzle_fade > 0.015:
 					flame_ribbon(barrel,barrel+jet*0.47+Vector2(0,11.0),barrel+jet,9.0,muzzle_fade*0.82)
@@ -849,6 +855,11 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 			var form: int = int(fx.get("form",0))
 			for i in range(2):
 				_draw_cannon_shot(a if i==0 else b,d,form,t,false)
+		&"embestida_contact":
+			var crescent := PackedVector2Array([b+Vector2(-15.0*d,-28),b+Vector2(15.0*d,-12),b+Vector2(19.0*d,0),b+Vector2(9.0*d,18)])
+			draw_polyline(crescent,Color(EMBER,fade*0.76),6.0,true)
+			draw_polyline(crescent,Color(GOLD,fade*0.91),2.3,true)
+			flare(b,22.0,fade*0.88,GOLD)
 		&"embestida":
 			var skill_active: bool = skill_dash and player.state == &"dash"
 			var tip: Vector2 = fx.to + Vector2(28.0*d,-10.0 - float(fx.get("lift", 0.0)))

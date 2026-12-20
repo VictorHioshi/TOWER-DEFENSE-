@@ -107,7 +107,20 @@ func verify() -> void:
 			check(world.defeated==j+1,"each traversal clear counts once")
 			if j+1<patrol.size():
 				check(not world.gate.unlocked,"exit stays guarded before final enemy")
-		check(world.gate.unlocked and world.picked==3, "seals plus patrol unlock this exit")
+		if i==4:
+			check(not world.gate.unlocked,"Plaza traversal does not open the exit by itself")
+			world.alise.position.x = world.gate.position.x-325
+			await ticks(3)
+			check(not world.gate.unlocked and is_instance_valid(world.final_golem),
+				"1-4 seals and guards wake the final boss, not the exit")
+			var final_boss = world.final_golem
+			final_boss.accept_damage(10_000)
+			await ticks(49)
+			check(final_boss.phase==2 and final_boss.hp>0 and not world.gate.unlocked,
+				"first phase cannot clear the boss gate")
+			final_boss.accept_damage(10_000)
+			await ticks(3)
+		check(world.gate.unlocked and world.picked==3, "seals plus patrol and any final boss unlock this exit")
 		world.alise.position.x = world.gate.position.x
 		await ticks(3)
 		check(world.won and world.cleared.has(i), "unlocked exit completes only the current map")

@@ -88,12 +88,16 @@ func _ready() -> void:
 	if frames == null:
 		return
 	body.sprite_frames = frames
+	var grade := ShaderMaterial.new()
+	grade.shader = preload("res://assets/alise/alise_character_grade.gdshader")
+	body.material = grade
 	body.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	body.centered = true
 	stationary_canvas = StandingShotCanvas.new()
 	stationary_canvas.name = "StandingShotCanvas"
 	stationary_canvas.presenter = self
 	stationary_canvas.texture_filter = body.texture_filter
+	stationary_canvas.material = grade
 	add_child(stationary_canvas)
 	move_child(stationary_canvas, body.get_index())
 	stationary_canvas.hide()
@@ -241,7 +245,9 @@ func standing_shot_point(local: Vector2, dimensions: Vector2) -> Vector2:
 	var chest := smoothstep(0.36,0.69,height) * lerpf(1.0,0.64,smoothstep(0.82,0.99,height))
 	var reach := smoothstep(0.56,0.90,side) * smoothstep(0.42,0.63,height)
 	var force: Vector3 = STANDING_KICK[shot_weapon]
-	return base + shot_pose_kick * Vector2(-shooting_dir * (force.x*chest + force.y*reach), -force.z*reach)
+	var cloth: Vector2 = legacy.silk_deform_at(Vector2(side*176.0, (1.0-height)*168.0))
+	var pixel := dimensions * body.scale / Vector2(176,168)
+	return base + shot_pose_kick * Vector2(-shooting_dir * (force.x*chest + force.y*reach), -force.z*reach) 		+ cloth * pixel * Vector2(shooting_dir,1.0)
 
 func draw_standing_shot(canvas: Node2D) -> void:
 	if pose != Pose.ATTACK or not body.visible:

@@ -9,6 +9,7 @@ const PASSIVE_MILESTONES: Array[int] = [2,3,5,8,13,21]
 const BASE_CRIT_CHANCE := 0.10
 const BASE_CRIT_DAMAGE := 0.40
 const PLAYABLE_CLASS := &"pistolero"
+const FINALE_REWARDS: Array[StringName] = [&"fuego", &"escudo"]
 # Burst values are additive contributions to that stat, not multipliers.
 const CLASSES := {
 	&"pistolero": {"title":"Pistolero","physical":0.20,"defense":0.20,"magic":0.30},
@@ -33,6 +34,8 @@ const PASSIVE_ORDER: Array[StringName] = [&"pulso",&"mira",&"temple",&"cuervo",&
 var total_xp := 0
 var level := 1
 var owned: Array[StringName] = []
+var finale_defeated := false
+var finale_reward: StringName = &""
 var _save_path := SAVE_PATH
 var crit_rng := RandomNumberGenerator.new()
 var _crit_roll_for_test := -1.0
@@ -94,6 +97,25 @@ func gain_xp(amount: int) -> void:
 	changed.emit()
 	xp_gained.emit(total_xp-old_xp,level)
 
+func complete_finale(clear_xp: int) -> bool:
+	if finale_defeated:
+		return false
+	finale_defeated = true
+	if clear_xp > 0 and level < MAX_LEVEL:
+		gain_xp(clear_xp)
+	else:
+		_save()
+		changed.emit()
+	return true
+
+func choose_finale_reward(id: StringName) -> bool:
+	if not finale_defeated or finale_reward != &"" or not FINALE_REWARDS.has(id):
+		return false
+	finale_reward = id
+	_save()
+	changed.emit()
+	return true
+
 func dungeon_foe_xp(stage: int) -> int:
 	return 14 + maxi(0,stage-1)*4 if stage > 0 else 0
 
@@ -124,6 +146,8 @@ func outgoing_damage(amount: int, kind: StringName = &"physical", burst := false
 	if burst:
 		var stats: Dictionary = CLASSES[PLAYABLE_CLASS]
 		bonus += float(stats.magic if magical else stats.physical)
+		if magical and finale_reward == &"fuego":
+			bonus += 0.20
 		if (magical and owned.has(&"ascua")) or (not magical and owned.has(&"cuervo")):
 			bonus += 0.10
 	var result := float(amount)*(1.0+bonus)
@@ -147,8 +171,14 @@ func load_from(path: String = SAVE_PATH) -> void:
 	_save_path = path
 	total_xp = 0
 	owned.clear()
+	finale_defeated = false
+	finale_reward = &""
 	var save := ConfigFile.new()
 	if not _save_path.is_empty() and save.load(_save_path) == OK and int(save.get_value("progress","version",0)) == 1:
+		finale_defeated = bool(save.get_value("progress","finale_defeated",false))
+		var saved_reward := StringName(save.get_value("progress","finale_reward",""))
+		if finale_defeated and FINALE_REWARDS.has(saved_reward):
+			finale_reward = saved_reward
 		total_xp = clampi(int(save.get_value("progress","xp",0)),0,required_total(MAX_LEVEL))
 		_calculate_level()
 		var saved: Variant = save.get_value("progress","passives",[])
@@ -169,5 +199,7 @@ func _save() -> void:
 	save.set_value("progress","version",1)
 	save.set_value("progress","xp",total_xp)
 	save.set_value("progress","passives",owned)
+	save.set_value("progress","finale_defeated",finale_defeated)
+	save.set_value("progress","finale_reward",String(finale_reward))
 	if save.save(_save_path) != OK:
 		push_warning("No se pudo guardar la progresión local de Alise.")

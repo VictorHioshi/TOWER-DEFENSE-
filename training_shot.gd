@@ -15,6 +15,9 @@ var crimson_enhanced := false
 var infernal_round := false
 var infernal_distance := 0.0
 var skill_source: Node
+var combo_source: Node
+var combo_serial := 0
+var combo_airborne := false
 var phantom_cannon := false
 var cannon_converge_distance := 128.0
 var cannon_start := Vector2.ZERO
@@ -23,6 +26,8 @@ var cannon_travel := 0.0
 var _cannon_tangent := Vector2.RIGHT
 var _follows_nozzle := false
 var _cannon_aim_pitch := 0.0
+var _manual_lane_x := 0.0
+var _manual_lane_slope := 0.0
 var _cannon_aim_origin_x := 0.0
 var _base_rifle_look := false
 
@@ -55,7 +60,15 @@ func aim_cannon_lane(muzzle: Vector2, pitch: float) -> void:
 	_cannon_aim_pitch = pitch
 	cannon_converge_distance = minf(cannon_converge_distance, 80.0)
 
+# Manual Ráfaga locks a straight line only; no target reference/homing.
+func aim_manual_crimson_lane(muzzle_x: float, aim: Vector2) -> void:
+	_manual_lane_x = muzzle_x
+	var forward := maxf(1.0,(aim.x-muzzle_x)*direction)
+	_manual_lane_slope = clampf((aim.y-cannon_lane_y)/forward,-1.0,1.0)*direction
+
 func _cannon_height_at(x: float) -> float:
+	if crimson_enhanced:
+		return cannon_lane_y+_manual_lane_slope*(x-_manual_lane_x)
 	if is_zero_approx(_cannon_aim_pitch):
 		return cannon_lane_y
 	var advance := (x - _cannon_aim_origin_x) * direction
@@ -99,7 +112,9 @@ func _physics_process(delta: float) -> void:
 			return _segment_entry(a,previous,current) < _segment_entry(b,previous,current))
 	for boss in opponents:
 		var before: int = boss.hp
-		if boss.hit_segment(previous, global_position, _resolved_damage):
+		var finisher: bool = is_instance_valid(combo_source) and combo_source.is_finisher(boss, kind, combo_serial)
+		var damage: int = combo_source.finisher_damage(_resolved_damage) if finisher else _resolved_damage
+		if boss.hit_segment(previous, global_position, damage):
 			var impact_at := previous.lerp(global_position, 0.65)
 			if phantom_cannon:
 				# A support hit gets a small cosmetic accent, not its own freeze
@@ -110,6 +125,10 @@ func _physics_process(delta: float) -> void:
 				if is_instance_valid(presenter):
 					presenter.cannon_fire_number(boss, impact_at, before - boss.hp, direction, _critical)
 			else:
+				if is_instance_valid(combo_source) and boss.hp < before:
+					combo_source.accept(boss, kind, combo_airborne, combo_serial, finisher)
+					if finisher:
+						combo_source.get_parent().combat_sound.cue(3)
 				if is_instance_valid(skill_source):
 					skill_source.register_damage(before - boss.hp)
 				if is_instance_valid(fx):
@@ -118,6 +137,8 @@ func _physics_process(delta: float) -> void:
 				if is_instance_valid(presenter):
 					presenter.flash_enemy(boss)
 					presenter.damage_number(impact_at + Vector2(0, -31), before - boss.hp, kind == 2 or _critical, _critical, damage_kind == &"fire")
+					if finisher:
+						presenter.play_vfx(&"energy", impact_at, direction < 0.0)
 			queue_free()
 			return
 	life -= delta

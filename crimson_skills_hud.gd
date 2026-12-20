@@ -42,8 +42,8 @@ const DETAILS: Array[String] = [
 	"Ejecución de Ceniza · Golpe concentrado con una breve preparación.",
 	"Escudo de Fuego Áurico-Carmesí · Absorbe un golpe y se quiebra por ese lado.",
 	"Encarnación Carmesí · Llena la barra con golpes. Enciende a los enemigos presentes durante 9 s.",
-	"Ráfaga de Cañones · Los dos cañones flotantes lanzan su propia llamarada.",
-	"Embestida Carmesí · Carga ofensiva durante Crimson Burst; requiere un dash disponible."
+	"Ráfaga de Cañones · Dos cañones incendian la línea del enemigo, incluso en el aire.",
+	"Embestida Carmesí · Atraviesa rivales cercanos en tierra o aire; requiere un dash disponible."
 ]
 const GOLD := Color("#e7ae78")
 const ROSE := Color("#f491aa")
@@ -289,6 +289,10 @@ func _draw_slot(slot: int, font: Font) -> void:
 	var icon_size := 56.0 if slot == BURST_SLOT else 52.0
 	var icon := Rect2(rect.position + Vector2(7.0 if slot == BURST_SLOT else 10.0, 6.0), Vector2(icon_size, icon_size))
 	draw_texture_rect_region(ICON_ATLAS, icon, Rect2(skill_icon_region(slot)), icon_tint, false, true)
+	if slot == 5 and active and skills.has_method(&"request_input_cast") and skills.shield_charges > 1:
+		var charge := Rect2(icon.position + Vector2(3,3),Vector2(17,13))
+		draw_rect(charge,INK)
+		_draw_centered(font,charge.position+Vector2(8.5,10.5),"x2",10,CREAM)
 	var key_box := Rect2(Vector2(rect.end.x - 16.0, rect.position.y + 4.0), Vector2(13.0, 14.0))
 	draw_rect(key_box, TRACK)
 	_draw_centered(font, key_box.position + Vector2(6.5, 10.5), KEYS[slot], 11, CREAM)
@@ -312,7 +316,7 @@ func _draw_slot(slot: int, font: Font) -> void:
 	if active or wait>0.0:
 		var fraction := 1.0
 		if active:
-			fraction = skills.reload_left/3.2 if slot==2 else skills.shield_left/4.1
+			fraction = skills.reload_left/3.2 if slot==2 else clampf(skills.shield_left/4.1,0.0,1.0)
 		elif skills.has_method(&"cast_lock_reason"):
 			fraction = 1.0-wait/float(skills.COOLDOWNS[IDS[slot]])
 		draw_rect(meter, TRACK)

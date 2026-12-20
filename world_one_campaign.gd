@@ -3,6 +3,8 @@ extends Node2D
 const DREARIA := preload("res://training.tscn")
 const STAGE_LAYOUT := preload("res://world_one_stage.gd")
 const PROGRESS_PANEL := preload("res://alise_progression_panel.gd")
+const FINALE := preload("res://plaza_final_golem.gd")
+const FINALE_MAP := 4
 const MAPS := [
 	["Arena de práctica","Catedral de Drearia"],
 	["1-1","Puerta del Alba"],
@@ -52,6 +54,10 @@ var gate: Node2D
 var title_label: Label
 var status_label: Label
 var next_button: Button
+var reward_button: Button
+var reward_panel: PanelContainer
+var final_golem: Node2D
+var final_golem_defeated := false
 var menu: PanelContainer
 var progression_panel
 var progress_button: Button
@@ -133,6 +139,9 @@ func make_hud() -> void:
 	progress_button.name = "OpenAliseProgression"
 	progress_button.pressed.connect(toggle_progression)
 	strip.add_child(progress_button)
+	reward_button = button("Premio 1-4")
+	reward_button.pressed.connect(_show_finale_reward)
+	strip.add_child(reward_button)
 	progression.changed.connect(_refresh_progress_button)
 	_refresh_progress_button()
 	status_label = note("",14,PALE)
@@ -176,6 +185,63 @@ func make_hud() -> void:
 	progression_panel = PROGRESS_PANEL.new()
 	frame.add_child(progression_panel)
 	progression_panel.prepare(self)
+	_build_finale_reward(frame)
+
+func _build_finale_reward(frame: Control) -> void:
+	reward_panel = PanelContainer.new()
+	reward_panel.name = "FinaleReward"
+	reward_panel.add_theme_stylebox_override("panel",box(Color("#201421"),Color("#d29868"),1,15))
+	frame.add_child(reward_panel)
+	reward_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	reward_panel.offset_left = -247
+	reward_panel.offset_right = 247
+	reward_panel.offset_top = -173
+	reward_panel.offset_bottom = 173
+	var pad := MarginContainer.new()
+	for side in ["left","right","top","bottom"]:
+		pad.add_theme_constant_override("margin_"+side,19)
+	reward_panel.add_child(pad)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation",9)
+	pad.add_child(stack)
+	stack.add_child(note("LEGADO DE LA PLAZA DEL SOL",22,GOLD))
+	stack.add_child(note("Elige un legado permanente para Alise",15,PALE))
+	for option: Array in [[&"fuego","Fuego del Sol","20% más del daño base mágico durante Burst"],
+			[&"escudo","Escudo del Sol","Escudo dura 1,8 s más y detiene dos golpes"]]:
+		var pick := button(option[1])
+		pick.name = "Reward_"+String(option[0])
+		pick.custom_minimum_size.y = 46
+		var id: StringName = option[0]
+		pick.pressed.connect(func(): _claim_finale_reward(id))
+		stack.add_child(pick)
+		stack.add_child(note(option[2],14,PALE))
+	var dismiss := button("Elegir después")
+	dismiss.pressed.connect(_close_finale_reward)
+	stack.add_child(dismiss)
+	reward_panel.hide()
+
+func _show_finale_reward() -> void:
+	if progression.finale_defeated and progression.finale_reward == &"" and is_instance_valid(reward_panel):
+		menu.hide()
+		progression_panel.hide()
+		reward_panel.show()
+		_update_arena_pause()
+
+func _close_finale_reward() -> void:
+	reward_panel.hide()
+	_update_arena_pause()
+
+func _claim_finale_reward(id: StringName) -> void:
+	if not progression.choose_finale_reward(id):
+		return
+	_close_finale_reward()
+	var title := "Fuego del Sol" if id == &"fuego" else "Escudo del Sol"
+	if current_map == FINALE_MAP and won:
+		status_label.text = "Mundo I completado  ·  " + title
+	else:
+		xp_toast.text = title + " equipado"
+		xp_toast.show()
+		xp_toast_timer.start()
 
 func _show_xp_toast(amount: int, level: int) -> void:
 	xp_toast_amount += amount
@@ -186,6 +252,7 @@ func _show_xp_toast(amount: int, level: int) -> void:
 func _refresh_progress_button() -> void:
 	if not is_instance_valid(progress_button):
 		return
+	reward_button.visible = progression.finale_defeated and progression.finale_reward == &""
 	var available := "  ·  +%d" % progression.unspent_points() if progression.unspent_points() > 0 else ""
 	progress_button.text = "Progreso Nv. %d  ·  P%s" % [progression.level,available]
 
@@ -225,7 +292,12 @@ func button(caption: String) -> Button:
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event.physical_keycode == KEY_M or event.keycode == KEY_M:
+	if is_instance_valid(reward_panel) and reward_panel.visible:
+		if event.keycode == KEY_ESCAPE:
+			_close_finale_reward()
+		else:
+			return
+	elif event.physical_keycode == KEY_M or event.keycode == KEY_M:
 		toggle_menu()
 	elif event.physical_keycode == KEY_P or event.keycode == KEY_P:
 		toggle_progression()
@@ -240,7 +312,7 @@ func _input(event: InputEvent) -> void:
 func _update_arena_pause() -> void:
 	if not is_instance_valid(arena):
 		return
-	var overlay_open: bool = menu.visible or (is_instance_valid(progression_panel) and progression_panel.visible)
+	var overlay_open: bool = menu.visible or (is_instance_valid(progression_panel) and progression_panel.visible) or (is_instance_valid(reward_panel) and reward_panel.visible)
 	if overlay_open:
 		var touch := arena.get_node_or_null("HUD/Touch")
 		if touch != null:
@@ -248,12 +320,16 @@ func _update_arena_pause() -> void:
 	arena.process_mode = Node.PROCESS_MODE_DISABLED if overlay_open else Node.PROCESS_MODE_INHERIT
 
 func toggle_menu() -> void:
+	if reward_panel.visible:
+		_close_finale_reward()
 	menu.visible = not menu.visible
 	if menu.visible and is_instance_valid(progression_panel):
 		progression_panel.hide()
 	_update_arena_pause()
 
 func toggle_progression() -> void:
+	if reward_panel.visible:
+		_close_finale_reward()
 	if not is_instance_valid(progression_panel):
 		return
 	progression_panel.visible = not progression_panel.visible
@@ -285,6 +361,9 @@ func play_map(index: int) -> void:
 	patrol_engaged = false
 	seals.clear()
 	gate = null
+	final_golem = null
+	final_golem_defeated = false
+	reward_panel.hide()
 	menu.hide()
 	if is_instance_valid(progression_panel):
 		progression_panel.hide()
@@ -447,13 +526,39 @@ func _update_roaming_patrol(dt: float) -> void:
 	if recount:
 		refresh_goal()
 
+func _spawn_final_golem() -> void:
+	if is_instance_valid(final_golem) or final_golem_defeated:
+		return
+	var limits := STAGE_LAYOUT.playable_bounds(current_map)
+	final_golem = FINALE.new()
+	final_golem.name = "GolemDelSol"
+	final_golem.position = Vector2(gate.position.x-118.0,610.0)
+	final_golem.configure_finale(maxf(limits.x+44.0,gate.position.x-445.0),limits.y-55.0)
+	arena.add_child(final_golem)
+	final_golem.reset_physics_interpolation()
+	boss = final_golem
+	refresh_goal()
+
+func _update_final_golem() -> void:
+	if not is_instance_valid(final_golem):
+		if alise.position.x >= gate.position.x-470.0:
+			_spawn_final_golem()
+		return
+	boss = final_golem
+	if final_golem.hp<=0 and not final_golem_defeated:
+		final_golem_defeated = true
+		final_golem.remove_from_group(&"training_boss")
+		progression.complete_finale(progression.dungeon_clear_xp(FINALE_MAP))
+		open_gate()
+		refresh_goal()
+
 func open_gate() -> void:
 	if not gate.unlocked:
 		gate.unlocked = true
 		gate.queue_redraw()
 
 func _physics_process(dt: float) -> void:
-	if menu.visible or (is_instance_valid(progression_panel) and progression_panel.visible) or won or not is_instance_valid(alise):
+	if menu.visible or reward_panel.visible or (is_instance_valid(progression_panel) and progression_panel.visible) or won or not is_instance_valid(alise):
 		return
 	if current_map > 0:
 		_update_roaming_patrol(dt)
@@ -464,12 +569,21 @@ func _physics_process(dt: float) -> void:
 				picked += 1
 				refresh_goal()
 		if not gate.unlocked and picked==seals.size() and defeated==roaming_patrol.size():
-			open_gate()
-			refresh_goal()
+			if current_map==FINALE_MAP:
+				_update_final_golem()
+			else:
+				open_gate()
+				refresh_goal()
+		elif current_map==FINALE_MAP and is_instance_valid(final_golem):
+			boss = final_golem
 	if current_map > 0 and gate.unlocked and alise.position.x >= gate.position.x - 42.0:
 		finish_map()
 
 func refresh_goal() -> void:
+	if current_map==FINALE_MAP and picked==seals.size() and defeated==roaming_patrol.size():
+		status_label.text = ("Gólem del Sol abatido · Salida abierta" if final_golem_defeated else
+			("Jefe final · Gólem del Sol" if is_instance_valid(final_golem) else "Acceso al jefe · Avanza hacia la plaza"))
+		return
 	match current_map:
 		0: status_label.text = "Arena de siempre"
 		1:
@@ -482,11 +596,16 @@ func finish_map() -> void:
 	if won or (current_map>0 and (not is_instance_valid(gate) or not gate.unlocked)):
 		return
 	won = true
-	progression.gain_xp(progression.dungeon_clear_xp(current_map))
+	if current_map==FINALE_MAP:
+		progression.complete_finale(progression.dungeon_clear_xp(current_map))
+	else:
+		progression.gain_xp(progression.dungeon_clear_xp(current_map))
 	cleared[current_map] = true
-	status_label.text = "Mundo I completado" if cleared.size() == 4 else "%s completado" % MAPS[current_map][0]
+	status_label.text = "Mundo I completado" if current_map == FINALE_MAP else "%s completado" % MAPS[current_map][0]
 	next_button.text = "Ver mapas" if current_map == 4 else "Siguiente etapa"
 	next_button.show()
+	if current_map==FINALE_MAP:
+		_show_finale_reward()
 
 func advance() -> void:
 	if current_map >= 4:

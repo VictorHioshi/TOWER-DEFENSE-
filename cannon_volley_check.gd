@@ -99,14 +99,14 @@ func verify() -> void:
 	expect(is_zero_approx(kit.meter), "Passive cannon hits recharged Burst.")
 	await ticks(12)
 
-	# The manual charged skill stays two independent 26-damage shots.
+	# The manual charged skill stays two independent 34-damage shots.
 	var old_volleys := volleys.size()
 	var old_count: int = player.shot_count
 	var hp_before_manual: int = boss.hp
 	burn_before = int(kit.burn_targets[key].dealt)
 	expect(kit.try_cast(&"rafaga"), "Manual Ráfaga no longer works during Burst.")
 	var manual := projectiles().filter(func(s: Node): return s.crimson_enhanced)
-	expect(manual.size() == 2 and manual[0].damage_override == 26 and manual[1].damage_override == 26, "Ráfaga did not retain its original twin charge.")
+	expect(manual.size() == 2 and manual[0].damage_override == 34 and manual[1].damage_override == 34, "Ráfaga did not retain its original twin charge.")
 	if manual.size() == 2:
 		for i in range(2):
 			var at: Vector2 = kit.cannon_nozzle(i, player.facing)
@@ -117,7 +117,7 @@ func verify() -> void:
 	expect(volleys.size() == old_volleys and player.shot_count == old_count, "Ráfaga triggered a recursive passive or consumed a normal shot.")
 	await ticks(43)
 	var burn_during_manual: int = int(kit.burn_targets[key].dealt) - burn_before
-	expect(hp_before_manual - boss.hp - burn_during_manual == 68, "Manual Ráfaga should apply the 30% Burst magic bonus to its fire shots.")
+	expect(hp_before_manual - boss.hp - burn_during_manual == 88, "Manual Ráfaga should apply the 30% Burst magic bonus to its fire shots.")
 	kit.burst_left = 0.0
 	boss.position.x = 1850
 	await fire_for(1)

@@ -84,6 +84,6 @@ func verify() -> void:
 	skills.burst_left = 0.02
 	for i in range(16):
 		await physics_frame
-	require(not rig.is_burst_form and rig.material == null and rig.body_atlas_for("dash") == rig.ANIME.dash, "Burst skin lingered after expiration.")
+	require(not rig.is_burst_form and rig.material == rig.grade_material and rig.body_atlas_for("dash") == rig.ANIME.dash, "Burst skin lingered after expiration.")
 	print("Burst form: HD idle and dash, palette in motion and mirrored, shared echo, equal dash physics, separate Embestida, base appearance at expiry.")
 	quit(1 if failed else 0)

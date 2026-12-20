@@ -1,11 +1,13 @@
 extends Node2D
 ## Local training-kit rules for Alise. Drawn effects are separate from confirmed damage.
+signal ascuas_impact
 signal ability_fx(id: StringName, origin: Vector2, target: Vector2, direction: float)
 signal cannon_volley(a: Vector2, b: Vector2, direction: float)
 signal cannon_hit(at: Vector2, direction: float)
 signal shield_guarded(at: Vector2, direction: float)
 signal infernal_shot(muzzle: Vector2, direction: float, weapon: int)
 signal input_cast_resolved(id: StringName, outcome: int, reason: String)
+signal rush_contact(at: Vector2, direction: float)
 signal reticle_round(a: Vector2, b: Vector2, d: float, index: int, hit: bool)
 
 const INPUT_REJECTED := 0
@@ -22,6 +24,11 @@ const BURST_DURATION := 9.0
 const BURN_RATE := 0.015
 const BURN_BEATS := 9
 const SHIELD_DURATION := 4.1
+const SHIELD_FINALE_EXTENSION := 1.8
+const VOLLEY_DAMAGE := 34
+const RUSH_DAMAGE := 74
+const RUSH_HALF_HEIGHT := 61.0
+const RUSH_LEAD := 42.0
 const RELOAD_DURATION := 3.2
 const CANNON_COUNT := 2
 const CANNON_PASSIVE_DAMAGE := 3
@@ -41,6 +48,7 @@ var burn_targets: Dictionary = {}
 var burn_elapsed := 0.0
 var burn_beats := 0
 var shield_left := 0.0
+var shield_charges := 0
 var reload_left := 0.0
 var _base_fire_lock := 0.0
 var _cannon_clock := 0.0
@@ -192,7 +200,9 @@ func confirm_cannon_hit(at: Vector2, direction: float) -> void:
 func absorb_hit(source: Vector2 = Vector2.INF) -> bool:
 	if shield_left <= 0.0:
 		return false
-	shield_left = 0.0
+	shield_charges = maxi(0,shield_charges-1)
+	if shield_charges == 0:
+		shield_left = 0.0
 	var rig := motor.get_node_or_null("Rig") as Node2D
 	var lift := float(rig.get("burst_hover_offset")) if rig != null else 0.0
 	var hub: Vector2 = motor.global_position + Vector2(0.0, -15.0 - lift)
@@ -317,7 +327,9 @@ func try_cast(id: StringName, input_assist := false) -> bool:
 			at = boss.global_position + Vector2(0, -48.0) if boss != null else center + Vector2(direction * 174.0, 0)
 			_pending.append({"left": 0.25, "id": id, "at": at, "dir": direction, "burst": burst_left > 0.0, "roll": _stat_roll()})
 		&"escudo":
-			shield_left = SHIELD_DURATION
+			var upgraded: bool = _progression != null and _progression.get("finale_reward") == &"escudo"
+			shield_left = SHIELD_DURATION + (SHIELD_FINALE_EXTENSION if upgraded else 0.0)
+			shield_charges = 2 if upgraded else 1
 		&"burst":
 			meter = 0.0
 			burst_left = BURST_DURATION
@@ -325,14 +337,20 @@ func try_cast(id: StringName, input_assist := false) -> bool:
 		&"rafaga":
 			origin = muzzle
 			at = muzzle + Vector2(direction * 460.0, 0)
+			# Only sample an aim point at cast time; the twin paths can still miss.
+			var target: Node2D = _aimed_target(muzzle,direction,530.0,225.0)
+			if is_instance_valid(target):
+				var aim := _foe_aim(target)
+				if (aim.x-muzzle.x)*direction > 27.0:
+					at = aim
 			_base_fire_lock = maxf(_base_fire_lock, 0.19)
 			rafaga_nozzles = PackedVector2Array([cannon_nozzle(0, direction), cannon_nozzle(1, direction)])
-			_spawn_charged_shot(rafaga_nozzles[0], muzzle.y - 9.0, direction)
-			_spawn_charged_shot(rafaga_nozzles[1], muzzle.y + 7.0, direction)
+			_spawn_charged_shot(rafaga_nozzles[0], muzzle.y - 9.0, direction, muzzle.x, at + Vector2(0,-9.0))
+			_spawn_charged_shot(rafaga_nozzles[1], muzzle.y + 7.0, direction, muzzle.x, at + Vector2(0,7.0))
 			_cannon_recoils(true)
 		&"embestida":
 			at = center + Vector2(direction * 205.0, 0)
-			_dash_at = center + Vector2(0, -22.0)
+			_dash_at = center + Vector2(0,-31.0)
 			_dash_left = 0.24
 			_dash_roll = _stat_roll()
 			_dash_hit.clear()
@@ -421,10 +439,10 @@ func _floor_y(fallback: float) -> float:
 		return boss.global_position.y
 	return fallback
 
-func _spawn_charged_shot(at: Vector2, lane_y: float, direction: float) -> void:
+func _spawn_charged_shot(at: Vector2, lane_y: float, direction: float, cast_x: float, aim: Vector2) -> void:
 	var shot := preload("res://training_shot.gd").new()
 	shot.kind = 2
-	shot.damage_override = 26
+	shot.damage_override = VOLLEY_DAMAGE
 	shot.crimson_enhanced = true
 	shot.damage_kind = &"fire"
 	shot.cannon_converge_distance = 83.0
@@ -432,6 +450,7 @@ func _spawn_charged_shot(at: Vector2, lane_y: float, direction: float) -> void:
 	shot.skill_source = self
 	motor.get_parent().add_child(shot)
 	shot.configure_cannon_path(at, lane_y)
+	shot.aim_manual_crimson_lane(cast_x,aim)
 
 func _hurt(boss: Node2D, damage: int, at: Vector2, direction: float, kind: int, critical: bool) -> void:
 	var before: int = boss.hp
@@ -503,6 +522,8 @@ func _physics_process(delta: float) -> void:
 	_update_burn(delta)
 	burst_left = maxf(0.0, burst_left - delta)
 	shield_left = maxf(0.0, shield_left - delta)
+	if shield_left <= 0.0:
+		shield_charges = 0
 	reload_left = maxf(0.0, reload_left - delta)
 	_base_fire_lock = maxf(0.0, _base_fire_lock - delta)
 	_step_reticle(delta)
@@ -513,22 +534,33 @@ func _physics_process(delta: float) -> void:
 			continue
 		_pending.remove_at(i)
 		if pulse.id == &"ascuas":
+			ascuas_impact.emit()
 			_area_damage(pulse.at, ASCUAS_RADIUS, 115.0, 11, pulse.dir, false, false, &"magic", pulse.burst, pulse.roll,true)
 		elif pulse.id == &"ejecucion":
 			_area_damage(pulse.at, 82.0, 88.0, 42, pulse.dir, true, false, &"physical", pulse.burst, pulse.roll)
 	if _dash_left > 0.0:
 		_dash_left = maxf(0.0, _dash_left - delta)
-		var here: Vector2 = motor.global_position + Vector2(0, -22)
+		var here: Vector2 = motor.global_position+Vector2(0,-31)
+		var lead := here+Vector2(motor.facing*RUSH_LEAD,0)
+		var arena: Node = motor.get_parent()
+		var strong_contact := not _dash_hit.is_empty()
 		for boss in get_tree().get_nodes_in_group(&"training_boss"):
 			var entity: int = boss.get_instance_id()
-			if _dash_hit.has(entity):
+			if boss.hp<=0 or _dash_hit.has(entity) or not arena.is_ancestor_of(boss):
 				continue
+			var aim := _foe_aim(boss)
+			var offset := clampf(aim.y-here.y,-RUSH_HALF_HEIGHT,RUSH_HALF_HEIGHT)
+			# Sweep the actual dash path, not the full arena. The enemy's own
+			# hitbox and directional guard still decide if this lane connects.
+			var end := lead+Vector2(0,offset)
 			var before: int = boss.hp
-			if boss.hit_segment(_dash_at, here + Vector2(motor.facing * 22.0, 0), _stat_damage(58, &"physical", true, _dash_roll)):
+			if boss.hit_segment(_dash_at+Vector2(0,offset),end,_stat_damage(RUSH_DAMAGE,&"physical",true,_dash_roll)):
 				_dash_hit[entity] = true
-				register_damage(before - boss.hp)
-				if is_instance_valid(motor.combat_fx):
-					motor.combat_fx.impact(here, motor.facing, 2)
+				register_damage(before-boss.hp)
+				rush_contact.emit(Vector2(clampf(aim.x,minf(_dash_at.x,end.x),maxf(_dash_at.x,end.x)),end.y),motor.facing)
+				if not strong_contact and is_instance_valid(motor.combat_fx):
+					strong_contact = true
+					motor.combat_fx.impact(end,motor.facing,2)
 		_dash_at = here
 		if motor.state != &"dash":
 			_dash_left = 0.0
