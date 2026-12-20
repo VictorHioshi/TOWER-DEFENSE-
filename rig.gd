@@ -799,10 +799,14 @@ func _hand_weapon_index() -> int:
 
 func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vector2, pelvis_y: float = 94.0, use_shot: bool = true, hand_pair := Vector4.ZERO) -> void:
 	var kick := recoil_strength() if use_shot else 0.0
+	var weapon := _hand_weapon_index()
+	var compact := weapon == 1 and sprite_state == "carrera_ataque" and muzzle != Vector2.ZERO and not is_burst_form
+	if compact:
+		hand_pair = HandWeapon.run_rifle_aim(muzzle)
 	var logical_size := Vector2(176, 168)
 	var follows_travel := _has_travel_deform() or _has_hover_deform()
 	var fit_head := _is_walk_clip() or _is_run_clip()
-	if kick <= 0.0001 and not has_cast_deformation() and not follows_travel and not fit_head:
+	if kick <= 0.0001 and not has_cast_deformation() and not follows_travel and not fit_head and not compact:
 		draw_texture_rect_region(tex, dest, source)
 	else:
 		var tex_size := tex.get_size()
@@ -814,6 +818,9 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		# in the same regions as the sampled flash anchor.
 		var columns := PackedFloat32Array([0.0, 67.0, 106.0, 142.0, 176.0]
 			if follows_travel or kick > 0.0001 else [0.0, 176.0])
+		if compact:
+			columns = HandWeapon.cut_axis(columns,HandWeapon.RUN_RIFLE_MASK,0)
+			rows = HandWeapon.cut_axis(rows,HandWeapon.RUN_RIFLE_MASK,1)
 		var vertices := PackedVector2Array()
 		var uv := PackedVector2Array()
 		var colors := PackedColorArray()
@@ -829,6 +836,9 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 			if rows[i+1] <= maxf(0.0,rows[i]):
 				continue
 			for j in range(stride_count - 1):
+				var center := Vector2((columns[j]+columns[j+1])*0.5,(rows[i]+rows[i+1])*0.5)
+				if compact and HandWeapon.is_masked(center,HandWeapon.RUN_RIFLE_MASK):
+					continue
 				var tl := i * stride_count + j
 				var next_row := tl + stride_count
 				indices.append_array(PackedInt32Array([tl, tl+1, next_row+1, tl, next_row+1, next_row]))
@@ -837,7 +847,6 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),indices,vertices,colors,uv,
 			PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
 	var shown_muzzle := dest.position + recoil_warp(muzzle, kick, pelvis_y) / logical_size * dest.size
-	var weapon := _hand_weapon_index()
 	var draw_running_pistol := weapon == 0 and sprite_state == "carrera" and not is_burst_form
 	if hand_pair != Vector4.ZERO and (weapon > 0 or draw_running_pistol):
 		var hand := dest.position + recoil_warp(Vector2(hand_pair.x, hand_pair.y), kick, pelvis_y) / logical_size * dest.size
@@ -852,7 +861,10 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		draw_set_transform(Vector2.ZERO)
 		var ray := hand.direction_to(nose)
 		shown_muzzle = hand + ray * HandWeapon.MUZZLES[weapon] * scale_px.x
-		if weapon == 1 and muzzle != Vector2.ZERO:
+		if compact:
+			var compact_pose := Transform2D(ray.angle(),scale_px,0.0,hand)
+			HandWeapon.draw_compact_brace(self,Callable(),compact_pose,scale_px.x,false)
+		elif weapon == 1 and muzzle != Vector2.ZERO:
 			var source_shoulder := Vector2(hand_pair.x-24.0,hand_pair.y-7.0)
 			var shoulder := dest.position + recoil_warp(source_shoulder,kick,pelvis_y) / logical_size * dest.size
 			var support := hand + ray * HandWeapon.RIFLE_FOREGRIP.x * scale_px.x + ray.orthogonal() * HandWeapon.RIFLE_FOREGRIP.y * scale_px.y
@@ -886,7 +898,8 @@ func moving_hand_muzzle(direction: float, fallback: Vector2, weapon: int, combo:
 	var pins: Array = AIM_MUZZLES[aim_clip]
 	var pin: Vector2 = pins[clampi(sprite_frame,0,pins.size()-1)]
 	if weapon > 0:
-		pin = HandWeapon.from_pair(hand_weapon_pair(aim_clip, sprite_frame, pin)) * Vector2(HandWeapon.MUZZLES[weapon], 0)
+		var pair := HandWeapon.run_rifle_aim(pin) if weapon == 1 and aim_clip == "carrera_ataque" else hand_weapon_pair(aim_clip, sprite_frame, pin)
+		pin = HandWeapon.from_pair(pair) * Vector2(HandWeapon.MUZZLES[weapon], 0)
 	var displaced := recoil_warp(pin,0.0) + _recoil_profile(pin,0.62,94.0,weapon,combo)
 	var local := Vector2((displaced.x - 88.0) * RUN_ART_SCALE + _stance_shift, 50.0 + (displaced.y - 160.0) * RUN_ART_SCALE - burst_hover_offset)
 	return Transform2D(base_transform.x * direction, base_transform.y, motor.to_global(position)) * local

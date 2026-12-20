@@ -6,6 +6,10 @@ const FLOOR_Y := 610.0
 const FLOOR_MIN_X := -300.0
 const FLOOR_MAX_X := 2520.0
 const EXIT_X := 2040.0
+const PANORAMA_BASE_SCALE := 1.16
+const PANORAMA_BLEED := 18.0
+const PANORAMA_SCROLL_FROM := -180.0
+const PANORAMA_SCROLL_TO := 2215.0
 const BACKDROP_TOP := [0.887, 0.682, 0.865, 0.892]
 const DECK := [Color("#564c4a"), Color("#49555e"), Color("#485249"), Color("#68584f")]
 const LIGHT := [Color("#b49676"), Color("#a8a891"), Color("#9ca98a"), Color("#d0ae78")]
@@ -16,14 +20,39 @@ const TILES := [
 	[Rect2(280,119,200,182), Rect2(835,118,455,212), Rect2(51,440,711,262), Rect2(820,439,503,265)],
 	[Rect2(291,114,188,194), Rect2(833,115,436,207), Rect2(77,412,620,268), Rect2(820,411,477,249)],
 ]
-# x center, top y, width, sprite in atlas. Each stage has a different optional upper route;
-# its continuous floor stays usable for play without precision jumping.
+# x center, top y, width, sprite in atlas. Routes step upward in different rhythms.
+# The air paths are optional: the original continuous combat floor and exits remain clear.
 const LEDGES := [
-	[Vector4(662,515,157,1), Vector4(1140,478,114,0), Vector4(1500,530,172,3), Vector4(1780,455,122,1)],
-	[Vector4(620,525,178,1), Vector4(874,450,112,0), Vector4(1120,387,165,3), Vector4(1494,500,190,2), Vector4(1762,431,162,1)],
-	[Vector4(583,512,118,0), Vector4(868,463,166,3), Vector4(1244,525,204,2), Vector4(1492,455,138,1), Vector4(1770,391,148,3)],
-	[Vector4(622,518,140,1), Vector4(873,446,117,0), Vector4(1174,484,175,3), Vector4(1453,418,138,1), Vector4(1773,489,187,2)],
+	[Vector4(489,531,125,1), Vector4(652,487,138,2), Vector4(817,446,120,0),
+	 Vector4(980,479,154,3), Vector4(1154,440,126,1), Vector4(1325,392,120,0),
+	 Vector4(1488,437,156,2), Vector4(1658,482,119,1), Vector4(1824,452,149,3),
+	 Vector4(1978,503,111,0)],
+	[Vector4(490,521,144,1), Vector4(659,455,138,3), Vector4(833,402,123,0),
+	 Vector4(1009,358,143,2), Vector4(1185,393,138,1), Vector4(1358,447,131,3),
+	 Vector4(1525,419,118,0), Vector4(1699,460,146,2), Vector4(1871,516,132,1),
+	 Vector4(2050,496,124,3)],
+	[Vector4(484,525,114,0), Vector4(637,468,146,2), Vector4(800,413,121,3),
+	 Vector4(963,377,141,1), Vector4(1129,414,125,0), Vector4(1296,477,149,3),
+	 Vector4(1461,422,130,2), Vector4(1624,364,123,1), Vector4(1782,400,133,3),
+	 Vector4(1939,457,124,0), Vector4(2097,512,139,1)],
+	[Vector4(479,528,148,2), Vector4(642,478,128,1), Vector4(802,414,114,0),
+	 Vector4(963,364,139,3), Vector4(1127,387,142,2), Vector4(1292,339,122,1),
+	 Vector4(1454,387,138,3), Vector4(1619,449,123,0), Vector4(1781,409,147,2),
+	 Vector4(1943,472,128,1), Vector4(2104,518,140,3)],
 ]
+
+## Position the unaltered panorama in world coordinates relative to the actual camera.
+## The full image width can be explored left to right without scaling one axis differently.
+static func panorama_rect(view: Rect2, native: Vector2, stage_index: int) -> Rect2:
+	var bleed := Vector2.ONE * PANORAMA_BLEED
+	var needed := (view.size + 2.0 * bleed) / native
+	var scale_factor := maxf(PANORAMA_BASE_SCALE, maxf(needed.x, needed.y))
+	var size := native * scale_factor
+	var progress := clampf(inverse_lerp(PANORAMA_SCROLL_FROM, PANORAMA_SCROLL_TO, view.get_center().x),0.0,1.0)
+	var panned_left := lerpf(view.position.x - bleed.x, view.end.x + bleed.x - size.x, progress)
+	var painted_floor := FLOOR_Y - size.y * float(BACKDROP_TOP[stage_index-1])
+	var safe_top := clampf(painted_floor, view.end.y + bleed.y - size.y, view.position.y - bleed.y)
+	return Rect2(Vector2(panned_left, safe_top), size)
 
 static func install(stage: Node2D, index: int) -> void:
 	if index < 1 or index > 4 or stage.get_node_or_null("WorldOneTerrain") != null:
@@ -48,19 +77,31 @@ static func install(stage: Node2D, index: int) -> void:
 	world_floor.size = Vector2(FLOOR_MAX_X-FLOOR_MIN_X, 80.0)
 	floor_collision.shape = world_floor
 	stage.add_child(playfield)
-	var scenery := Sprite2D.new()
-	scenery.name = "Panorama"
-	scenery.texture = backdrop
-	scenery.centered = false
-	scenery.z_index = -12
-	scenery.scale = Vector2.ONE * 1.98
-	scenery.position = Vector2(-920.0, FLOOR_Y - backdrop.get_height() * scenery.scale.y * float(BACKDROP_TOP[index-1]))
-	playfield.add_child(scenery)
+	playfield.panorama = Sprite2D.new()
+	playfield.panorama.name = "Panorama"
+	playfield.panorama.texture = backdrop
+	playfield.panorama.centered = false
+	playfield.panorama.z_index = -12
+	playfield.add_child(playfield.panorama)
 	playfield._install_geometry()
-
 
 var map_index := 1
 var atlas: Texture2D
+var panorama: Sprite2D
+
+func _ready() -> void:
+	# Run after camera updates but do not mutate the camera/interpolation or game state.
+	process_priority = 90
+
+func _process(_delta: float) -> void:
+	if panorama == null:
+		return
+	var inverse := get_global_transform_with_canvas().affine_inverse()
+	var viewport_world := inverse * get_viewport_rect()
+	var native := panorama.texture.get_size()
+	var framing := panorama_rect(viewport_world, native, map_index)
+	panorama.position = framing.position
+	panorama.scale = framing.size / native
 
 func _install_geometry() -> void:
 	z_index = -3

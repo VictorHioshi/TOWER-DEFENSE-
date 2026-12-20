@@ -80,3 +80,72 @@ static func draw_rifle_support(canvas: Node2D, points: PackedVector2Array, pixel
 		hand - lower * (3.0 * pixel) + lower_normal * 2.6]), Color("#9c644f"))
 	canvas.draw_line(hand - lower * (1.9 * pixel) - lower_normal * 1.6,
 		hand + lower * (2.4 * pixel) - lower_normal * 2.5, Color("#f0c18e"), maxf(pixel * 0.72, 0.85), true)
+
+# Rifle-specific edits occupy only the region of the source art containing
+# the extended pistol arm; the raster sheets themselves stay unchanged.
+const HD_RIFLE_AIM := Vector4(119,39,155,36)
+const HD_RIFLE_MASK: Array[Rect2] = [Rect2(116,0,60,53)]
+const RUN_RIFLE_MASK: Array[Rect2] = [Rect2(125,61,51,27), Rect2(111,71,14,17)]
+
+static func run_rifle_aim(old_muzzle: Vector2) -> Vector4:
+	var root := old_muzzle - Vector2(30, -1)
+	return Vector4(root.x,root.y,root.x+36,root.y-3)
+
+static func cut_axis(axis: PackedFloat32Array, masks: Array[Rect2], component: int, normalizer: float = 1.0) -> PackedFloat32Array:
+	var result := axis.duplicate()
+	for mask in masks:
+		for edge: float in [mask.position[component],mask.end[component]]:
+			var position := edge / normalizer
+			var unique := true
+			for anchor in result:
+				if is_equal_approx(anchor,position):
+					unique = false
+					break
+			if unique:
+				result.append(position)
+	result.sort()
+	return result
+
+static func is_masked(center: Vector2, masks: Array[Rect2]) -> bool:
+	for mask in masks:
+		if mask.has_point(center):
+			return true
+	return false
+
+static func draw_rifle_sleeve(canvas: Node2D, shoulder: Vector2, elbow: Vector2, glove: Vector2, pixel: float, highlight: Color) -> void:
+	# Independent tapered sleeves, drawn joint-to-joint. Reusing the same mesh
+	# points for the muzzle, receiver and hand makes the animated brace rigid.
+	var along := shoulder.direction_to(elbow)
+	var wrist := elbow.direction_to(glove)
+	var upper := along.orthogonal() * pixel
+	var lower := wrist.orthogonal() * pixel
+	canvas.draw_colored_polygon(PackedVector2Array([
+		shoulder + upper*4.4, shoulder - upper*4.4, elbow - upper*3.0, elbow + upper*3.0
+	]), Color("#221720"))
+	canvas.draw_colored_polygon(PackedVector2Array([
+		elbow + lower*3.9, elbow - lower*3.9, glove - lower*2.8, glove + lower*2.8
+	]), Color("#2c1c2a"))
+	canvas.draw_line(shoulder+upper*1.8,elbow+upper*1.2,highlight,pixel*1.4,true)
+	canvas.draw_line(elbow-lower*1.9,glove-lower*1.35,highlight,pixel,true)
+	canvas.draw_line(glove-wrist*(2.2*pixel)-lower*2.8,glove-wrist*(2.2*pixel)+lower*2.8,
+		Color("#bc8769"),pixel*1.25,true)
+	canvas.draw_colored_polygon(PackedVector2Array([
+		glove - wrist*(1.5*pixel) - lower*2.4, glove + wrist*(2.7*pixel) - lower*2.8,
+		glove + wrist*(2.8*pixel) + lower*1.6, glove - wrist*(1.7*pixel) + lower*2.1
+	]), Color("#a16a57"))
+
+static func draw_compact_brace(canvas: Node2D, to_canvas: Callable, compact_pose: Transform2D, pixel: float, is_hd: bool) -> void:
+	var receiver := compact_pose.origin
+	var grip := compact_pose * Vector2(1,3)
+	var front := compact_pose * RIFLE_FOREGRIP
+	if is_hd:
+		draw_rifle_sleeve(canvas, to_canvas.call(Vector2(106,38)), to_canvas.call(Vector2(107,49)),
+			grip,pixel,Color("#8c5264"))
+		draw_rifle_sleeve(canvas, to_canvas.call(Vector2(111,41)), to_canvas.call(Vector2(119,50)),
+			front,pixel,Color("#d6a486"))
+	else:
+		var side := compact_pose.x.normalized()
+		draw_rifle_sleeve(canvas,receiver-side*pixel*17.0+Vector2(0,1.5*pixel),
+			receiver-side*pixel*13.0+Vector2(0,9.5*pixel),grip,pixel,Color("#8c5264"))
+		draw_rifle_sleeve(canvas,receiver-side*pixel*11.0+Vector2(0,3.0*pixel),
+			receiver-side*pixel*2.0+Vector2(0,10.0*pixel),front,pixel,Color("#d6a486"))

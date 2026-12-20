@@ -250,14 +250,23 @@ func draw_standing_shot(canvas: Node2D) -> void:
 	var uv := PackedVector2Array()
 	var indices := PackedInt32Array()
 	var facing := -1.0 if body.flip_h else 1.0
-	for y: float in SHOT_MESH_Y:
-		for x: float in SHOT_MESH_X:
+	var compact := shot_weapon == 1 and body.animation == ATTACKS[1] and body.frame == UPRIGHT_AIM[1]
+	var columns := PackedFloat32Array(SHOT_MESH_X)
+	var rows := PackedFloat32Array(SHOT_MESH_Y)
+	if compact:
+		columns = HandWeapon.cut_axis(columns,HandWeapon.HD_RIFLE_MASK,0,176.0)
+		rows = HandWeapon.cut_axis(rows,HandWeapon.HD_RIFLE_MASK,1,168.0)
+	for y: float in rows:
+		for x: float in columns:
 			var local := Vector2((x - 0.5)*dimensions.x*facing,(y - 1.0)*dimensions.y)
 			verts.append(standing_shot_point(local,dimensions))
 			uv.append((region.position + Vector2(0.5,0.5) + Vector2(x,y)*(region.size-Vector2.ONE)) / base_tex.get_size())
-	var row := SHOT_MESH_X.size()
-	for y in range(SHOT_MESH_Y.size()-1):
+	var row := columns.size()
+	for y in range(rows.size()-1):
 		for x in range(row-1):
+			var center := Vector2((columns[x]+columns[x+1])*88.0,(rows[y]+rows[y+1])*84.0)
+			if compact and HandWeapon.is_masked(center, HandWeapon.HD_RIFLE_MASK):
+				continue
 			var a := y * row + x
 			indices.append_array(PackedInt32Array([a,a+1,a+row+1,a,a+row+1,a+row]))
 	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(),indices,verts,
@@ -268,7 +277,14 @@ func draw_standing_shot(canvas: Node2D) -> void:
 		canvas.draw_set_transform_matrix(body.transform * _hd_weapon_pose(body.animation,body.frame))
 		canvas.draw_texture_rect(HandWeapon.TEXTURES[shot_weapon],HandWeapon.BOXES[shot_weapon],false,body.modulate)
 		canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
-		if shot_weapon == 1:
+		if compact:
+			var receiver := body.transform * _hd_weapon_pose(body.animation,body.frame)
+			var map_source := func(pos: Vector2) -> Vector2:
+				var point := (pos / Vector2(176,168) - Vector2(0.5,1.0)) * dimensions
+				point.x *= facing
+				return standing_shot_point(point,dimensions)
+			HandWeapon.draw_compact_brace(canvas,map_source,receiver,receiver.x.length(),true)
+		elif shot_weapon == 1:
 			draw_hd_rifle_support(canvas, true)
 
 
@@ -280,7 +296,7 @@ func hd_rifle_support_points(aimed: bool) -> PackedVector2Array:
 	var dimensions := frames.get_frame_texture(clip, cell).get_size()
 	var unit := dimensions / Vector2(176,168)
 	var facing := -1.0 if body.flip_h else 1.0
-	var shoulder_uv := Vector2(114,44) if aimed else Vector2(107,57)
+	var shoulder_uv := Vector2(111,41) if aimed else Vector2(107,57)
 	var shoulder_local := shoulder_uv * unit - Vector2(dimensions.x * 0.5,dimensions.y)
 	shoulder_local.x *= facing
 	var shoulder := standing_shot_point(shoulder_local,dimensions) if aimed else body.transform * shoulder_local
@@ -323,6 +339,8 @@ func begin_shot(combo: int, kind: int, duration: float, direction: float, fallba
 
 func _hd_weapon_pose(clip: StringName, cell: int) -> Transform2D:
 	var pair: Vector4 = (HandWeapon.HD_A if clip == ATTACKS[0] else HandWeapon.HD_B)[cell]
+	if shot_weapon == 1 and clip == ATTACKS[1] and cell == UPRIGHT_AIM[1]:
+		pair = HandWeapon.HD_RIFLE_AIM
 	var dimensions := frames.get_frame_texture(clip, cell).get_size()
 	var unit := dimensions / Vector2(176,168)
 	var grip := Vector2(pair.x,pair.y) * unit - Vector2(dimensions.x * 0.5, dimensions.y)

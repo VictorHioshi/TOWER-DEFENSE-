@@ -16,6 +16,11 @@ func ticks(amount: int) -> void:
 		await physics_frame
 
 func run() -> void:
+	expect(Hand.HD_RIFLE_AIM.x <= Hand.HD_B[5].x - 18.0, "Stationary receiver must be pulled inward")
+	expect(Hand.is_masked(Vector2(140,29),Hand.HD_RIFLE_MASK), "Old stationary pistol must not be drawn")
+	expect(not Hand.is_masked(Vector2(108,24),Hand.HD_RIFLE_MASK), "Stationary face remains authored")
+	expect(Hand.is_masked(Vector2(137,69),Hand.RUN_RIFLE_MASK), "Old running pistol must not be drawn")
+	expect(not Hand.is_masked(Vector2(112,57),Hand.RUN_RIFLE_MASK), "Running face remains authored")
 	var stage := preload("res://training.tscn").instantiate()
 	root.add_child(stage)
 	var motor = stage.get_node("Alise")

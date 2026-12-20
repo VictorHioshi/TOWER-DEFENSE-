@@ -7,8 +7,9 @@ const MAPS := [
 	["1-2","Viaducto de las Cascadas"],
 	["1-3","Ruinas de los Guardianes"],
 	["1-4","Plaza del Sol"]]
-const MARKS: Array[Vector2] = [Vector2(748,516),Vector2(1268,494),Vector2(1750,511)]
 const EXIT_X := 2030.0
+const PATROL_VARIANTS := [0,1,0,1]
+const PATROL_POSITIONS := [760.0,1035.0,1320.0,1585.0]
 const GOLD := Color("#e8b67f")
 const PALE := Color("#fff0d9")
 var current_map := -1
@@ -16,7 +17,7 @@ var arena: Node2D
 var alise: CharacterBody2D
 var boss: Node
 var picked := 0
-var phase := 0
+var defeated := 0
 var clear_wait := 0.0
 var won := false
 var cleared: Dictionary
@@ -179,7 +180,7 @@ func play_map(index: int) -> void:
 	picked = 0
 	won = false
 	clear_wait = 0.0
-	phase = 0
+	defeated = 0
 	seals.clear()
 	gate = null
 	menu.hide()
@@ -190,8 +191,8 @@ func play_map(index: int) -> void:
 		stage_builder.install(arena,index)
 	if index == 1:
 		opponent.set_script(load("res://world_one_boss.gd"))
-		opponent.position = Vector2(875,610)
-		opponent.configure_world_variant(0)
+		opponent.position = Vector2(PATROL_POSITIONS[0],610)
+		opponent.configure_world_variant(PATROL_VARIANTS[0])
 	add_child(arena)
 	alise = arena.get_node("Alise")
 	boss = opponent
@@ -206,11 +207,17 @@ func play_map(index: int) -> void:
 		boss.hud.hide()
 		boss.boss_label.hide()
 		boss.health_bar.hide()
-		for at in MARKS:
+		var terrain = arena.get_node("WorldOneTerrain")
+		var route: Array = terrain.LEDGES[index-1]
+		for slot: int in [1, floori(route.size()*0.5), route.size()-2]:
+			var ledge: Vector4 = route[slot]
 			var mark := TrailMark.new()
-			mark.position = at
+			# These objectives are part of the jump route, not props that
+			# can all be swept up by running straight along the floor.
+			mark.position = Vector2(ledge.x,ledge.y-50.0)
 			arena.add_child(mark)
 			seals.append(mark)
+	if index > 0:
 		gate = TrailMark.new()
 		gate.gate_mode = true
 		gate.position = Vector2(EXIT_X,610.0)
@@ -220,43 +227,48 @@ func play_map(index: int) -> void:
 	next_button.hide()
 	refresh_goal()
 
-func next_boss() -> void:
-	phase = 1
-	boss.position = Vector2(clampf(alise.position.x+260.0,420.0,1640.0),610.0)
-	boss.configure_world_variant(1)
+func spawn_patrol_member() -> void:
+	boss.position = Vector2(PATROL_POSITIONS[defeated],610.0)
+	boss.configure_world_variant(PATROL_VARIANTS[defeated])
 	boss.reset_physics_interpolation()
-	refresh_goal()
+
+func open_gate() -> void:
+	if not gate.unlocked:
+		gate.unlocked = true
+		gate.queue_redraw()
 
 func _physics_process(dt: float) -> void:
 	if menu.visible or won or not is_instance_valid(alise):
 		return
-	if current_map == 1:
+	if current_map == 1 and not gate.unlocked:
 		if boss.hp == 0:
 			clear_wait += dt
-			if phase == 0:
-				if clear_wait >= 1.05:
-					clear_wait = 0.0
-					next_boss()
-			elif clear_wait >= 0.72:
-				finish_map()
+			if clear_wait >= 0.6:
+				clear_wait = 0.0
+				defeated += 1
+				if defeated < PATROL_VARIANTS.size():
+					spawn_patrol_member()
+				else:
+					open_gate()
+				refresh_goal()
 	elif current_map >= 2:
 		for seal in seals:
 			if not seal.taken and alise.position.distance_to(seal.position) < 48.0:
 				seal.taken = true
 				seal.queue_redraw()
 				picked += 1
-				gate.unlocked = picked == seals.size()
-				gate.queue_redraw()
+				if picked == seals.size():
+					open_gate()
 				refresh_goal()
-		if gate.unlocked and alise.position.x >= EXIT_X - 42.0:
-			finish_map()
+	if current_map > 0 and gate.unlocked and alise.position.x >= EXIT_X - 42.0:
+		finish_map()
 
 func refresh_goal() -> void:
 	match current_map:
 		0: status_label.text = "Arena de siempre"
 		1:
-			status_label.text = "Duelo %d/2  ·  %s" % [phase+1,boss.variant_name()]
-		_: status_label.text = "Recoge los sellos  ·  %d/3%s" % [picked,"  ·  Salida abierta" if picked == 3 else ""]
+			status_label.text = "Esbirros  ·  %d/%d%s" % [defeated,PATROL_VARIANTS.size(),"  ·  Salida abierta" if gate.unlocked else ""]
+		_: status_label.text = "Sellos en las plataformas  ·  %d/3%s" % [picked,"  ·  Salida abierta" if picked == 3 else ""]
 
 func finish_map() -> void:
 	won = true

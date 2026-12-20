@@ -336,7 +336,8 @@ func _area_damage(at: Vector2, radius: float, vertical: float, damage: int, dire
 			continue
 		if radial and Vector2(offset.x / radius, offset.y / vertical).length_squared() > 1.0:
 			continue
-		var finisher_damage := 27 if finisher and boss.hp <= floori(float(boss.MAX_HP) * 0.25) else 0
+		var target_max: int = boss.max_health() if boss.has_method(&"max_health") else boss.MAX_HP
+		var finisher_damage := 27 if finisher and boss.hp <= floori(float(target_max) * 0.25) else 0
 		_hurt(boss, damage + finisher_damage, hit_at, direction, 2 if finisher else 0)
 
 func _physics_process(delta: float) -> void:

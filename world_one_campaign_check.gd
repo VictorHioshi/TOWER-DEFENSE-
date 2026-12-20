@@ -19,19 +19,25 @@ func verify() -> void:
 	root.add_child(world)
 	await ticks(48)
 	check(world.current_map == 1 and world.alise.is_on_floor(), "World 1-1 is the playable starting stage")
-	check(world.boss.world_variant == 0 and world.boss.hp > 0 and world.status_label.text.begins_with("Duelo 1/2"), "ivory knight starts the first encounter")
+	check(world.boss.world_variant == 0 and world.boss.encounter_role() == &"esbirro"
+		and world.boss.hp == world.boss.max_health() and world.boss.hp <= 95
+		and world.status_label.text.begins_with("Esbirros") and not world.gate.unlocked, "1-1 opens on a regular ivory unit, not a boss")
 	var p: Vector2 = world.alise.position
 	world.toggle_menu()
 	check(world.menu.visible and world.arena.process_mode == Node.PROCESS_MODE_DISABLED, "map menu pauses gameplay without remaking the arena")
 	await ticks(10)
 	check(world.alise.position.is_equal_approx(p), "menu leaves the player's position alone")
 	world.toggle_menu()
-	world.boss.hp = 0
-	await ticks(72)
-	check(world.boss.world_variant == 1 and world.boss.hp > 0 and world.status_label.text.begins_with("Duelo 2/2"), "first victory unlocks a living griffin encounter in place")
-	world.boss.hp = 0
-	await ticks(55)
-	check(world.won and world.next_button.visible and world.cleared.has(1), "both 1-1 victories unlock the exit")
+	for i in range(world.PATROL_VARIANTS.size()):
+		check(world.boss.world_variant == world.PATROL_VARIANTS[i] and world.boss.hp == world.boss.max_health(),
+			"patrol uses both types as distinct regular encounters")
+		world.boss.hp = 0
+		await ticks(43)
+		check(world.defeated == i+1, "one counted clearance per enemy")
+	check(not world.won and world.gate.unlocked, "clearing the patrol opens the 1-1 exit, not an automatic victory")
+	world.alise.position.x = world.EXIT_X
+	await ticks(3)
+	check(world.won and world.next_button.visible and world.cleared.has(1), "reaching the open exit completes 1-1")
 	for i in [2,3,4]:
 		world.play_map(i)
 		await ticks(35)
@@ -50,5 +56,5 @@ func verify() -> void:
 	check(world.current_map == 0 and world.alise.is_on_floor() and world.boss.hud.visible
 		and world.boss.hud.text.begins_with("GÓLEM CATEDRAL") and get_nodes_in_group("training_boss").size() == 1, "original cathedral is intact and reachable from selector")
 	if not failed:
-		print("Mundo I: cuatro mapas, dos duelos persistentes en 1-1, sellos/salidas y Catedral original.")
+		print("Mundo I: cuatro rutas, dos clases de esbirros, patrulla y salida en 1-1, Catedral original.")
 	quit(1 if failed else 0)
