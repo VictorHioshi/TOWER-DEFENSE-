@@ -33,6 +33,8 @@ func key(physical: Key) -> void:
 
 func verify() -> void:
 	var world = load("res://world_one_campaign.tscn").instantiate()
+	# This fixture exercises the unrestricted practice inputs / legacy animation path.
+	world.set("weapon_specializations_enabled",false)
 	root.add_child(world)
 	await frames(32)
 	var hero = world.alise

@@ -59,9 +59,12 @@ func joystick_zone() -> Rect2:
 func _action_rect_index(index: int) -> Rect2:
 	return DISPLAY.dock(CONTROL_RECTS[index], get_viewport_rect().size, true, true)
 
+func _action_visible(index: int) -> bool:
+	return index != 0 or not motor.fixed_weapon_loadout()
+
 func action_rect(action: StringName) -> Rect2:
 	var index := ACTIONS.find(action)
-	return _action_rect_index(index) if index >= 0 else Rect2()
+	return _action_rect_index(index) if index >= 0 and _action_visible(index) else Rect2()
 
 func _control_overlap() -> int:
 	if not is_instance_valid(crop_stage):
@@ -72,7 +75,7 @@ func _control_overlap() -> int:
 	var body: Rect2 = to_ui * Rect2(-44.0,-57.0,88.0,112.0)
 	var result := 0
 	for i in ACTIONS.size():
-		if _action_rect_index(i).intersects(body):
+		if _action_visible(i) and _action_rect_index(i).intersects(body):
 			result |= 1 << i
 	if Rect2(origin-Vector2.ONE*R,Vector2.ONE*R*2.0).intersects(body):
 		result |= 1 << ACTIONS.size()
@@ -83,6 +86,10 @@ func _control_overlap() -> int:
 func recommended_combo_action() -> StringName:
 	if motor.health <= 0 or motor.combo_ui.left <= 0.0:
 		return &""
+	if motor.mastery_enabled:
+		if motor.combo_ui.phase == 1:
+			return &"salto" if motor.is_on_floor() else &"ataque"
+		return &"ataque" if motor.combo_ui.phase == 2 else &""
 	match motor.combo_ui.phase:
 		1:
 			if motor.weapon == 2:
@@ -133,7 +140,7 @@ func _input(event: InputEvent) -> void:
 		var local = make_input_local(event)
 		if event.pressed and not event.canceled:
 			for index in ACTIONS.size():
-				if _action_rect_index(index).has_point(local.position):
+				if _action_visible(index) and _action_rect_index(index).has_point(local.position):
 					_press_action(ACTIONS[index], event.index)
 					get_viewport().set_input_as_handled()
 					return
@@ -216,7 +223,14 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	_draw_joystick(font)
 	for i in ACTIONS.size():
-		_draw_action(i, font)
+		if _action_visible(i):
+			_draw_action(i, font)
+	if motor.fixed_weapon_loadout():
+		var name_text: String = WEAPON_LABELS[motor.weapon].to_upper()
+		var rect := _action_rect_index(0)
+		var badge := Rect2(rect.position+Vector2(0,44),Vector2(rect.size.x,20))
+		draw_rect(badge,Color("#2f202b",0.78))
+		_centered(font,badge.get_center()+Vector2(0,4),name_text,11,GOLD)
 
 func _draw_joystick(font: Font) -> void:
 	var crouched: bool = motor.is_crouching

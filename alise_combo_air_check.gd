@@ -41,6 +41,8 @@ func verify() -> void:
 	root.size = Vector2i(1280,720)
 	root.get_node("Progression").set("_crit_roll_for_test",0.99)
 	var world = load("res://world_one_campaign.tscn").instantiate()
+	# This fixture exercises the unrestricted practice inputs / legacy animation path.
+	world.set("weapon_specializations_enabled",false)
 	root.add_child(world)
 	await ticks(65)
 	var player = world.alise

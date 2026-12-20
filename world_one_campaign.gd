@@ -5,6 +5,9 @@ const STAGE_LAYOUT := preload("res://world_one_stage.gd")
 const PROGRESS_PANEL := preload("res://alise_progression_panel.gd")
 const FINALE := preload("res://plaza_final_golem.gd")
 const FINALE_MAP := 4
+const PRACTICE_TARGETS := ["Catedral", "Lancero", "Acorazado", "Grifo"]
+const PRACTICE_WEAPONS := ["Pistolas", "Rifle", "Magnum"]
+const PRACTICE_VARIANTS := [-1, 0, 2, 1]
 const MAPS := [
 	["Arena de práctica","Catedral de Drearia"],
 	["1-1","Puerta del Alba"],
@@ -34,6 +37,18 @@ const PATROL_RECOVER := 0.40
 const GOLD := Color("#e8b67f")
 const PALE := Color("#fff0d9")
 var current_map := -1
+# Test fixtures may opt out of the new equipment rules without changing production.
+var weapon_specializations_enabled := true
+var practice_panel: PanelContainer
+var practice_button: Button
+var practice_target := 0
+var practice_guard_age := 0.0
+var practice_weapon := 0
+var practice_mastered := false
+var practice_choice_labels: Array[Button] = []
+var practice_weapon_buttons: Array[Button] = []
+var practice_mastery_button: Button
+var practice_start_button: Button
 var arena: Node2D
 var alise: CharacterBody2D
 var boss: Node
@@ -142,6 +157,11 @@ func make_hud() -> void:
 	reward_button = button("Premio 1-4")
 	reward_button.pressed.connect(_show_finale_reward)
 	strip.add_child(reward_button)
+	practice_button = button("Ajustes de práctica")
+	practice_button.name = "PracticeOptions"
+	practice_button.pressed.connect(_open_practice)
+	strip.add_child(practice_button)
+	practice_button.hide()
 	progression.changed.connect(_refresh_progress_button)
 	_refresh_progress_button()
 	status_label = note("",14,PALE)
@@ -172,11 +192,14 @@ func make_hud() -> void:
 	col.add_child(note("MENÚ PRINCIPAL  ·  MUNDO I",22,GOLD))
 	col.add_child(note("Selecciona una etapa  ·  M para volver",14,PALE))
 	for i in range(MAPS.size()):
-		var caption := "%s   ·   %s" % [MAPS[i][0],MAPS[i][1]]
+		var caption := "Entrenamiento  ·  Probar armas y poderes" if i==0 else "%s   ·   %s" % [MAPS[i][0],MAPS[i][1]]
 		var row := button(caption)
 		row.name = "WorldMap%d" % i
 		row.custom_minimum_size.y = 43
-		row.pressed.connect(func(): call_deferred("play_map",i))
+		if i == 0:
+			row.pressed.connect(_open_practice)
+		else:
+			row.pressed.connect(func(): call_deferred("play_map",i))
 		col.add_child(row)
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation",10)
@@ -195,6 +218,96 @@ func make_hud() -> void:
 	frame.add_child(progression_panel)
 	progression_panel.prepare(self)
 	_build_finale_reward(frame)
+	_build_practice(frame)
+
+func _build_practice(frame: Control) -> void:
+	practice_panel = PanelContainer.new()
+	practice_panel.name = "PracticeMenu"
+	practice_panel.add_theme_stylebox_override("panel",box(Color("#171321"),Color("#b78b67"),1,13))
+	frame.add_child(practice_panel)
+	practice_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	practice_panel.offset_left = -274
+	practice_panel.offset_right = 274
+	practice_panel.offset_top = -192
+	practice_panel.offset_bottom = 192
+	var margin := MarginContainer.new()
+	for side in ["left","right","top","bottom"]:
+		margin.add_theme_constant_override("margin_"+side,18)
+	practice_panel.add_child(margin)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation",11)
+	margin.add_child(col)
+	col.add_child(note("ENTRENAMIENTO",23,GOLD))
+	col.add_child(note("Todas las habilidades libres. Aquí no se ganan XP ni puntos.",15,PALE))
+	col.add_child(note("Blanco de práctica",15,GOLD))
+	var targets := HBoxContainer.new()
+	col.add_child(targets)
+	for i: int in PRACTICE_TARGETS.size():
+		var pick := button(PRACTICE_TARGETS[i])
+		pick.name = "PracticeTarget%d" % i
+		pick.custom_minimum_size.y = 44
+		pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pick.pressed.connect(func(): practice_target=i; _refresh_practice())
+		targets.add_child(pick)
+		practice_choice_labels.append(pick)
+	col.add_child(note("Arma temporal  ·  No cambia tu equipo guardado",15,GOLD))
+	var arms := HBoxContainer.new()
+	col.add_child(arms)
+	for i: int in PRACTICE_WEAPONS.size():
+		var pick := button(PRACTICE_WEAPONS[i])
+		pick.name = "PracticeWeapon%d" % i
+		pick.custom_minimum_size.y = 44
+		pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pick.pressed.connect(func(): practice_weapon=i; _refresh_practice())
+		arms.add_child(pick)
+		practice_weapon_buttons.append(pick)
+	practice_mastery_button = button("")
+	practice_mastery_button.name = "PracticeMastery"
+	practice_mastery_button.custom_minimum_size.y = 44
+	practice_mastery_button.pressed.connect(func(): practice_mastered=not practice_mastered; _refresh_practice())
+	col.add_child(practice_mastery_button)
+	var control := HBoxContainer.new()
+	col.add_child(control)
+	practice_start_button = button("")
+	practice_start_button.name = "ApplyPractice"
+	practice_start_button.custom_minimum_size.y = 48
+	practice_start_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	practice_start_button.pressed.connect(func(): call_deferred("play_map",0))
+	control.add_child(practice_start_button)
+	var back := button("Volver")
+	back.name = "ClosePractice"
+	back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	back.pressed.connect(_close_practice)
+	control.add_child(back)
+	practice_panel.hide()
+
+func _open_practice() -> void:
+	if current_map==0 and is_instance_valid(alise):
+		practice_weapon = int(alise.weapon)
+	menu.hide()
+	progression_panel.hide()
+	practice_panel.show()
+	_refresh_practice()
+	_update_arena_pause()
+
+func _close_practice() -> void:
+	practice_panel.hide()
+	menu.visible = current_map!=0
+	_update_arena_pause()
+
+func _refresh_practice() -> void:
+	for i in PRACTICE_TARGETS.size():
+		var choice := practice_choice_labels[i]
+		choice.text = PRACTICE_TARGETS[i]
+		choice.add_theme_stylebox_override("normal",
+			box(Color("#60384a"),GOLD,1,7) if i==practice_target else box(Color("#2e2132"),Color("#976d66"),1,7))
+	for i in PRACTICE_WEAPONS.size():
+		var choice := practice_weapon_buttons[i]
+		choice.text = PRACTICE_WEAPONS[i]
+		choice.add_theme_stylebox_override("normal",
+			box(Color("#60384a"),GOLD,1,7) if i==practice_weapon else box(Color("#2e2132"),Color("#976d66"),1,7))
+	practice_mastery_button.text = "Maestría temporal: "+("activada" if practice_mastered else "sin mejora")
+	practice_start_button.text = "Aplicar y recargar todo" if current_map==0 else "Comenzar con Burst lleno"
 
 func _build_finale_reward(frame: Control) -> void:
 	reward_panel = PanelContainer.new()
@@ -264,6 +377,8 @@ func _refresh_progress_button() -> void:
 	reward_button.visible = progression.finale_defeated and progression.finale_reward == &""
 	var available := "  ·  +%d" % progression.unspent_points() if progression.unspent_points() > 0 else ""
 	progress_button.text = "Progreso Nv. %d  ·  P%s" % [progression.level,available]
+	progress_button.visible = current_map!=0
+	reward_button.visible = reward_button.visible and current_map!=0
 
 func note(value: String, font_size: int, ink: Color) -> Label:
 	var label := Label.new()
@@ -306,6 +421,8 @@ func _input(event: InputEvent) -> void:
 			_close_finale_reward()
 		else:
 			return
+	elif is_instance_valid(practice_panel) and practice_panel.visible and event.keycode == KEY_ESCAPE:
+		_close_practice()
 	elif event.physical_keycode == KEY_M or event.keycode == KEY_M:
 		toggle_menu()
 	elif event.physical_keycode == KEY_P or event.keycode == KEY_P:
@@ -321,7 +438,7 @@ func _input(event: InputEvent) -> void:
 func _update_arena_pause() -> void:
 	if not is_instance_valid(arena):
 		return
-	var overlay_open: bool = menu.visible or (is_instance_valid(progression_panel) and progression_panel.visible) or (is_instance_valid(reward_panel) and reward_panel.visible)
+	var overlay_open: bool = menu.visible or (is_instance_valid(practice_panel) and practice_panel.visible) or (is_instance_valid(progression_panel) and progression_panel.visible) or (is_instance_valid(reward_panel) and reward_panel.visible)
 	if overlay_open:
 		var touch := arena.get_node_or_null("HUD/Touch")
 		if touch != null:
@@ -331,12 +448,22 @@ func _update_arena_pause() -> void:
 func toggle_menu() -> void:
 	if reward_panel.visible:
 		_close_finale_reward()
-	menu.visible = not menu.visible
+	if practice_panel.visible:
+		practice_panel.hide()
+		menu.show()
+	else:
+		menu.visible = not menu.visible
 	if menu.visible and is_instance_valid(progression_panel):
 		progression_panel.hide()
 	_update_arena_pause()
 
 func toggle_progression() -> void:
+	if current_map == 0:
+		if practice_panel.visible:
+			_close_practice()
+		else:
+			_open_practice()
+		return
 	if reward_panel.visible:
 		_close_finale_reward()
 	if not is_instance_valid(progression_panel):
@@ -358,6 +485,9 @@ func play_map(index: int) -> void:
 	if is_instance_valid(manager):
 		manager.reset_effects()
 	current_map = index
+	practice_button.visible = index==0
+	_refresh_progress_button()
+	practice_panel.hide()
 	picked = 0
 	won = false
 	clear_wait = 0.0
@@ -378,12 +508,32 @@ func play_map(index: int) -> void:
 		progression_panel.hide()
 	arena = DREARIA.instantiate()
 	var opponent: Node2D = arena.get_node("Golem")
+	alise = arena.get_node("Alise")
+	alise.mastery_enabled = weapon_specializations_enabled or index==0
+	alise.practice_loadout = index==0
+	practice_guard_age = 0.0
+	if index==0:
+		alise.weapon = practice_weapon
+		alise.specialization_rank = int(practice_mastered)
+		if practice_target>0:
+			opponent.set_script(load("res://world_one_boss.gd"))
+			opponent.position.x = alise.position.x+255.0
+			opponent.configure_world_variant(PRACTICE_VARIANTS[practice_target],600)
+	elif weapon_specializations_enabled:
+		alise.weapon = progression.equipped_weapon
+		alise.equipped_skill_slots = progression.active_skills.duplicate()
+		alise.specialization_rank = progression.weapon_passive(alise.weapon)
 	if index > 0:
 		STAGE_LAYOUT.install(arena,index)
 	if index > 0:
 		opponent.set_script(load("res://world_one_boss.gd"))
 	add_child(arena)
-	alise = arena.get_node("Alise")
+	if index==0:
+		alise.get_node("CrimsonSkills").meter = 100.0
+		if practice_target>0:
+			opponent.set_physics_process(false)
+			opponent._update_visual(0.0)
+			opponent._update_hud()
 	boss = opponent
 	primary_foe = opponent
 	if index > 0:
@@ -417,7 +567,7 @@ func play_map(index: int) -> void:
 			for entry: Array in TRAVERSAL_PATROLS[index]:
 				var x := lerpf(alise.position.x,gate.position.x,float(entry[0]))
 				roaming_patrol.append({"x":x,"variant":int(entry[1]),"hp":int(entry[2])})
-	var nav := "%s  ·  %s" % [MAPS[index][0],MAPS[index][1]]
+	var nav: String = ("Entrenamiento  ·  "+PRACTICE_TARGETS[practice_target]) if index==0 else "%s  ·  %s" % [MAPS[index][0],MAPS[index][1]]
 	title_label.text = nav
 	next_button.hide()
 	refresh_goal()
@@ -572,8 +722,25 @@ func open_gate() -> void:
 		gate.queue_redraw()
 
 func _physics_process(dt: float) -> void:
-	if menu.visible or reward_panel.visible or (is_instance_valid(progression_panel) and progression_panel.visible) or won or not is_instance_valid(alise):
+	if menu.visible or practice_panel.visible or reward_panel.visible or (is_instance_valid(progression_panel) and progression_panel.visible) or won or not is_instance_valid(alise):
 		return
+	if current_map==0 and practice_target>0 and is_instance_valid(boss):
+		if practice_target==2 and boss.hp>0 and not alise.combat_fx.is_hitstopped():
+			# A stationary guard needs real openings for the Magnum mastery
+			# drill. This timing exists only in the unsaved practice arena.
+			practice_guard_age = fposmod(practice_guard_age+dt,4.0)
+			boss.mastery_guard_break = maxf(0.0,boss.mastery_guard_break-dt)
+			boss.mode = boss.SLAM_RECOVER if practice_guard_age>=2.35 else boss.PURSUE
+			boss.clock = 0.0
+			boss.facing = -1.0 if alise.global_position.x<boss.global_position.x else 1.0
+			var cue := "Armadura rota" if boss.mastery_guard_break>0.0 else ("Abertura · Ataca" if boss.mode==boss.SLAM_RECOVER else "Guardia alzada")
+			var line := cue+"  ·  Sin XP"
+			if status_label.text != line:
+				status_label.text = line
+		boss.flash = maxf(0.0,boss.flash-dt)
+		boss._update_hud()
+		boss._update_visual(0.0)
+		boss.queue_redraw()
 	if current_map > 0:
 		_update_roaming_patrol(dt)
 		for seal in seals:
@@ -599,7 +766,7 @@ func refresh_goal() -> void:
 			("Jefe final · Gólem del Sol" if is_instance_valid(final_golem) else "Acceso al jefe · Avanza hacia la plaza"))
 		return
 	match current_map:
-		0: status_label.text = "Arena de siempre"
+		0: status_label.text = "Sin XP  ·  Cambia de arma con A  ·  P para ajustes"
 		1:
 			var extra := "  ·  Salida abierta" if gate.unlocked else ("  ·  Refuerzos" if live_foes.is_empty() else "")
 			status_label.text = "Oleada %d/%d  ·  Enemigos %d/%d%s" % [wave_number,WAVE_COUNTS.size(),defeated,roaming_patrol.size(),extra]
@@ -607,7 +774,7 @@ func refresh_goal() -> void:
 			"  ·  Salida abierta" if gate.unlocked else ""]
 
 func finish_map() -> void:
-	if won or (current_map>0 and (not is_instance_valid(gate) or not gate.unlocked)):
+	if current_map<=0 or won or (current_map>0 and (not is_instance_valid(gate) or not gate.unlocked)):
 		return
 	won = true
 	if current_map==FINALE_MAP:

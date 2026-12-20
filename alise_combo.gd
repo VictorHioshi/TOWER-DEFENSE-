@@ -7,6 +7,15 @@ var phase := 0
 var left := 0.0
 var target: WeakRef
 var last_round := 0
+var route_weapon := -1
+var route_window := WINDOW
+
+func uses_equipped_weapon() -> bool:
+	var owner_motor := get_parent()
+	return is_instance_valid(owner_motor) and bool(owner_motor.get("mastery_enabled"))
+
+func _window_for(weapon: int) -> float:
+	return 3.6 if uses_equipped_weapon() and weapon == 0 else WINDOW
 
 func _ready() -> void:
 	z_index = 24
@@ -25,10 +34,12 @@ func clear() -> void:
 	phase = 0
 	left = 0.0
 	target = null
+	route_weapon = -1
 	queue_redraw()
 
 func is_finisher(enemy: Node, weapon: int, serial: int) -> bool:
-	return phase == 2 and left > 0.0 and weapon == 2 and serial > last_round and target.get_ref() == enemy
+	var correct_weapon := weapon == route_weapon if uses_equipped_weapon() else weapon == 2
+	return phase == 2 and left > 0.0 and correct_weapon and serial > last_round and target.get_ref() == enemy
 
 func finisher_damage(base_damage: int) -> int:
 	return roundi(base_damage * FINISH_BONUS)
@@ -38,18 +49,24 @@ func accept(enemy: Node, weapon: int, airborne: bool, serial: int, finisher: boo
 	# earlier round act as the second step or restart the timer.
 	if serial <= last_round:
 		return
+	var specialized := uses_equipped_weapon()
+	# A practice switch cannot revive a pending round from a discarded route.
+	if specialized and weapon != get_parent().get("weapon"):
+		return
 	if finisher:
 		phase = 3
 		left = 0.98
 		last_round = serial
-	elif phase == 1 and target.get_ref() == enemy and airborne and weapon < 2:
+	elif phase == 1 and target.get_ref() == enemy and airborne and (weapon == route_weapon if specialized else weapon < 2):
 		phase = 2
-		left = WINDOW
+		left = route_window
 		last_round = serial
-	elif not airborne and weapon == 0 and enemy.hp > 0 and (phase in [0,3] or target.get_ref() != enemy):
+	elif not airborne and (specialized or weapon == 0) and enemy.hp > 0 and (phase in [0,3] or target.get_ref() != enemy):
 		target = weakref(enemy)
+		route_weapon = weapon
+		route_window = _window_for(weapon)
 		phase = 1
-		left = WINDOW
+		left = route_window
 		last_round = serial
 	else:
 		return
@@ -59,7 +76,7 @@ func _draw() -> void:
 	if phase == 0:
 		return
 	var font := ThemeDB.fallback_font
-	var message: String = TEXT[phase]
+	var message: String = "ENLACE 2/3 · DISPARA" if phase == 2 and uses_equipped_weapon() else TEXT[phase]
 	var size_px := 14
 	var w := font.get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,size_px).x + 18.0
 	# Clamp only the chip at screen borders; the character/camera never moves.
@@ -77,4 +94,4 @@ func _draw() -> void:
 	draw_rect(bg,Color(tint,opacity*0.6),false,1.0)
 	draw_string(font,bg.position + Vector2(9.0,15.0),message,HORIZONTAL_ALIGNMENT_LEFT,-1,size_px,Color(tint,opacity))
 	if phase < 3:
-		draw_line(bg.end - Vector2(w,0),bg.end - Vector2(w*(1.0-left/WINDOW),0),Color("#f7756b",opacity),2.0,true)
+		draw_line(bg.end - Vector2(w,0),bg.end - Vector2(w*(1.0-left/route_window),0),Color("#f7756b",opacity),2.0,true)

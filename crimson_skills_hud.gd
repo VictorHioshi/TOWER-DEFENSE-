@@ -80,15 +80,25 @@ func _resize_cards() -> void:
 	queue_redraw()
 	queue_redraw()
 
+func _uses_equip_slots() -> bool:
+	return is_instance_valid(skills) and skills.has_method(&"skill_equipped") and skills.motor.fixed_weapon_loadout()
+
 func slot_rect(slot: int) -> Rect2:
 	if slot < 0 or slot >= SLOT_COUNT:
 		return Rect2()
 	var size := BURST_SIZE if slot == BURST_SLOT else SKILL_SIZE
-	return DISPLAY.dock(Rect2(SLOT_ORIGINS[slot], size), get_viewport_rect().size, slot >= 3, false)
+	var dock_slot := slot
+	if slot < BURST_SLOT and _uses_equip_slots():
+		dock_slot = skills.motor.equipped_skill_slots.find(slot)
+		if dock_slot < 0:
+			return Rect2()
+	return DISPLAY.dock(Rect2(SLOT_ORIGINS[dock_slot], size), get_viewport_rect().size, dock_slot >= 3, false)
 
 func is_slot_visible(slot: int) -> bool:
 	if slot < 0 or slot >= SLOT_COUNT:
 		return false
+	if slot < BURST_SLOT and is_instance_valid(skills) and skills.has_method(&"skill_equipped"):
+		return skills.skill_equipped(IDS[slot])
 	return slot <= BURST_SLOT or (is_instance_valid(skills) and skills.burst_left > 0.0)
 
 func skill_icon_region(slot: int) -> Rect2i:
@@ -100,14 +110,20 @@ func slot_at(point: Vector2) -> int:
 			return slot
 	return -1
 
+func _slot_from_number(key_slot: int) -> int:
+	if _uses_equip_slots():
+		var loadout: Array[int] = skills.motor.equipped_skill_slots
+		return loadout[key_slot] if key_slot < loadout.size() else -1
+	return key_slot
+
 func _key_slot(key: Key) -> int:
 	match key:
-		KEY_1, KEY_KP_1: return 0
-		KEY_2, KEY_KP_2: return 1
-		KEY_3, KEY_KP_3: return 2
-		KEY_4, KEY_KP_4: return 3
-		KEY_5, KEY_KP_5: return 4
-		KEY_6, KEY_KP_6: return 5
+		KEY_1, KEY_KP_1: return _slot_from_number(0)
+		KEY_2, KEY_KP_2: return _slot_from_number(1)
+		KEY_3, KEY_KP_3: return _slot_from_number(2)
+		KEY_4, KEY_KP_4: return _slot_from_number(3)
+		KEY_5, KEY_KP_5: return _slot_from_number(4)
+		KEY_6, KEY_KP_6: return _slot_from_number(5)
 		KEY_B: return 6
 		KEY_7, KEY_KP_7: return 7
 		KEY_8, KEY_KP_8: return 8
@@ -309,7 +325,10 @@ func _draw_slot(slot: int, font: Font) -> void:
 		_draw_centered(font,charge.position+Vector2(8.5,10.5),"x2",10,CREAM)
 	var key_box := Rect2(Vector2(rect.end.x - 16.0, rect.position.y + 4.0), Vector2(13.0, 14.0))
 	draw_rect(key_box, TRACK)
-	_draw_centered(font, key_box.position + Vector2(6.5, 10.5), KEYS[slot], 11, CREAM)
+	var key_label := KEYS[slot]
+	if slot < BURST_SLOT and _uses_equip_slots():
+		key_label = str(skills.motor.equipped_skill_slots.find(slot)+1)
+	_draw_centered(font, key_box.position + Vector2(6.5, 10.5), key_label, 11, CREAM)
 
 	if slot == BURST_SLOT:
 		_draw_burst_status(rect, font, wait, active or not locked)

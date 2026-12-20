@@ -34,6 +34,8 @@ func key(code: Key, pressed: bool) -> void:
 func verify() -> void:
 	root.size = Vector2i(1280,720)
 	var world := load("res://world_one_campaign.tscn").instantiate() as Node
+	# This fixture exercises the unrestricted practice inputs / legacy animation path.
+	world.set("weapon_specializations_enabled",false)
 	root.add_child(world)
 	await ticks(60)
 	var hero = world.alise

@@ -28,6 +28,11 @@ var touch_aim_high := false
 var shot_pitch := 0.0
 var is_crouching := false
 var weapon := 0
+# Set by the campaign when an arena is opened, never by a combat input.
+var mastery_enabled := false
+var practice_loadout := false
+var specialization_rank := 0
+var equipped_skill_slots: Array[int] = [0,1,5]
 var attack_duration := 0.32
 var shot_count := 0
 var health := 100
@@ -100,7 +105,14 @@ func receive_hit(amount: int, source: Vector2 = Vector2.INF) -> void:
 		reset_physics_interpolation()
 const WEAPON_NAMES := ["DOBLE PISTOLA","RIFLE","MAGNUM"]
 const WEAPON_INTERVALS := [0.24,0.12,0.48]
+func fixed_weapon_loadout() -> bool:
+	return mastery_enabled and not practice_loadout
+
 func switch_weapon() -> void:
+	if fixed_weapon_loadout():
+		return
+	if mastery_enabled:
+		combo_ui.clear()
 	weapon = (weapon + 1) % 3
 	attack_left = 0.0
 func fire() -> void:
@@ -121,6 +133,8 @@ func fire() -> void:
 	bullet.combo_source = combo_ui
 	bullet.combo_serial = shot_count
 	bullet.combo_airborne = not is_on_floor()
+	bullet.weapon_specialized = mastery_enabled
+	bullet.weapon_mastered = mastery_enabled and specialization_rank > 0
 	combat_sound.cue(weapon)
 	get_parent().add_child(bullet)
 	var muzzle := global_position + Vector2(facing * (48.0 if weapon == 1 else 40.0), -25.0 + (CROUCH_MUZZLE_DROP if is_crouching else 0.0))

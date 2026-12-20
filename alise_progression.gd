@@ -22,6 +22,9 @@ const CLASSES := {
 	&"defensor": {"title":"Defensor","physical":0.14,"defense":0.44,"magic":0.0},
 }
 const PASSIVES := {
+	&"maestria_pistolas": {"title":"Cadena infernal","description":"El remate del enlace da +12 de carga fuera de Burst","rank":2,"requires":&""},
+	&"maestria_rifle": {"title":"Mira del halcón","description":"Un impacto aéreo marca: tu siguiente bala suma 16 de daño base","rank":2,"requires":&""},
+	&"maestria_magnum": {"title":"Quiebraguardias","description":"Acierta en una apertura para romper la armadura durante 1,5 s","rank":2,"requires":&""},
 	&"pulso": {"title":"Pulso firme","description":"+6% de daño físico","rank":2,"requires":&""},
 	&"mira": {"title":"Mira precisa","description":"+5 pts. de prob. crítica","rank":2,"requires":&""},
 	&"temple": {"title":"Temple","description":"5% menos daño recibido","rank":2,"requires":&""},
@@ -29,8 +32,14 @@ const PASSIVES := {
 	&"ascua": {"title":"Ascua latente","description":"+10% mágico en Burst","rank":3,"requires":&"mira"},
 	&"blindaje": {"title":"Blindaje carmesí","description":"10% menos daño en Burst","rank":3,"requires":&"temple"},
 }
+const WEAPON_NAMES: Array[String] = ["Doble pistola", "Rifle", "Magnum"]
+const DEFAULT_ACTIVE_SKILLS: Array[int] = [0,1,5]
+const BASIC_SKILL_COUNT := 6
+const WEAPON_PASSIVE_IDS: Array[StringName] = [&"maestria_pistolas",&"maestria_rifle",&"maestria_magnum"]
 const PASSIVE_ORDER: Array[StringName] = [&"pulso",&"mira",&"temple",&"cuervo",&"ascua",&"blindaje"]
 
+var equipped_weapon := 0
+var active_skills: Array[int] = DEFAULT_ACTIVE_SKILLS.duplicate()
 var total_xp := 0
 var level := 1
 var owned: Array[StringName] = []
@@ -86,6 +95,44 @@ func unlock(id: StringName) -> bool:
 	_save()
 	changed.emit()
 	return true
+
+func equip_weapon(weapon: int) -> bool:
+	if weapon < 0 or weapon >= WEAPON_NAMES.size():
+		return false
+	if equipped_weapon != weapon:
+		equipped_weapon = weapon
+		_save()
+		changed.emit()
+	return true
+
+static func _valid_active_skills(slots: Variant) -> bool:
+	if not slots is Array or slots.size() != DEFAULT_ACTIVE_SKILLS.size():
+		return false
+	var used: Dictionary = {}
+	for slot: Variant in slots:
+		if not slot is int or slot < 0 or slot >= BASIC_SKILL_COUNT or used.has(slot):
+			return false
+		used[slot] = true
+	return true
+
+func set_active_skills(slots: Array[int]) -> bool:
+	if not _valid_active_skills(slots):
+		return false
+	if active_skills != slots:
+		active_skills.assign(slots)
+		_save()
+		changed.emit()
+	return true
+
+func weapon_passive(weapon: int) -> int:
+	if weapon < 0 or weapon >= WEAPON_PASSIVE_IDS.size():
+		return 0
+	return int(owned.has(WEAPON_PASSIVE_IDS[weapon]))
+
+func unlock_weapon_passive(weapon: int) -> bool:
+	if weapon < 0 or weapon >= WEAPON_PASSIVE_IDS.size():
+		return false
+	return unlock(WEAPON_PASSIVE_IDS[weapon])
 
 func gain_xp(amount: int) -> void:
 	if amount <= 0 or level == MAX_LEVEL:
@@ -170,6 +217,8 @@ func incoming_damage(amount: int, burst := false) -> int:
 func load_from(path: String = SAVE_PATH) -> void:
 	_save_path = path
 	total_xp = 0
+	equipped_weapon = 0
+	active_skills.assign(DEFAULT_ACTIVE_SKILLS)
 	owned.clear()
 	finale_defeated = false
 	finale_reward = &""
@@ -181,9 +230,15 @@ func load_from(path: String = SAVE_PATH) -> void:
 			finale_reward = saved_reward
 		total_xp = clampi(int(save.get_value("progress","xp",0)),0,required_total(MAX_LEVEL))
 		_calculate_level()
+		var weapon: Variant = save.get_value("loadout","weapon",0)
+		if weapon is int and weapon >= 0 and weapon < WEAPON_NAMES.size():
+			equipped_weapon = weapon
+		var slots: Variant = save.get_value("loadout","active_skills",[])
+		if _valid_active_skills(slots):
+			active_skills.assign(slots)
 		var saved: Variant = save.get_value("progress","passives",[])
 		if saved is Array:
-			for id in PASSIVE_ORDER:
+			for id in PASSIVE_ORDER + WEAPON_PASSIVE_IDS:
 				if (saved.has(id) or saved.has(String(id))) and can_unlock(id):
 					owned.append(id)
 	else:
@@ -201,5 +256,7 @@ func _save() -> void:
 	save.set_value("progress","passives",owned)
 	save.set_value("progress","finale_defeated",finale_defeated)
 	save.set_value("progress","finale_reward",String(finale_reward))
+	save.set_value("loadout","weapon",equipped_weapon)
+	save.set_value("loadout","active_skills",active_skills)
 	if save.save(_save_path) != OK:
 		push_warning("No se pudo guardar la progresión local de Alise.")

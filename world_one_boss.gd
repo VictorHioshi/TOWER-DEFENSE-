@@ -77,6 +77,7 @@ var wave_order := -1
 var air_rank := 0
 var last_wave_attack_left := 0.0
 var guard_glint := 0.0
+var mastery_guard_break := 0.0
 var gust_resolved := false
 # Projectile data lives on the foe. No particles or transient Nodes for casts.
 var _power_aim := Vector2.ZERO
@@ -111,6 +112,7 @@ func configure_world_variant(variant: int, vitality := 0, special := false) -> v
 	stride = 0.0
 	approach_speed = 0.0
 	guard_glint = 0.0
+	mastery_guard_break = 0.0
 	attack_style = STAB
 	resolved_swings = 0
 	air_press = false
@@ -188,7 +190,15 @@ func _attack_damage() -> int:
 func _can_gust() -> bool:
 	return not _casting_feather and (air_press or empowered_dive())
 func armor_protecting() -> bool:
-	return world_variant==ARMORED and hp>0 and mode!=SLAM_RECOVER
+	return world_variant==ARMORED and hp>0 and mode!=SLAM_RECOVER and mastery_guard_break <= 0.0
+
+func check_mastery_magnum_opening() -> bool:
+	return world_variant==ARMORED and hp>0 and mode==SLAM_RECOVER and mastery_guard_break <= 0.0
+
+func break_armor_from_opening() -> void:
+	if check_mastery_magnum_opening():
+		mastery_guard_break = 1.5
+		queue_redraw()
 
 func _damage_from(damage: int, from_x: float) -> bool:
 	if armor_protecting() and damage>0 and (from_x-global_position.x)*facing >= 0.0:
@@ -283,6 +293,7 @@ func _physics_process(dt: float) -> void:
 	flash = maxf(0.0,flash-dt)
 	charge_cooldown = maxf(0.0,charge_cooldown-dt)
 	guard_glint = maxf(0.0,guard_glint-dt)
+	mastery_guard_break = maxf(0.0,mastery_guard_break-dt)
 	moving = false
 	if arrival_left > 0.0:
 		arrival_left = maxf(0.0,arrival_left-dt)
@@ -875,6 +886,12 @@ func _draw() -> void:
 		var tint := ELITE_INK if elite else AIR_INK if world_variant==GRYPHON else GOLD_ART
 		draw_rect(Rect2(-24,y,48,5),Color("#131426"))
 		draw_rect(Rect2(-23,y+1,46.0*float(hp)/float(max_health()),3),tint)
+		if mastery_guard_break > 0.0:
+			var opacity := smoothstep(0.0,0.24,mastery_guard_break)
+			var at := Vector2(30.0,y+2.0)
+			draw_arc(at,5.5,0.35,4.8,12,Color("#ffe2a2",opacity),1.65,true)
+			draw_polyline(PackedVector2Array([at+Vector2(1,-5),at+Vector2(-2,0),at+Vector2(2,1),at+Vector2(0,5)]),
+				Color("#fff1c5",opacity),1.45,true)
 		if elite:
 			draw_polyline(PackedVector2Array([Vector2(0,y-18),Vector2(7,y-12),Vector2(0,y-5),Vector2(-7,y-12),Vector2(0,y-18)]),ELITE_INK,2.4,true)
 	draw_set_transform(Vector2(0,1),0.0,Vector2(1.0,0.19))

@@ -37,6 +37,7 @@ const CANNON_COUNT := 2
 const CANNON_PASSIVE_DAMAGE := 3
 const CANNON_LIFETIME := 0.52
 const CANNON_CONVERGENCE := 128.0
+const BASE_SKILLS: Array[StringName] = [&"reticula",&"ascuas",&"recarga",&"danza",&"ejecucion",&"escudo"]
 const COOLDOWNS := {
 	&"reticula": 4.8, &"ascuas": 7.5, &"recarga": 9.5, &"danza": 5.8,
 	&"ejecucion": 9.2, &"escudo": 11.0, &"burst": 13.0,
@@ -229,12 +230,18 @@ func absorb_hit(source: Vector2 = Vector2.INF) -> bool:
 	counter_left = 0.45
 	return true
 
+func skill_equipped(id: StringName) -> bool:
+	var index := BASE_SKILLS.find(id)
+	return index < 0 or not motor.fixed_weapon_loadout() or index in motor.equipped_skill_slots
+
 # Direct callers keep strict single-attempt semantics; only an actual input may queue.
 func cast_lock_reason(id: StringName) -> String:
 	if not COOLDOWNS.has(id):
 		return "Habilidad desconocida"
 	if motor.health <= 0:
 		return "Alise está fuera de combate"
+	if not skill_equipped(id):
+		return "Equípala en el árbol"
 	if id in [&"rafaga", &"embestida"] and burst_left <= 0.0:
 		return "Requiere Crimson Burst activo"
 	if id == &"burst":
@@ -486,6 +493,20 @@ func marked_enemy() -> Node2D:
 
 func mark_bonus(enemy: Node, serial: int) -> int:
 	return mark_power if serial >= mark_first_serial and marked_enemy() == enemy else 0
+
+func apply_rifle_mastery_mark(enemy: Node, serial: int) -> void:
+	# Do not overwrite the stronger Retícula, extend a live mark, or let a
+	# shot that just spent one immediately re-arm it.
+	if marked_enemy() != null or enemy.hp <= 0:
+		return
+	mark_target = weakref(enemy)
+	mark_left = 2.6
+	mark_power = 16
+	mark_first_serial = serial+1
+
+func mastery_pistol_charge() -> void:
+	if burst_left <= 0.0:
+		meter = clampf(meter+12.0,0.0,100.0)
 
 func spend_mark(enemy: Node, serial: int, at: Vector2, direction: float) -> void:
 	if mark_target == null or mark_target.get_ref() != enemy or serial < mark_first_serial or mark_left <= 0.0:

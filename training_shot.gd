@@ -18,6 +18,9 @@ var skill_source: Node
 var combo_source: Node
 var combo_serial := 0
 var combo_airborne := false
+var weapon_specialized := false
+var weapon_mastered := false
+var pierced_foe_id := 0
 var phantom_cannon := false
 var cannon_converge_distance := 128.0
 var cannon_start := Vector2.ZERO
@@ -121,41 +124,61 @@ func _physics_process(delta: float) -> void:
 				entries.append(enemy)
 		entries.sort_custom(func(a: Node, b: Node) -> bool: return order[a] < order[b])
 		opponents = entries
+	var piercing := kind == 1 and weapon_specialized and combo_serial > 0
 	for boss in opponents:
+		if pierced_foe_id != 0 and boss.get_instance_id() == pierced_foe_id:
+			continue
+		var second := pierced_foe_id != 0
 		var before: int = boss.hp
-		var finisher: bool = is_instance_valid(combo_source) and combo_source.is_finisher(boss, kind, combo_serial)
+		var can_use_link := not second and is_instance_valid(combo_source)
+		var finisher: bool = can_use_link and combo_source.is_finisher(boss, kind, combo_serial)
 		var damage: int = combo_source.finisher_damage(_resolved_damage) if finisher else _resolved_damage
-		var bonus: int = skill_source.mark_bonus(boss,combo_serial) if combo_serial > 0 and is_instance_valid(skill_source) else 0
+		if second:
+			damage = maxi(1,roundi(float(_resolved_damage)*0.55))
+		var bonus: int = skill_source.mark_bonus(boss,combo_serial) if not second and combo_serial > 0 and is_instance_valid(skill_source) else 0
 		damage += bonus
-		if boss.hit_segment(previous, global_position, damage):
-			var impact_at := previous.lerp(global_position, 0.65)
-			if phantom_cannon:
-				# A support hit gets a small cosmetic accent, not its own freeze
-				# or charge. The accepted regular shot already sets cadence.
-				if is_instance_valid(skill_source):
-					skill_source.confirm_cannon_hit(impact_at, direction)
-				var presenter := get_node_or_null("/root/VFXManager")
-				if is_instance_valid(presenter):
-					presenter.cannon_fire_number(boss, impact_at, before - boss.hp, direction, _critical)
-			else:
-				if is_instance_valid(combo_source) and boss.hp < before:
-					combo_source.accept(boss, kind, combo_airborne, combo_serial, finisher)
-					if finisher:
-						combo_source.get_parent().combat_sound.cue(3)
-				if is_instance_valid(skill_source):
-					if bonus > 0 and boss.hp < before:
-						skill_source.spend_mark(boss,combo_serial,impact_at,direction)
-					skill_source.register_damage(before - boss.hp)
-				if is_instance_valid(fx):
-					fx.impact(impact_at, direction, kind)
-				var presenter := get_node_or_null("/root/VFXManager")
-				if is_instance_valid(presenter):
-					presenter.flash_enemy(boss)
-					presenter.damage_number(impact_at + Vector2(0, -31), before - boss.hp, kind == 2 or _critical, _critical, damage_kind == &"fire")
-					if finisher:
-						presenter.play_vfx(&"energy", impact_at, direction < 0.0)
-			queue_free()
-			return
+		var is_magnum := kind == 2 and weapon_specialized and combo_serial > 0
+		if is_magnum and boss.has_method(&"armor_protecting") and boss.armor_protecting():
+			damage += 9
+		var rupture: bool = is_magnum and weapon_mastered and boss.has_method(&"check_mastery_magnum_opening") and boss.check_mastery_magnum_opening()
+		if not boss.hit_segment(previous, global_position, damage):
+			continue
+		var impact_at := previous.lerp(global_position, 0.65)
+		var dealt: int = before-boss.hp
+		var presenter := get_node_or_null("/root/VFXManager")
+		if phantom_cannon:
+			if is_instance_valid(skill_source):
+				skill_source.confirm_cannon_hit(impact_at, direction)
+			if is_instance_valid(presenter):
+				presenter.cannon_fire_number(boss,impact_at,dealt,direction,_critical)
+		elif dealt > 0:
+			if can_use_link:
+				combo_source.accept(boss,kind,combo_airborne,combo_serial,finisher)
+				if finisher:
+					combo_source.get_parent().combat_sound.cue(3)
+			if is_instance_valid(skill_source):
+				if bonus > 0:
+					skill_source.spend_mark(boss,combo_serial,impact_at,direction)
+				elif piercing and not second and combo_airborne and weapon_mastered:
+					skill_source.apply_rifle_mastery_mark(boss,combo_serial)
+				if not second:
+					skill_source.register_damage(dealt)
+					if finisher and kind == 0 and weapon_mastered:
+						skill_source.mastery_pistol_charge()
+			if rupture and boss.hp > 0:
+				boss.break_armor_from_opening()
+			if is_instance_valid(fx) and not second:
+				fx.impact(impact_at,direction,kind)
+			if is_instance_valid(presenter):
+				presenter.flash_enemy(boss,0.45 if second else 1.0)
+				presenter.damage_number(impact_at+Vector2(0,-31),dealt,(kind == 2 or _critical) and not second,_critical,damage_kind == &"fire")
+				if finisher or rupture:
+					presenter.play_vfx(&"energy",impact_at,direction<0.0)
+		if piercing and not second and dealt > 0:
+			pierced_foe_id = boss.get_instance_id()
+			continue
+		queue_free()
+		return
 	life -= delta
 	if life <= 0.0:
 		queue_free()
