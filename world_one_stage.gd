@@ -6,8 +6,46 @@ const FLOOR_Y := 610.0
 const FLOOR_MIN_X := -300.0
 const FLOOR_MAX_X := 2520.0
 const EXIT_X := 2040.0
-const PANORAMA_BASE_SCALE := 1.16
-const PANORAMA_BLEED := 18.0
+const PANORAMA_HEIGHT_RATIO := 0.78
+const PANORAMA_VERTICAL_MARGIN := 5.0
+const PANORAMA_BLEED := 12.0
+const PLATFORM_CLEAR_GAP := 58.0
+const ATMOSPHERE_SHADER := """
+shader_type canvas_item;
+render_mode unshaded;
+uniform sampler2D artwork : source_color, filter_linear, repeat_disable;
+uniform vec4 visible_uv;
+void fragment() {
+	vec2 q = visible_uv.xy + UV * visible_uv.zw;
+	if (q.y >= 0.067 && q.y <= 0.990) {
+		discard;
+	}
+	float edge = q.y < 0.5 ? 0.002 : 0.998;
+	float distance_to_image = max(0.0,max(-q.y,q.y - 1.0));
+	// Sample broad colors from the source, never its texture or architecture
+	// outside the image. Only the narrow seam uses the exact edge-pixel color.
+	vec3 left_sky = (texture(artwork, vec2(0.17, edge)).rgb +
+		texture(artwork, vec2(0.25, edge)).rgb +
+		texture(artwork, vec2(0.33, edge)).rgb) / 3.0;
+	vec3 right_sky = (texture(artwork, vec2(0.67, edge)).rgb +
+		texture(artwork, vec2(0.75, edge)).rgb +
+		texture(artwork, vec2(0.83, edge)).rgb) / 3.0;
+	vec3 sky = mix(left_sky, right_sky, smoothstep(0.08,0.92,q.x));
+	vec3 core = texture(artwork, vec2(q.x, edge)).rgb;
+	float beyond_seam = smoothstep(0.0,0.022,distance_to_image);
+	float distance_gradient = smoothstep(0.025,0.27,distance_to_image);
+	vec3 horizon = mix(sky, mix(sky,vec3(0.31,0.37,0.47),0.28), distance_gradient);
+	vec3 mist = q.y < 0.5 ? horizon : mix(core,horizon,beyond_seam);
+	COLOR = vec4(mist, 1.0);
+}
+"""
+const PANORAMA_EDGE_SHADER := """
+shader_type canvas_item;
+render_mode unshaded;
+void fragment() {
+	COLOR.a *= smoothstep(0.0,0.060,UV.y);
+}
+"""
 const PANORAMA_SCROLL_FROM := -180.0
 const PANORAMA_SCROLL_TO := 2215.0
 const BACKDROP_TOP := [0.887, 0.682, 0.865, 0.892]
@@ -44,15 +82,37 @@ const LEDGES := [
 ## Position the unaltered panorama in world coordinates relative to the actual camera.
 ## The full image width can be explored left to right without scaling one axis differently.
 static func panorama_rect(view: Rect2, native: Vector2, stage_index: int) -> Rect2:
-	var bleed := Vector2.ONE * PANORAMA_BLEED
-	var needed := (view.size + 2.0 * bleed) / native
-	var scale_factor := maxf(PANORAMA_BASE_SCALE, maxf(needed.x, needed.y))
+	# A 4:1 panorama cannot cover a 16:9 screen without hiding much of the art.
+	# Keep the entire height of the real image, and extend just its outer colors.
+	# Scale one uniform amount; do not stretch architecture or clip landmarks.
+	var scale_factor := maxf(view.size.y * PANORAMA_HEIGHT_RATIO / native.y,
+		(view.size.x + 2.0 * PANORAMA_BLEED) / native.x)
 	var size := native * scale_factor
 	var progress := clampf(inverse_lerp(PANORAMA_SCROLL_FROM, PANORAMA_SCROLL_TO, view.get_center().x),0.0,1.0)
-	var panned_left := lerpf(view.position.x - bleed.x, view.end.x + bleed.x - size.x, progress)
+	var panned_left := lerpf(view.position.x - PANORAMA_BLEED, view.end.x + PANORAMA_BLEED - size.x, pow(progress,0.78))
 	var painted_floor := FLOOR_Y - size.y * float(BACKDROP_TOP[stage_index-1])
-	var safe_top := clampf(painted_floor, view.end.y + bleed.y - size.y, view.position.y - bleed.y)
-	return Rect2(Vector2(panned_left, safe_top), size)
+	var top_limit := view.position.y + PANORAMA_VERTICAL_MARGIN
+	var max_top := view.position.y + view.size.y * 0.175
+	var bottom_limit := maxf(top_limit, minf(max_top,view.end.y - PANORAMA_VERTICAL_MARGIN - size.y))
+	return Rect2(Vector2(panned_left, clampf(painted_floor,top_limit,bottom_limit)), size)
+
+## Shrink each edge independently so a 44px standing capsule can fall straight
+## through the throats; preserve equivalent gaps in the paint and the collision.
+static func safe_ledges(index: int) -> Array[Vector4]:
+	var source: Array = LEDGES[index-1]
+	var route: Array[Vector4] = []
+	for i in range(source.size()):
+		var spec: Vector4 = source[i]
+		var left := spec.x - spec.z*0.5
+		var right := spec.x + spec.z*0.5
+		if i > 0:
+			var prior: Vector4 = source[i-1]
+			left += maxf(0.0,PLATFORM_CLEAR_GAP - (left - prior.x - prior.z*0.5))*0.5
+		if i + 1 < source.size():
+			var next: Vector4 = source[i+1]
+			right -= maxf(0.0,PLATFORM_CLEAR_GAP - (next.x - next.z*0.5 - right))*0.5
+		route.append(Vector4((left+right)*0.5,spec.y,right-left,spec.w))
+	return route
 
 static func install(stage: Node2D, index: int) -> void:
 	if index < 1 or index > 4 or stage.get_node_or_null("WorldOneTerrain") != null:
@@ -82,12 +142,31 @@ static func install(stage: Node2D, index: int) -> void:
 	playfield.panorama.texture = backdrop
 	playfield.panorama.centered = false
 	playfield.panorama.z_index = -12
+	var edge_shader := Shader.new()
+	edge_shader.code = PANORAMA_EDGE_SHADER
+	var edge_material := ShaderMaterial.new()
+	edge_material.shader = edge_shader
+	playfield.panorama.material = edge_material
 	playfield.add_child(playfield.panorama)
+	playfield.atmosphere = ColorRect.new()
+	playfield.atmosphere.name = "Atmosphere"
+	playfield.atmosphere.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	playfield.atmosphere.z_index = -13
+	var shader := Shader.new()
+	shader.code = ATMOSPHERE_SHADER
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	material.set_shader_parameter("artwork",backdrop)
+	playfield.atmosphere.material = material
+	playfield.add_child(playfield.atmosphere)
+	playfield.route = safe_ledges(index)
 	playfield._install_geometry()
 
 var map_index := 1
 var atlas: Texture2D
 var panorama: Sprite2D
+var atmosphere: ColorRect
+var route: Array[Vector4]
 
 func _ready() -> void:
 	# Run after camera updates but do not mutate the camera/interpolation or game state.
@@ -102,21 +181,31 @@ func _process(_delta: float) -> void:
 	var framing := panorama_rect(viewport_world, native, map_index)
 	panorama.position = framing.position
 	panorama.scale = framing.size / native
+	# Fill only above/below the image with an atmospheric edge color; main art
+	# stays original, avoiding a duplicated or stretched wall/landmark.
+	var atmospheric_rect := viewport_world.grow(PANORAMA_BLEED)
+	atmosphere.position = atmospheric_rect.position
+	atmosphere.size = atmospheric_rect.size
+	var uv := (atmospheric_rect.position-framing.position)/framing.size
+	var uv_size := atmospheric_rect.size/framing.size
+	(atmosphere.material as ShaderMaterial).set_shader_parameter("visible_uv",Vector4(uv.x,uv.y,uv_size.x,uv_size.y))
 
 func _install_geometry() -> void:
 	z_index = -3
-	for spec: Vector4 in LEDGES[map_index-1]:
+	for i in route.size():
+		var spec := route[i]
 		var body := StaticBody2D.new()
-		body.name = "Ledge%d" % (get_child_count())
+		body.name = "Ledge%d" % (i+1)
 		body.position = Vector2(spec.x, spec.y)
 		var collision := CollisionShape2D.new()
 		collision.name = "Collision"
 		var shape := RectangleShape2D.new()
-		shape.size = Vector2(spec.z-4.0, 12.0)
-		collision.position.y = 6.0
+		# The ledge is a thin top cap, not the hanging masonry artwork.
+		shape.size = Vector2(spec.z-4.0, 4.0)
+		collision.position.y = 2.0
 		collision.shape = shape
 		collision.one_way_collision = true
-		collision.one_way_collision_margin = 4.0
+		collision.one_way_collision_margin = 1.0
 		body.add_child(collision)
 		add_child(body)
 	for x in [-260.0, 2390.0]:
@@ -145,7 +234,7 @@ func _draw() -> void:
 	for i in range(13):
 		var x := FLOOR_MIN_X+230.0*i
 		_tile(Rect2(x, FLOOR_Y+13, 232.0, 0), 2 if i % 2 == 0 else 3, Color(0.79,0.78,0.77,1))
-	for spec: Vector4 in LEDGES[map_index-1]:
+	for spec: Vector4 in route:
 		_tile(Rect2(spec.x-spec.z*0.5, spec.y, spec.z, 0), int(spec.w), Color.WHITE)
 		draw_line(Vector2(spec.x-spec.z*0.5+3,spec.y+2), Vector2(spec.x+spec.z*0.5-3,spec.y+2), Color(trim,0.66), 1.0)
 

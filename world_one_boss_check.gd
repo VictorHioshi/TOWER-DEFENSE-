@@ -26,7 +26,7 @@ func verify() -> void:
 	boss.mode = boss.PURSUE
 	var hero_hp: int = p.health
 	await ticks(4)
-	expect(boss.is_in_group(&"training_boss") and boss.variant_name()=="LANCERO DE MARFIL" and boss.hp==72 and boss.encounter_role()==&"esbirro" and boss.health_bar.max_value==72.0 and not boss.health_bar.visible
+	expect(boss.is_in_group(&"training_boss") and boss.variant_name()=="LANCERO DE MARFIL" and boss.hp==350 and boss.encounter_role()==&"esbirro" and boss.health_bar.max_value==350.0 and not boss.health_bar.visible
 		and boss.picture.texture.resource_path.ends_with("knight_11.jpg"),"Knight not installed as the actual combat boss.")
 	expect(boss.mode == boss.SLAM_READY and boss.forecast_progress() >= 0.0 and p.health==hero_hp,
 		"Pressure before the Knight's telegraph.")
@@ -44,7 +44,7 @@ func verify() -> void:
 	expect(boss.hp==0,"A campaign boss respawned itself after defeat.")
 	boss.position = p.position + Vector2(340.0,0.0)
 	boss.configure_world_variant(1)
-	expect(boss.hp==86 and boss.max_health()==86 and boss.health_bar.max_value==86.0 and boss.variant_name()=="GRIFO DE ZAFIRO" and boss.mode==boss.PURSUE
+	expect(boss.hp==350 and boss.max_health()==350 and boss.health_bar.max_value==350.0 and boss.variant_name()=="GRIFO DE ZAFIRO" and boss.mode==boss.PURSUE
 		and boss.picture.texture.resource_path.ends_with("gryphon_11.jpg"), "Gryphon transition was incomplete.")
 	p.health = 100
 	p.hurt_left = 0.0
@@ -70,5 +70,39 @@ func verify() -> void:
 	p.touch_jump = true
 	await ticks(31)
 	expect(p.health==100 and not boss.charge_contact,"Jump failed to clear the Gryphon's low sweep.")
-	print("World 1-1: 72/86 HP esbirros; reduced bodies and mirrored hits; directional lance; locked, jumpable Gryphon dive; campaign-owned defeat.")
+	# Guard plates reduce frontal hits, but flanks and the recovery stay vulnerable.
+	boss.position = p.position+Vector2(74,0)
+	boss.configure_world_variant(2,500)
+	boss.facing = -1.0
+	expect(boss.hp==500 and boss.max_health()==500 and boss.armor_protecting()
+		and boss.variant_name()=="GUARDIA ACORAZADO","Fifth fighter did not equip distinct 500 HP armor.")
+	expect(boss.accept_damage(40) and boss.hp==478 and boss.guard_glint>0.0,"Frontal plate did not reduce a real hit.")
+	boss.facing = 1.0
+	expect(boss.accept_damage(40) and boss.hp==438,"Armor negated a rear hit.")
+	boss.facing = -1.0
+	boss.mode = boss.SLAM_RECOVER
+	expect(boss.accept_damage(40) and boss.hp==398 and not boss.armor_protecting(),
+		"Armor failed to open during recovery.")
+	boss.mode = boss.PURSUE
+	var shell: Vector2 = boss.global_position
+	expect(boss.hit_segment(shell+Vector2(120,-36),shell+Vector2(-120,-36),40) and boss.hp==358,
+		"Projectile origin behind the shell lost its full damage.")
+	expect(boss.hit_segment(shell+Vector2(-120,-36),shell+Vector2(120,-36),40) and boss.hp==336,
+		"Projectile origin on the guarded side failed to reduce damage.")
+	p.position.y = 610.0
+	p.velocity = Vector2.ZERO
+	p.health = 100
+	p.hurt_left = 0.0
+	boss.position = p.position+Vector2(54,0)
+	boss.configure_world_variant(1,500)
+	boss.mode = boss.CHARGE_RECOVER
+	boss.clock = 0.0
+	expect(boss.empowered_dive() and boss.forecast_progress()>=0.0,"Veteran Gryphon did not telegraph its follow-up.")
+	await ticks(14)
+	expect(not boss.gust_resolved and p.health==100,"Veteran Gryphon gust hit before its warning.")
+	await ticks(18)
+	expect(boss.gust_resolved and p.health==93,"Veteran Gryphon gust failed to hit once within the ring.")
+	await ticks(20)
+	expect(p.health==93,"Veteran Gryphon gust repeatedly damaged on the same landing.")
+	print("World 1-1: light/heavy esbirros; reduced bodies and mirrored hits; directional lance; locked, jumpable Gryphon dive; campaign-owned defeat.")
 	quit(1 if fails else 0)

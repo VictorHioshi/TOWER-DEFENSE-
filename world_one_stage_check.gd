@@ -23,7 +23,7 @@ func _run() -> void:
 			return
 		var ledge := terrain.get_node("Ledge1") as StaticBody2D
 		var collision := ledge.get_node("Collision") as CollisionShape2D
-		_check(collision.one_way_collision and (collision.shape as RectangleShape2D).size.x > 90, "stage %d ledge shape" % index)
+		_check(collision.one_way_collision and (collision.shape as RectangleShape2D).size.x > 75, "stage %d ledge shape" % index)
 		_check(camera.enabled and scene.get_node_or_null("Golem") != null, "stage %d lost inherited play scene" % index)
 		hero.position = Vector2(STAGE.EXIT_X, 595)
 		hero.velocity = Vector2.ZERO
@@ -43,6 +43,7 @@ func _run() -> void:
 				break
 		_check(reached_above and landed_ledge, "stage %d one-way jump through + land" % index)
 		await _follow_route(terrain,hero,index)
+		await _check_edge_escape(terrain,hero,index)
 		await _check_framing(terrain,hero,camera,index)
 		print("World 1-%d: 16:9/20:9 framing, all %d ledges, and ground exit checked" % [index,STAGE.LEDGES[index-1].size()])
 		scene.queue_free()
@@ -55,7 +56,7 @@ func _run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func _follow_route(terrain: Node, hero, index: int) -> void:
-	var route: Array = STAGE.LEDGES[index-1]
+	var route: Array = STAGE.safe_ledges(index)
 	var feet_offset := ((hero.get_node("Collision") as CollisionShape2D).shape as CapsuleShape2D).height*0.5
 	_check(route.size() >= 10, "stage %d expanded ledge count" % index)
 	for i in range(1,route.size()):
@@ -80,7 +81,51 @@ func _follow_route(terrain: Node, hero, index: int) -> void:
 				break
 		hero.touch_axis = 0.0
 		_check(landed,"stage %d one-jump link %d→%d (%s at %s)" % [index,i,i+1,hero.position,target])
+		if index > 1 and i in [1,floori(route.size()*0.5),route.size()-2]:
+			var marker: Vector4 = STAGE.LEDGES[index-1][i]
+			var seal_location := Vector2(marker.x,marker.y-50.0)
+			_check(hero.position.distance_to(seal_location)<48.0,"stage %d jump reaches seal %d" % [index,i])
 		await _ticks(7)
+
+func _check_edge_escape(terrain: Node2D, hero, index: int) -> void:
+	var collider := hero.get_node("Collision") as CollisionShape2D
+	var feet_offset := (collider.shape as CapsuleShape2D).height*0.5
+	var limit: int = STAGE.LEDGES[index-1].size()
+	var tightest := INF
+	var narrow_x := 0.0
+	var narrow_y := 0.0
+	for i in range(1,limit):
+		var left := terrain.get_node("Ledge%d" % i) as StaticBody2D
+		var right := terrain.get_node("Ledge%d" % (i+1)) as StaticBody2D
+		var lc := left.get_node("Collision") as CollisionShape2D
+		var rc := right.get_node("Collision") as CollisionShape2D
+		var xl := left.position.x + (lc.shape as RectangleShape2D).size.x*0.5
+		var xr := right.position.x - (rc.shape as RectangleShape2D).size.x*0.5
+		var throat_x := (xl+xr)*0.5
+		if xr-xl < tightest:
+			tightest = xr-xl
+			narrow_x = throat_x
+			narrow_y = maxf(left.position.y,right.position.y)
+		# Drop straight into the narrow inter-platform throat, then prove it reaches
+		# the floor without dash, teleport, or collision exceptions.
+		hero.touch_axis = 0.0
+		hero.position = Vector2(throat_x,minf(left.position.y,right.position.y)-feet_offset-30.0)
+		hero.velocity = Vector2.ZERO
+		await _ticks(50)
+		_check(hero.is_on_floor() and absf(hero.position.y+feet_offset-STAGE.FLOOR_Y) < 2.0, "stage %d edge gap %d floor escape (gap %.1f; feet %.1f)" % [index,i,xr-xl,hero.position.y+feet_offset])
+
+	# Each direction travels underneath the narrowest neighboring ledge pair.
+	# The real dash action must not snag a tile's decorative / underside profile.
+	for direction in [-1.0,1.0]:
+		hero.position = Vector2(narrow_x,narrow_y+9.0)
+		hero.velocity = Vector2.ZERO
+		hero.facing = direction
+		hero.air_dashes = 1
+		hero.dash_cooldown = 0.0
+		hero.touch_dash = true
+		await _ticks(17)
+		_check((hero.position.x-narrow_x)*direction > 140.0, "stage %d side dash through ledge gap dir %.0f" % [index,direction])
+		await _ticks(20)
 
 func _check_framing(terrain: Node2D, hero, camera: Camera2D, index: int) -> void:
 	hero.set_physics_process(false)
@@ -100,8 +145,12 @@ func _check_framing(terrain: Node2D, hero, camera: Camera2D, index: int) -> void
 			var texture_size := panorama.texture.get_size()
 			var art := Rect2(panorama.position,texture_size*panorama.scale)
 			_check(absf(view.size.aspect()-Vector2(resolution).aspect()) < 0.02, "stage %d actual camera aspect %s" % [index,view.size])
-			_check(art.grow(1.0).encloses(view), "stage %d backdrop has gutters at %s (%s)" % [index,focus,resolution])
-			_check(is_equal_approx(panorama.scale.x,panorama.scale.y) and panorama.scale.x < 1.5, "stage %d original proportions, lower scale" % index)
+			var atmosphere := terrain.get_node("Atmosphere") as ColorRect
+			var full_layer := Rect2(atmosphere.position,atmosphere.size)
+			_check(full_layer.grow(1.0).encloses(view), "stage %d atmosphere does not cover viewport at %s (%s)" % [index,focus,resolution])
+			_check(art.position.x <= view.position.x and art.end.x >= view.end.x, "stage %d lateral gutters at %s" % [index,focus])
+			_check(art.position.y >= view.position.y and art.end.y <= view.end.y, "stage %d original image clipped vertically" % index)
+			_check(is_equal_approx(panorama.scale.x,panorama.scale.y) and panorama.scale.x < 1.16, "stage %d original proportions, lower scale" % index)
 			var uv := Rect2((view.position-art.position)/art.size,view.size/art.size)
 			visited.append(uv)
 		_check(visited.front().position.x < 0.06 and visited.back().end.x > 0.94, "stage %d explores panorama ends at %s" % [index,resolution])

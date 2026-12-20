@@ -8,8 +8,9 @@ const MAPS := [
 	["1-3","Ruinas de los Guardianes"],
 	["1-4","Plaza del Sol"]]
 const EXIT_X := 2030.0
-const PATROL_VARIANTS := [0,1,0,1]
-const PATROL_POSITIONS := [760.0,1035.0,1320.0,1585.0]
+const PATROL_VARIANTS := [0,1,0,1,2]
+const PATROL_HEALTH := [350,350,350,500,500]
+const PATROL_POSITIONS := [760.0,1015.0,1240.0,1495.0,1765.0]
 const GOLD := Color("#e8b67f")
 const PALE := Color("#fff0d9")
 var current_map := -1
@@ -192,7 +193,7 @@ func play_map(index: int) -> void:
 	if index == 1:
 		opponent.set_script(load("res://world_one_boss.gd"))
 		opponent.position = Vector2(PATROL_POSITIONS[0],610)
-		opponent.configure_world_variant(PATROL_VARIANTS[0])
+		opponent.configure_world_variant(PATROL_VARIANTS[0],PATROL_HEALTH[0])
 	add_child(arena)
 	alise = arena.get_node("Alise")
 	boss = opponent
@@ -208,7 +209,7 @@ func play_map(index: int) -> void:
 		boss.boss_label.hide()
 		boss.health_bar.hide()
 		var terrain = arena.get_node("WorldOneTerrain")
-		var route: Array = terrain.LEDGES[index-1]
+		var route: Array = terrain.route
 		for slot: int in [1, floori(route.size()*0.5), route.size()-2]:
 			var ledge: Vector4 = route[slot]
 			var mark := TrailMark.new()
@@ -229,7 +230,7 @@ func play_map(index: int) -> void:
 
 func spawn_patrol_member() -> void:
 	boss.position = Vector2(PATROL_POSITIONS[defeated],610.0)
-	boss.configure_world_variant(PATROL_VARIANTS[defeated])
+	boss.configure_world_variant(PATROL_VARIANTS[defeated],PATROL_HEALTH[defeated])
 	boss.reset_physics_interpolation()
 
 func open_gate() -> void:

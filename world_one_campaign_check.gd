@@ -20,7 +20,7 @@ func verify() -> void:
 	await ticks(48)
 	check(world.current_map == 1 and world.alise.is_on_floor(), "World 1-1 is the playable starting stage")
 	check(world.boss.world_variant == 0 and world.boss.encounter_role() == &"esbirro"
-		and world.boss.hp == world.boss.max_health() and world.boss.hp <= 95
+		and world.boss.hp == world.boss.max_health() and world.boss.hp == 350
 		and world.status_label.text.begins_with("Esbirros") and not world.gate.unlocked, "1-1 opens on a regular ivory unit, not a boss")
 	var p: Vector2 = world.alise.position
 	world.toggle_menu()
@@ -28,8 +28,10 @@ func verify() -> void:
 	await ticks(10)
 	check(world.alise.position.is_equal_approx(p), "menu leaves the player's position alone")
 	world.toggle_menu()
+	var wanted_health := [350,350,350,500,500]
+	check(world.PATROL_VARIANTS.size()==wanted_health.size(), "five regular foes")
 	for i in range(world.PATROL_VARIANTS.size()):
-		check(world.boss.world_variant == world.PATROL_VARIANTS[i] and world.boss.hp == world.boss.max_health(),
+		check(world.boss.world_variant == world.PATROL_VARIANTS[i] and world.boss.hp == world.boss.max_health() and world.boss.hp==wanted_health[i] and world.boss.armor_protecting()==(i==4),
 			"patrol uses both types as distinct regular encounters")
 		world.boss.hp = 0
 		await ticks(43)
