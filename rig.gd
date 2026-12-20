@@ -850,7 +850,13 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		else:
 			draw_texture_rect(HandWeapon.TEXTURES[weapon], HandWeapon.BOXES[weapon], false)
 		draw_set_transform(Vector2.ZERO)
-		shown_muzzle = hand + hand.direction_to(nose) * HandWeapon.MUZZLES[weapon] * scale_px.x
+		var ray := hand.direction_to(nose)
+		shown_muzzle = hand + ray * HandWeapon.MUZZLES[weapon] * scale_px.x
+		if weapon == 1 and muzzle != Vector2.ZERO:
+			var source_shoulder := Vector2(hand_pair.x-24.0,hand_pair.y-7.0)
+			var shoulder := dest.position + recoil_warp(source_shoulder,kick,pelvis_y) / logical_size * dest.size
+			var support := hand + ray * HandWeapon.RIFLE_FOREGRIP.x * scale_px.x + ray.orthogonal() * HandWeapon.RIFLE_FOREGRIP.y * scale_px.y
+			HandWeapon.draw_rifle_support(self, HandWeapon.rifle_support(shoulder,support,scale_px.x,1.0),scale_px.x)
 	var flash_seconds: float = FLASH_SECONDS[shot_visual_weapon]
 	if muzzle != Vector2.ZERO:
 		if shot_visual_weapon == 1 and not is_burst_form:

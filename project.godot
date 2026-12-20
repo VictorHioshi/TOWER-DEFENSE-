@@ -1,7 +1,7 @@
 config_version=5
 [application]
 config/name="Age of Defenders: Demon Souls"
-run/main_scene="res://training.tscn"
+run/main_scene="res://world_one_campaign.tscn"
 [autoload]
 VFXManager="*res://vfx/vfx_manager.gd"
 

@@ -45,7 +45,7 @@
 	<main id="drearia">
 		<canvas id="canvas" tabindex="0" aria-label="Age of Defenders: Demon Souls"></canvas>
 		<div id="status" role="status"><strong>AGE OF DEFENDERS</strong>
-			<p id="message">Entrando a la Catedral de Drearia…</p><progress id="progress"></progress>
+			<p id="message">Entrando al Mundo I…</p><progress id="progress"></progress>
 		</div>
 		<p id="rotate" hidden>Gira tu celular para jugar en horizontal.</p>
 		<p id="notice" role="status" hidden></p>
@@ -134,7 +134,7 @@
 	const message = document.getElementById('message');
 	const fail = (error) => {
 		progress.hidden = true;
-		message.textContent = 'No se pudo cargar la Catedral: ' + (error?.message || error);
+		message.textContent = 'No se pudo cargar el juego: ' + (error?.message || error);
 	};
 	const missing = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
 	if (missing.length) {

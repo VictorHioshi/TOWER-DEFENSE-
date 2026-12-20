@@ -32,6 +32,12 @@ const STANDING_RETURN := [0.137,0.103,0.170]
 const SHOT_MESH_X := [0.0,0.28,0.46,0.62,0.76,0.89,1.0]
 const SHOT_MESH_Y := [0.0,0.23,0.35,0.49,0.62,0.76,0.88,1.0]
 
+class RifleIdleCanvas extends Node2D:
+	var presenter: Node2D
+
+	func _draw() -> void:
+		presenter.draw_hd_rifle_support(self, false)
+
 class StandingShotCanvas extends Node2D:
 	var presenter: Node2D
 
@@ -55,6 +61,7 @@ var land_left := 0.0
 var land_clip: StringName = &"salto"
 var hurt_left := 0.0
 var shot_age := INF
+var shot_pose_kick := 0.0
 var shot_duration := 0.24
 var shot_weapon := 0
 var hd_stationary_shot := false
@@ -70,6 +77,7 @@ var death_sprite: AnimatedSprite2D
 var death_age := INF
 var contact_shadow: Sprite2D
 var held_weapon: Sprite2D
+var rifle_idle_support: RifleIdleCanvas
 var stationary_canvas: StandingShotCanvas
 
 func _ready() -> void:
@@ -93,6 +101,11 @@ func _ready() -> void:
 	held_weapon.texture_filter = body.texture_filter
 	body.add_child(held_weapon)
 	held_weapon.hide()
+	rifle_idle_support = RifleIdleCanvas.new()
+	rifle_idle_support.name = "RifleIdleBrace"
+	rifle_idle_support.presenter = self
+	add_child(rifle_idle_support)
+	rifle_idle_support.hide()
 	var glow := CanvasItemMaterial.new()
 	glow.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	material = glow # Only custom draw on this node; Body has its own blend/flash.
@@ -195,6 +208,7 @@ func _shot_cell() -> int:
 	return 4 if shot_age < shot_duration * 0.64 else 6
 
 func _present_shot() -> void:
+	shot_pose_kick = standing_shot_kick()
 	_play_frame(shot_clip, _shot_cell(), shooting_dir < 0.0)
 	var duration: float = [0.082, 0.061, 0.124][shot_weapon]
 	var impulse := 1.0 - smoothstep(0.005, duration, shot_age)
@@ -222,7 +236,7 @@ func standing_shot_point(local: Vector2, dimensions: Vector2) -> Vector2:
 	var chest := smoothstep(0.36,0.69,height) * lerpf(1.0,0.64,smoothstep(0.82,0.99,height))
 	var reach := smoothstep(0.56,0.90,side) * smoothstep(0.42,0.63,height)
 	var force: Vector3 = STANDING_KICK[shot_weapon]
-	return base + standing_shot_kick() * Vector2(-shooting_dir * (force.x*chest + force.y*reach), -force.z*reach)
+	return base + shot_pose_kick * Vector2(-shooting_dir * (force.x*chest + force.y*reach), -force.z*reach)
 
 func draw_standing_shot(canvas: Node2D) -> void:
 	if pose != Pose.ATTACK or not body.visible:
@@ -254,6 +268,29 @@ func draw_standing_shot(canvas: Node2D) -> void:
 		canvas.draw_set_transform_matrix(body.transform * _hd_weapon_pose(body.animation,body.frame))
 		canvas.draw_texture_rect(HandWeapon.TEXTURES[shot_weapon],HandWeapon.BOXES[shot_weapon],false,body.modulate)
 		canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
+		if shot_weapon == 1:
+			draw_hd_rifle_support(canvas, true)
+
+
+func hd_rifle_support_points(aimed: bool) -> PackedVector2Array:
+	# Measured on the active HD B cels: arm joins the near shoulder in the
+	# standing low-ready sheet and the shoulder seam in the aim sheet.
+	var clip := body.animation
+	var cell := body.frame
+	var dimensions := frames.get_frame_texture(clip, cell).get_size()
+	var unit := dimensions / Vector2(176,168)
+	var facing := -1.0 if body.flip_h else 1.0
+	var shoulder_uv := Vector2(114,44) if aimed else Vector2(107,57)
+	var shoulder_local := shoulder_uv * unit - Vector2(dimensions.x * 0.5,dimensions.y)
+	shoulder_local.x *= facing
+	var shoulder := standing_shot_point(shoulder_local,dimensions) if aimed else body.transform * shoulder_local
+	var held := body.transform * _hd_weapon_pose(clip,cell)
+	return HandWeapon.rifle_support(shoulder,held * HandWeapon.RIFLE_FOREGRIP,held.x.length(),facing)
+
+
+func draw_hd_rifle_support(canvas: Node2D, aimed: bool) -> void:
+	var pixel := (body.transform * _hd_weapon_pose(body.animation,body.frame)).x.length()
+	HandWeapon.draw_rifle_support(canvas, hd_rifle_support_points(aimed),pixel)
 
 
 func _air_frame(clip: StringName, cell: int, left: bool) -> void:
@@ -337,10 +374,12 @@ func notify_hurt(fatal: bool, source: Vector2) -> void:
 	shooting_dir = motor.facing if source == Vector2.INF else (1.0 if source.x >= motor.global_position.x else -1.0)
 	if fatal:
 		pose = Pose.DEATH
+		rifle_idle_support.hide()
 		_begin_death()
 	else:
 		var keep_stride: bool = motor.is_crouching or _moving(motor.velocity.x, motor.is_on_floor())
 		if not keep_stride:
+			rifle_idle_support.hide()
 			_present_hurt(0.0)
 			body.visible = true
 			body.self_modulate.a = 1.0
@@ -442,7 +481,10 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 	var left: bool = legacy.visual_facing < 0.0
 	match pose:
 		Pose.IDLE:
-			_play_frame(PROVISIONAL[Pose.IDLE][0], 0, left)
+			if motor.weapon == 1:
+				_play_frame(ATTACKS[1], 1, left)
+			else:
+				_play_frame(PROVISIONAL[Pose.IDLE][0], 0, left)
 			var breath := sin(seconds * TAU / 1.2)
 			body.scale.y *= 1.0 + 0.015 * breath
 			# Finish the visual weight transfer in the planted idle pose.
@@ -490,6 +532,9 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 	body.self_modulate.a = 0.0 if mesh_active else 1.0
 	held_weapon.self_modulate.a = 0.0 if mesh_active else 1.0
 	stationary_canvas.visible = mesh_active
+	rifle_idle_support.visible = pose == Pose.IDLE and motor.weapon == 1 and body.visible
+	if rifle_idle_support.visible:
+		rifle_idle_support.queue_redraw()
 	if mesh_active:
 		stationary_canvas.queue_redraw()
 	queue_redraw()

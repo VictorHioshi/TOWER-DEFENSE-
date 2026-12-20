@@ -1,9 +1,9 @@
 extends RefCounted
-## Provisional silhouettes over the delivered pistol art. Grip pairs are
+## Authored cosmetic attachments registered to Alise’s source cels. Grip pairs are
 ## measured in the same 176x168 cel frame used to present both atlases.
 const TEXTURES := [null, preload("res://assets/characters/alise/hand_rifle.svg"), preload("res://assets/characters/alise/hand_magnum.svg")]
-const BOXES := [Rect2(), Rect2(-13,-9,45,16), Rect2(-10,-9,35,16)]
-const MUZZLES := [20.0, 30.0, 23.0]
+const BOXES := [Rect2(), Rect2(-21,-11,59,23), Rect2(-10,-9,35,16)]
+const MUZZLES := [20.0, 36.0, 23.0]
 
 # (x,y) where fingers close, (z,w) the center of the old barrel tip or
 # a short pose-dependent direction for a hand with no embedded weapon.
@@ -32,3 +32,51 @@ static func from_pair(pair: Vector4) -> Transform2D:
 
 static func aimed(tip: Vector2, barrel_length: float, rise := 4.0) -> Vector4:
 	return Vector4(tip.x-barrel_length, tip.y+rise, tip.x, tip.y)
+
+# The rifle is a fantasy skin; this foreground silhouette is sampled from
+# the same drawn arm and mirror as the weapon, never from motor collision.
+const RIFLE_FOREGRIP := Vector2(15.0, 2.0)
+
+static func rifle_support(shoulder: Vector2, hand: Vector2, pixel: float, facing: float) -> PackedVector2Array:
+	var delta := hand - shoulder
+	# A short hanging elbow gives the second arm a separate contour below
+	# the original extended arm without crossing the face or knees.
+	var elbow := shoulder + Vector2(delta.x * 0.43 + 2.0 * facing * pixel, delta.y * 0.46 + 10.0 * pixel)
+	return PackedVector2Array([shoulder, elbow, hand])
+
+static func draw_rifle_support(canvas: Node2D, points: PackedVector2Array, pixel: float) -> void:
+	var shoulder := points[0]
+	var elbow := points[1]
+	var hand := points[2]
+	var upper := shoulder.direction_to(elbow)
+	var lower := elbow.direction_to(hand)
+	var upper_normal := upper.orthogonal() * pixel
+	var lower_normal := lower.orthogonal() * pixel
+	# Tapered armor shapes and lit edge rather than a thick geometric stick.
+	var outline := PackedVector2Array([
+		shoulder - upper * (1.5 * pixel) + upper_normal * 4.4,
+		shoulder - upper * (1.5 * pixel) - upper_normal * 4.4,
+		elbow - lower_normal * 3.9, hand - lower_normal * 2.5,
+		hand + lower_normal * 2.5, elbow + lower_normal * 3.9])
+	canvas.draw_colored_polygon(outline, Color("#1c111e"))
+	var panel := PackedVector2Array([
+		shoulder + upper_normal * 2.9,
+		shoulder - upper_normal * 3.1,
+		elbow - lower_normal * 2.8, hand - lower_normal * 1.5,
+		hand + lower_normal * 1.6, elbow + lower_normal * 2.5])
+	canvas.draw_colored_polygon(panel, Color("#592d40"))
+	canvas.draw_polyline(PackedVector2Array([
+		shoulder - upper_normal * 2.6, elbow - lower_normal * 2.5, hand - lower_normal * 1.2]),
+		Color("#e0a47a"), maxf(0.8 * pixel, 0.85), true)
+	canvas.draw_line(elbow + lower * (3.8 * pixel) - lower_normal * 2.4,
+		elbow + lower * (3.8 * pixel) + lower_normal * 2.4, Color("#d08d6c"), pixel, true)
+	# The hand crosses the foreground receiver, so the rifle reads as held,
+	# not as a free-floating prop. Crimson cuff matches Alise's gauntlet.
+	canvas.draw_colored_polygon(PackedVector2Array([
+		hand - lower * (3.1 * pixel) - lower_normal * 2.8,
+		hand + lower * (2.7 * pixel) - lower_normal * 3.3,
+		hand + lower * (3.9 * pixel) + lower_normal * 0.3,
+		hand + lower * (1.2 * pixel) + lower_normal * 2.9,
+		hand - lower * (3.0 * pixel) + lower_normal * 2.6]), Color("#9c644f"))
+	canvas.draw_line(hand - lower * (1.9 * pixel) - lower_normal * 1.6,
+		hand + lower * (2.4 * pixel) - lower_normal * 2.5, Color("#f0c18e"), maxf(pixel * 0.72, 0.85), true)

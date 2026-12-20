@@ -42,6 +42,13 @@ func run() -> void:
 			motor.weapon = selected
 			await ticks(2)
 			expect(hd.held_weapon.visible == (selected != 0), "Idle did not replace original pistol as appropriate")
+			expect(hd.rifle_idle_support.visible == (selected == 1), "Idle support is unique to the rifle")
+			if selected == 1:
+				expect(hd.body.animation == &"ataque_pistola_b" and hd.body.frame == 1, "Rifle should use a low-ready cel")
+				var low: PackedVector2Array = hd.hd_rifle_support_points(false)
+				var receiver: Vector2 = hd.held_weapon.to_global(Hand.RIFLE_FOREGRIP * 2.0)
+				expect(hd.to_global(low[2]).distance_to(receiver) < 0.01, "Idle hand missed mirrored rifle receiver")
+				expect((low[2].x - low[0].x) * direction > 5.0 and low[1].y > low[0].y, "Idle lacks a bent support arm")
 			if selected > 0:
 				var held: Sprite2D = hd.held_weapon
 				expect(held.texture == Hand.TEXTURES[selected] and signf(held.transform.x.x) == direction, "HD held silhouette has wrong texture or facing")
@@ -52,6 +59,10 @@ func run() -> void:
 		var held: Sprite2D = hd.held_weapon
 		var end: Vector2 = held.to_global(Vector2(Hand.MUZZLES[1] * 2.0, 0.0))
 		expect(motor.shot_count == shots + 1 and end.distance_to(hd.muzzle.global_position) < 0.01, "Rifle flash not attached to emitted shot")
+		var high: PackedVector2Array = hd.hd_rifle_support_points(true)
+		expect(hd.to_global(high[2]).distance_to(held.to_global(Hand.RIFLE_FOREGRIP * 2.0)) < 0.01, "Aimed support hand separated")
+		expect((high[2].x - high[0].x) * direction > 10.0 and high[1].y > high[0].y, "Aim support did not brace in facing direction")
+		expect(not hd.rifle_idle_support.visible and hd.stationary_canvas.visible, "Idle and aimed arms rendered at the same time")
 		await ticks(35)
-	print("Held weapon: matched selected texture, unchanged gait, both directions, and shot flash aligned.")
+	print("Held weapon: mirrored rifle low-ready and aim with attached second hand; original gait and flash alignment.")
 	quit(1 if failures > 0 else 0)

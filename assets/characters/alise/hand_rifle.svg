@@ -1,6 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="90" height="32" viewBox="-13 -9 45 16">
-  <path d="M-11 2l4-6 13-1 8 2h12l2 1h3v4h-5l-1-1H10L6 5 1 4l-3-2-4 4h-6z" fill="#221520" stroke="#150f19" stroke-width=".8"/>
-  <path d="M-10 2l4-5 7 1 5-2 7 2h13v2H12L6 2-5 1l-3 4h-3z" fill="#633241" stroke="#dfa777" stroke-width=".65"/>
-  <path d="M5-2h7l3 1h10m-9 2h9M2-3l1 3m5-2-1 3M0-1l2 1-2 1zM26-2h4v3h-3z" fill="none" stroke="#ffe0ad" stroke-width=".6"/>
-  <path d="M-3-1h2l-1 2zM17-.65h6" fill="#ff794d" stroke="#f17b54" stroke-width=".65"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="118" height="46" viewBox="-21 -11 59 23">
+<defs><linearGradient id="metal" x2=".1" y2="1"><stop stop-color="#895065"/><stop offset=".55" stop-color="#3c2339"/><stop offset="1" stop-color="#281b2c"/></linearGradient></defs>
+<path d="M-20-3l3-4 12 2 7-4 10 1 5 2 15 1 2-2 3 2v6l-3 3-3-2H18l-7 3-4 5H1l-3-5-4-3-6 4-7 1-1-4 5-5z" fill="#17111d" stroke="#160d1b" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M-19-2l3-3 12 2 6-4 10 1 5 2 15 1 3-2 1 1v5l-2 1-3-2H17l-7 3-4 5H2L0 4l-5-3-8 4-4 1 5-7z" fill="url(#metal)" stroke="#dcaa7e" stroke-width=".95" stroke-linejoin="round"/>
+<path d="M-16 0l8-1-4 2-2 2-3 1z" fill="#bf795d"/>
+<path d="m2-5 8 1 2 3-4 3-7-1-2-2zM18-2h13v1H18z" fill="#29182a" stroke="#f1c496" stroke-width=".6"/>
+<path d="M2-2l3-2 4 2-3 2H3z" fill="#f16a68" stroke="#ffd49e" stroke-width=".65"/>
+<path d="m2 4 4 1 3-2-1 3-2 2H3z" fill="#74394e" stroke="#ca896f" stroke-width=".65"/>
+<path d="m15-4 3 3m2-3 3 3m2-3 3 3m5-2 3 1m-3 1 3 1" fill="none" stroke="#f4c799" stroke-width=".75"/>
 </svg>

@@ -1,0 +1,272 @@
+extends Node2D
+## A separate game director; the original Cathedral scene remains usable.
+const DREARIA := preload("res://training.tscn")
+const MAPS := [
+	["Arena de práctica","Catedral de Drearia"],
+	["1-1","Puerta del Alba"],
+	["1-2","Viaducto de las Cascadas"],
+	["1-3","Ruinas de los Guardianes"],
+	["1-4","Plaza del Sol"]]
+const MARKS: Array[Vector2] = [Vector2(748,516),Vector2(1268,494),Vector2(1750,511)]
+const EXIT_X := 2030.0
+const GOLD := Color("#e8b67f")
+const PALE := Color("#fff0d9")
+var current_map := -1
+var arena: Node2D
+var alise: CharacterBody2D
+var boss: Node
+var picked := 0
+var phase := 0
+var clear_wait := 0.0
+var won := false
+var cleared: Dictionary
+var seals: Array[Node2D] = []
+var gate: Node2D
+var title_label: Label
+var status_label: Label
+var next_button: Button
+var menu: PanelContainer
+
+class TrailMark extends Node2D:
+	var taken := false
+	var gate_mode := false
+	var unlocked := false
+	var ink := Color("#72dbc9")
+
+	func _draw() -> void:
+		if taken:
+			return
+		if gate_mode:
+			var gold := Color("#efc58d") if unlocked else Color("#b997c2")
+			var portal := PackedVector2Array([Vector2(-17,0),Vector2(-17,-54),Vector2(0,-75),Vector2(17,-54),Vector2(17,0)])
+			draw_polyline(portal,Color("#251f38"),8.0,true)
+			draw_polyline(portal,gold,2.5,true)
+			draw_line(Vector2(-24,0),Vector2(24,0),gold,2.0,true)
+			if unlocked:
+				draw_circle(Vector2(0,-26),15.0,Color(gold,0.18),true)
+				draw_colored_polygon(PackedVector2Array([Vector2(-7,-31),Vector2(7,-31),Vector2(0,-18)]),gold)
+		else:
+			draw_circle(Vector2.ZERO,23.0,Color(ink,0.17),true)
+			var shape := PackedVector2Array([Vector2(0,-12),Vector2(9,0),Vector2(0,12),Vector2(-9,0)])
+			draw_colored_polygon(shape,Color("#205556"))
+			draw_polyline(PackedVector2Array([shape[0],shape[1],shape[2],shape[3],shape[0]]),ink,2.4,true)
+			draw_circle(Vector2.ZERO,2.5,Color("#f0fff3"))
+
+func _ready() -> void:
+	make_hud()
+	play_map(1)
+
+func make_hud() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 12
+	add_child(layer)
+	var frame := Control.new()
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dock := VBoxContainer.new()
+	dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(dock)
+	dock.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	# Keep the route header beside (not on top of) the boss health bar.
+	dock.offset_left = 286
+	dock.offset_right = 620
+	dock.offset_top = 12
+	dock.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_label = note("",15,GOLD)
+	dock.add_child(title_label)
+	var strip := HBoxContainer.new()
+	strip.alignment = BoxContainer.ALIGNMENT_CENTER
+	dock.add_child(strip)
+	var maps := button("Mapas  ·  M")
+	maps.name = "OpenWorldMaps"
+	maps.pressed.connect(toggle_menu)
+	strip.add_child(maps)
+	status_label = note("",14,PALE)
+	dock.add_child(status_label)
+	next_button = button("Siguiente  →")
+	next_button.visible = false
+	dock.add_child(next_button)
+	next_button.pressed.connect(advance)
+
+	menu = PanelContainer.new()
+	menu.name = "WorldMapMenu"
+	menu.add_theme_stylebox_override("panel",box(Color("#171321"), Color("#b78b67"), 1, 13))
+	frame.add_child(menu)
+	menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	menu.offset_left = -235
+	menu.offset_right = 235
+	menu.offset_top = -214
+	menu.offset_bottom = 214
+	var margin := MarginContainer.new()
+	for side in ["left","right","top","bottom"]:
+		margin.add_theme_constant_override("margin_"+side,18)
+	menu.add_child(margin)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation",10)
+	margin.add_child(col)
+	col.add_child(note("MUNDO I  ·  RUTA DEL ALBA",22,GOLD))
+	col.add_child(note("Selecciona una etapa  ·  M para volver",14,PALE))
+	for i in range(MAPS.size()):
+		var caption := "%s   ·   %s" % [MAPS[i][0],MAPS[i][1]]
+		var row := button(caption)
+		row.name = "WorldMap%d" % i
+		row.custom_minimum_size.y = 43
+		row.pressed.connect(func(): call_deferred("play_map",i))
+		col.add_child(row)
+	var close := button("Volver al juego")
+	close.pressed.connect(toggle_menu)
+	col.add_child(close)
+	menu.hide()
+
+func note(value: String, font_size: int, ink: Color) -> Label:
+	var label := Label.new()
+	label.text = value
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_size_override("font_size",font_size)
+	label.add_theme_color_override("font_color",ink)
+	label.add_theme_color_override("font_outline_color",Color("#282031"))
+	label.add_theme_constant_override("outline_size",5)
+	return label
+
+func box(fill: Color, border: Color, width: int, radius: int) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = border
+	style.set_border_width_all(width)
+	style.set_corner_radius_all(radius)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	return style
+
+func button(caption: String) -> Button:
+	var result := Button.new()
+	result.text = caption
+	result.focus_mode = Control.FOCUS_NONE
+	result.modulate = PALE
+	result.add_theme_stylebox_override("normal",box(Color("#302238"),Color("#a57b6b"),1,8))
+	result.add_theme_stylebox_override("hover",box(Color("#52304b"),GOLD,1,8))
+	result.add_theme_stylebox_override("pressed",box(Color("#6c3950"),GOLD,1,8))
+	return result
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode == KEY_M or event.keycode == KEY_M):
+		toggle_menu()
+		get_viewport().set_input_as_handled()
+	elif menu and menu.visible and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		toggle_menu()
+		get_viewport().set_input_as_handled()
+
+func toggle_menu() -> void:
+	menu.visible = not menu.visible
+	if is_instance_valid(arena):
+		arena.process_mode = Node.PROCESS_MODE_DISABLED if menu.visible else Node.PROCESS_MODE_INHERIT
+
+func play_map(index: int) -> void:
+	if index < 0 or index >= MAPS.size():
+		return
+	if is_instance_valid(arena):
+		# Remove old group members before installing another stage.
+		remove_child(arena)
+		arena.queue_free()
+	var manager := get_node_or_null("/root/VFXManager")
+	if is_instance_valid(manager):
+		manager.reset_effects()
+	current_map = index
+	picked = 0
+	won = false
+	clear_wait = 0.0
+	phase = 0
+	seals.clear()
+	gate = null
+	menu.hide()
+	arena = DREARIA.instantiate()
+	var opponent: Node2D = arena.get_node("Golem")
+	if index > 0:
+		var stage_builder = load("res://world_one_stage.gd")
+		stage_builder.install(arena,index)
+	if index == 1:
+		opponent.set_script(load("res://world_one_boss.gd"))
+		opponent.position = Vector2(875,610)
+		opponent.configure_world_variant(0)
+	add_child(arena)
+	alise = arena.get_node("Alise")
+	boss = opponent
+	if index >= 2:
+		# No concept art for these encounters was supplied. The stages are
+		# traversable routes with optional jumps and a concrete exit goal.
+		boss.hp = 0
+		boss.remove_from_group(&"training_boss")
+		boss.set_process(false)
+		boss.set_physics_process(false)
+		boss.hide()
+		boss.hud.hide()
+		boss.boss_label.hide()
+		boss.health_bar.hide()
+		for at in MARKS:
+			var mark := TrailMark.new()
+			mark.position = at
+			arena.add_child(mark)
+			seals.append(mark)
+		gate = TrailMark.new()
+		gate.gate_mode = true
+		gate.position = Vector2(EXIT_X,610.0)
+		arena.add_child(gate)
+	var nav := "%s  ·  %s" % [MAPS[index][0],MAPS[index][1]]
+	title_label.text = nav
+	next_button.hide()
+	refresh_goal()
+
+func next_boss() -> void:
+	phase = 1
+	boss.position = Vector2(clampf(alise.position.x+260.0,420.0,1640.0),610.0)
+	boss.configure_world_variant(1)
+	boss.reset_physics_interpolation()
+	refresh_goal()
+
+func _physics_process(dt: float) -> void:
+	if menu.visible or won or not is_instance_valid(alise):
+		return
+	if current_map == 1:
+		if boss.hp == 0:
+			clear_wait += dt
+			if phase == 0:
+				if clear_wait >= 1.05:
+					clear_wait = 0.0
+					next_boss()
+			elif clear_wait >= 0.72:
+				finish_map()
+	elif current_map >= 2:
+		for seal in seals:
+			if not seal.taken and alise.position.distance_to(seal.position) < 48.0:
+				seal.taken = true
+				seal.queue_redraw()
+				picked += 1
+				gate.unlocked = picked == seals.size()
+				gate.queue_redraw()
+				refresh_goal()
+		if gate.unlocked and alise.position.x >= EXIT_X - 42.0:
+			finish_map()
+
+func refresh_goal() -> void:
+	match current_map:
+		0: status_label.text = "Arena de siempre"
+		1:
+			status_label.text = "Duelo %d/2  ·  %s" % [phase+1,boss.variant_name()]
+		_: status_label.text = "Recoge los sellos  ·  %d/3%s" % [picked,"  ·  Salida abierta" if picked == 3 else ""]
+
+func finish_map() -> void:
+	won = true
+	cleared[current_map] = true
+	status_label.text = "Mundo I completado" if cleared.size() == 4 else "%s completado" % MAPS[current_map][0]
+	next_button.text = "Ver mapas" if current_map == 4 else "Siguiente etapa  →"
+	next_button.show()
+
+func advance() -> void:
+	if current_map >= 4:
+		toggle_menu()
+	else:
+		call_deferred("play_map",current_map+1)
