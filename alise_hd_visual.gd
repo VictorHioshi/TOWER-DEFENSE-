@@ -3,6 +3,7 @@ extends Node2D
 
 enum Pose { IDLE, RUN, RISE, APEX, FALL, LAND, DOUBLE_JUMP, DASH, DODGE, ATTACK, HURT, DEATH, SKILL, LEGACY, CROUCH }
 const ArtFit := preload("res://alise_art_fit.gd")
+const HandWeapon := preload("res://alise_hand_weapon.gd")
 const FRAMES_PATH := "res://assets/alise/alise_active_sprite_frames.tres"
 const PROVISIONAL := {
 	Pose.IDLE: [&"ataque_pistola", 0],
@@ -57,6 +58,7 @@ var initialized := false
 var death_sprite: AnimatedSprite2D
 var death_age := INF
 var contact_shadow: Sprite2D
+var held_weapon: Sprite2D
 var pose_blend: Sprite2D
 var pose_blend_left := 0.0
 
@@ -77,6 +79,11 @@ func _ready() -> void:
 	add_child(pose_blend)
 	move_child(pose_blend, body.get_index())
 	pose_blend.hide()
+	held_weapon = Sprite2D.new()
+	held_weapon.name = "HeldWeapon"
+	held_weapon.texture_filter = body.texture_filter
+	body.add_child(held_weapon)
+	held_weapon.hide()
 	var glow := CanvasItemMaterial.new()
 	glow.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	material = glow # Only custom draw on this node; Body has its own blend/flash.
@@ -225,7 +232,33 @@ func begin_shot(combo: int, kind: int, duration: float, direction: float, fallba
 	# no longer moves the camera or rocks the whole stationary sprite.
 	return muzzle.global_position
 
+func _hd_weapon_pose(clip: StringName, cell: int) -> Transform2D:
+	var pair: Vector4 = (HandWeapon.HD_A if clip == ATTACKS[0] else HandWeapon.HD_B)[cell]
+	var dimensions := frames.get_frame_texture(clip, cell).get_size()
+	var unit := dimensions / Vector2(176,168)
+	var grip := Vector2(pair.x,pair.y) * unit - Vector2(dimensions.x * 0.5, dimensions.y)
+	var ray := Vector2(pair.z-pair.x,pair.w-pair.y) * unit
+	var facing := -1.0 if body.flip_h else 1.0
+	return Transform2D(ray.angle(), Vector2.ONE * unit.y, 0.0,grip) if facing > 0 else Transform2D(
+		Vector2(-cos(ray.angle()), sin(ray.angle())) * unit.y,
+		Vector2(sin(ray.angle()), cos(ray.angle())) * unit.y, Vector2(-grip.x,grip.y))
+
+func _present_held_weapon() -> void:
+	var weapon: int = shot_weapon if pose == Pose.ATTACK else motor.weapon
+	if not body.visible or body.animation not in ATTACKS or weapon <= 0:
+		held_weapon.hide()
+		return
+	if held_weapon.texture != HandWeapon.TEXTURES[weapon]:
+		held_weapon.texture = HandWeapon.TEXTURES[weapon]
+	var box: Rect2 = HandWeapon.BOXES[weapon]
+	held_weapon.offset = box.get_center() * 2.0
+	held_weapon.transform = _hd_weapon_pose(body.animation, body.frame).scaled_local(Vector2(0.5,0.5))
+	held_weapon.show()
+
 func _update_muzzle() -> void:
+	if shot_weapon > 0:
+		muzzle.position = body.transform * (_hd_weapon_pose(shot_clip, body.frame) * Vector2(HandWeapon.MUZZLES[shot_weapon],0))
+		return
 	var coord := _muzzle_pixel(shot_clip, body.frame)
 	var size := frames.get_frame_texture(shot_clip, body.frame).get_size()
 	var local := coord * _source_density(shot_clip) - Vector2(size.x * 0.5, size.y)
@@ -401,6 +434,7 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 			pass
 	if is_instance_valid(pose_blend) and pose_blend_left == HAND_POSE_BLEND:
 		body.modulate.a = 0.76
+	_present_held_weapon()
 	if is_finite(shot_age):
 		shot_age += dt
 	queue_redraw()

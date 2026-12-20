@@ -36,8 +36,8 @@ Las poses temporales de idle y golpe están en `PROVISIONAL`. La tabla del arma 
 ## Pruebas
 
 1. Abre la raíz en Godot **4.4.1**, espera la importación y ejecuta `training.tscn` (F6) o el proyecto (F5).
-2. En PC, usa **flechas/A-D** para ir y volver; comprueba que los pies mantienen el mismo pivote al girar y pasar de idle a carrera. **Espacio** una y dos veces, **K** para dash; suelta dirección al final para ver la recuperación de esquiva. Comprueba también **S** para agacharse y **Q** para cambiar de arma.
-3. **J** para disparar dos veces y ver ambas poses; prueba mover/saltar durante recuperación. Conecta contra el Gólem para comprobar daño, flash y número; no aparece impacto al fallar. Usa los iconos laterales para las habilidades y **B** para Burst cuando tenga carga.
+2. En PC, usa **←/→** para ir y volver; comprueba que los pies mantienen el mismo pivote al girar y pasar de idle a carrera. **↑** una y dos veces, **Espacio** para dash; suelta dirección al final para ver la recuperación de esquiva. Comprueba también **S** para agacharse y **A** para cambiar de arma.
+3. **Z** para disparar dos veces y ver ambas poses; prueba mover/saltar durante recuperación. Conecta contra el Gólem para comprobar daño, flash y número; no aparece impacto al fallar. Usa los iconos laterales para las habilidades y **B** para Burst cuando tenga carga.
 4. En Android, pon el juego en horizontal y toca **Pantalla completa**. Repite las pruebas con joystick y botones. Para medición real en un dispositivo medio, abre una compilación de depuración con el monitor remoto y anota FPS, memoria de texturas y draw calls en idle, dash y mayor carga (Retícula/Burst).
 5. Smoke: `godot --headless --editor --import --path . --quit` y luego `godot --headless --fixed-fps 60 --path . --script res://alise_hd_integration_check.gd`.
 

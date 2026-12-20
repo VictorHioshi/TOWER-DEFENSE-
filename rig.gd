@@ -127,6 +127,7 @@ const WALK_STEP_REACH := 18.5
 const WALK_STRIDE_BONUS := 0.34
 const RUN_CONTACT_X := [126.5, 99.0, 71.0, 47.0, 0.0, 0.0, 126.5, 103.25, 75.0, 49.0, 0.0, 0.0]
 const ArtFit := preload("res://alise_art_fit.gd")
+const HandWeapon := preload("res://alise_hand_weapon.gd")
 const RUN_ART_SCALE := 0.78 * ArtFit.SIZE
 # The two six-cel dash strips were painted larger than the run strip,
 # mainly on the stretched stride and final upright frames. Keep the
@@ -772,7 +773,30 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 		result += Vector2(action.x + action.z * arm, action.y * (0.82 + 0.18 * arm)) * shoulder
 	return result + travel_deform_at(local, pelvis_y) + gait_mesh_offset(local)
 
-func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vector2, pelvis_y: float = 94.0, use_shot: bool = true) -> void:
+func hand_weapon_pair(clip: String, frame: int, muzzle_pin: Vector2) -> Vector4:
+	match clip:
+		"caminata":
+			return HandWeapon.WALK[frame]
+		"carrera":
+			return HandWeapon.RUN[frame]
+		"crouch_attack":
+			return HandWeapon.CROUCH_AIM[frame]
+		"hover_neutral":
+			return HandWeapon.HOVER_IDLE[frame]
+		"ataque", "hover_aim":
+			if muzzle_pin != Vector2.ZERO:
+				return HandWeapon.aimed(muzzle_pin, 23.0)
+		_:
+			if muzzle_pin != Vector2.ZERO:
+				return HandWeapon.aimed(muzzle_pin, 18.0 if clip == "caminata_ataque" else 24.0)
+	return Vector4.ZERO
+
+func _hand_weapon_index() -> int:
+	# Selection in motion is immediate; a released shot keeps its own art
+	# until its recoil window ends (selection cannot teleport its flash).
+	return shot_visual_weapon if shot_visual_age < 0.055 else motor.weapon
+
+func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vector2, pelvis_y: float = 94.0, use_shot: bool = true, hand_pair := Vector4.ZERO) -> void:
 	var kick := recoil_strength() if use_shot else 0.0
 	var logical_size := Vector2(176, 168)
 	var follows_travel := _has_travel_deform() or _has_hover_deform()
@@ -811,9 +835,24 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		# combining movement, cloth lag and recoil.
 		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),indices,vertices,colors,uv,
 			PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
+	var shown_muzzle := dest.position + recoil_warp(muzzle, kick, pelvis_y) / logical_size * dest.size
+	var weapon := _hand_weapon_index()
+	var draw_running_pistol := weapon == 0 and sprite_state == "carrera" and not is_burst_form
+	if hand_pair != Vector4.ZERO and (weapon > 0 or draw_running_pistol):
+		var hand := dest.position + recoil_warp(Vector2(hand_pair.x, hand_pair.y), kick, pelvis_y) / logical_size * dest.size
+		var nose := dest.position + recoil_warp(Vector2(hand_pair.z, hand_pair.w), kick, pelvis_y) / logical_size * dest.size
+		var scale_px := dest.size / logical_size
+		draw_set_transform(hand, hand.angle_to_point(nose), scale_px)
+		if draw_running_pistol:
+			# Neutral run has no baked pistol; use the original rig pistol only here.
+			draw_texture_rect(ART_GUN, Rect2(-4,-4,21,8), false)
+		else:
+			draw_texture_rect(HandWeapon.TEXTURES[weapon], HandWeapon.BOXES[weapon], false)
+		draw_set_transform(Vector2.ZERO)
+		shown_muzzle = hand + hand.direction_to(nose) * HandWeapon.MUZZLES[weapon] * scale_px.x
 	var flash_seconds: float = FLASH_SECONDS[shot_visual_weapon]
 	if muzzle != Vector2.ZERO and shot_visual_age < flash_seconds:
-		_draw_muzzle_flash(dest.position + recoil_warp(muzzle, kick, pelvis_y) / logical_size * dest.size,
+		_draw_muzzle_flash(shown_muzzle,
 			1.0 - shot_visual_age / flash_seconds)
 
 func _draw_muzzle_flash(at: Vector2, life: float) -> void:
@@ -841,6 +880,8 @@ func moving_hand_muzzle(direction: float, fallback: Vector2, weapon: int, combo:
 		return fallback
 	var pins: Array = AIM_MUZZLES[aim_clip]
 	var pin: Vector2 = pins[clampi(sprite_frame,0,pins.size()-1)]
+	if weapon > 0:
+		pin = HandWeapon.from_pair(hand_weapon_pair(aim_clip, sprite_frame, pin)) * Vector2(HandWeapon.MUZZLES[weapon], 0)
 	var displaced := recoil_warp(pin,0.0) + _recoil_profile(pin,0.62,94.0,weapon,combo)
 	var local := Vector2((displaced.x - 88.0) * RUN_ART_SCALE + _stance_shift, 50.0 + (displaced.y - 160.0) * RUN_ART_SCALE - burst_hover_offset)
 	return Transform2D(base_transform.x * direction, base_transform.y, motor.to_global(position)) * local
@@ -850,7 +891,10 @@ func burst_hand_muzzle(direction: float, fallback: Vector2) -> Vector2:
 	# the two phantom cannon paths still use their original launch lanes.
 	if not is_burst_form or not motor.is_on_floor() or motor.is_crouching or motor.dash_left > 0.0:
 		return fallback
-	var cell: Vector2 = HOVER_MUZZLES[_hover_frame(walk_active)]
+	var idx := _hover_frame(walk_active)
+	var cell: Vector2 = HOVER_MUZZLES[idx]
+	if motor.weapon > 0:
+		cell = HandWeapon.from_pair(hand_weapon_pair("hover_aim", idx, cell)) * Vector2(HandWeapon.MUZZLES[motor.weapon], 0)
 	var local := Vector2((cell.x - 88.0) * RUN_ART_SCALE,
 		50.0 + (cell.y - 160.0) * RUN_ART_SCALE - burst_hover_offset)
 	return Transform2D(base_transform.x * direction, base_transform.y, motor.to_global(position)) * local
@@ -875,20 +919,19 @@ func _draw() -> void:
 		var phase_cel := _hover_frame(walk_active)
 		var index := phase_cel + (4 if ready_aim else 0)
 		var hover_source := atlas_cel_rect(tex, index)
-		if ready_aim or has_cast_deformation() or _has_hover_deform():
-			_draw_recoil_pose(tex,dest,hover_source,HOVER_MUZZLES[phase_cel] if ready_aim else Vector2.ZERO)
-		else:
-			draw_texture_rect_region(tex,dest,hover_source)
+		var pin: Vector2 = HOVER_MUZZLES[phase_cel] if ready_aim else Vector2.ZERO
+		_draw_recoil_pose(tex,dest,hover_source,pin,94.0,true,
+			hand_weapon_pair("hover_aim" if ready_aim else "hover_neutral", phase_cel, pin))
 		return
 	var source := atlas_cel_rect(tex, sprite_frame)
 	if sprite_state == "ataque":
-		_draw_recoil_pose(tex, dest, source, SHOT_MUZZLES[sprite_frame])
+		_draw_recoil_pose(tex, dest, source, SHOT_MUZZLES[sprite_frame], 94.0, true, hand_weapon_pair(sprite_state, sprite_frame, SHOT_MUZZLES[sprite_frame]))
 	elif sprite_state == "crouch_attack":
-		_draw_recoil_pose(tex, dest, source, Vector2(142.30, 84.70) if sprite_frame == 0 else Vector2.ZERO, 111.0)
+		_draw_recoil_pose(tex, dest, source, Vector2(142.30, 84.70) if sprite_frame == 0 else Vector2.ZERO, 111.0, true, hand_weapon_pair(sprite_state, sprite_frame, Vector2.ZERO))
 	elif AIM_MUZZLES.has(sprite_state):
-		_draw_recoil_pose(tex, dest, source, AIM_MUZZLES[sprite_state][sprite_frame])
+		_draw_recoil_pose(tex, dest, source, AIM_MUZZLES[sprite_state][sprite_frame], 94.0, true, hand_weapon_pair(sprite_state, sprite_frame, AIM_MUZZLES[sprite_state][sprite_frame]))
 	elif (has_cast_deformation() and sprite_state != "dash") or _has_travel_deform() or _is_walk_clip() or _is_run_clip():
-		_draw_recoil_pose(tex,dest,source,Vector2.ZERO)
+		_draw_recoil_pose(tex,dest,source,Vector2.ZERO,94.0,true,hand_weapon_pair(sprite_state,sprite_frame,Vector2.ZERO))
 	else:
 		draw_texture_rect_region(tex,dest,source)
 

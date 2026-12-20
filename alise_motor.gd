@@ -2,6 +2,8 @@ extends CharacterBody2D
 
 signal motion_changed(state: StringName)
 const SPEED := 390.0
+const SPRINT_SPEED := 356.0
+const SPRINT_KNEE := 0.66
 const GRAVITY := 1900.0
 const DASH_TIME := 0.18
 const FIRST_JUMP_SPEED := 760.0
@@ -99,9 +101,17 @@ func start_crimson_dash() -> bool:
 	dash_cooldown = 0.23
 	return true
 
+static func move_speed_for_axis(axis: float) -> float:
+	var amount := clampf(absf(axis), 0.0, 1.0)
+	# Keep the old proportional walk range exactly. Only taper the upper
+	# part of the stick to the calmer sprint; never flatten the response.
+	var taper := smoothstep(SPRINT_KNEE, 1.0, amount)
+	return signf(axis) * (amount * SPEED - taper * (SPEED - SPRINT_SPEED))
+
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_Q:
+	if event is InputEventKey and event.is_action_pressed(&"switch_weapon_pc", false, true):
 		switch_weapon()
+		get_viewport().set_input_as_handled()
 
 var attack_left := 0.0
 var attack_combo := 0
@@ -137,25 +147,24 @@ func _update_crouch(wants_crouch: bool, cancel_for_move: bool) -> void:
 
 func _physics_process(delta: float) -> void:
 	if is_instance_valid(combat_fx) and combat_fx.is_hitstopped():
-		touch_jump = touch_jump or Input.is_action_just_pressed("ui_accept")
-		touch_dash = touch_dash or Input.is_action_just_pressed("dash_pc")
+		touch_jump = touch_jump or Input.is_action_just_pressed(&"jump_pc")
+		touch_dash = touch_dash or Input.is_action_just_pressed(&"dash_pc")
 		return
 	hurt_left = maxf(0.0, hurt_left - delta)
 	var axis := Input.get_axis("ui_left", "ui_right")
-	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_D):
-		axis = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 	if absf(touch_axis) > 0.15:
 		axis = signf(touch_axis) * clampf((absf(touch_axis)-0.15)/0.85,0.0,1.0)
 	intent_axis = axis
-	var jump_pressed := touch_jump or Input.is_action_just_pressed("ui_accept")
-	var dash_pressed := touch_dash or Input.is_action_just_pressed("dash_pc")
+	var jump_pressed := touch_jump or Input.is_action_just_pressed(&"jump_pc")
+	var dash_pressed := touch_dash or Input.is_action_just_pressed(&"dash_pc")
+	var attack_pressed := touch_attack or Input.is_action_pressed(&"attack_pc")
 	touch_jump = false
 	touch_dash = false
 	var wants_crouch := touch_crouch or Input.is_physical_key_pressed(KEY_S) or Input.is_action_pressed("ui_down")
 	var cancels_crouch := jump_pressed or dash_pressed or jump_buffer > 0.0 or dash_buffer > 0.0
 	_update_crouch(wants_crouch, cancels_crouch)
 	if dash_left <= 0.0:
-		if touch_attack or Input.is_physical_key_pressed(KEY_J) or attack_left > 0.0:
+		if attack_pressed or attack_left > 0.0:
 			# Keep the last commanded aim while braking or releasing movement.
 			if absf(axis) > 0.15:
 				facing = signf(axis)
@@ -165,7 +174,7 @@ func _physics_process(delta: float) -> void:
 			facing = signf(axis)
 	attack_left = maxf(0.0, attack_left - delta)
 	var kit_allows_fire: bool = not is_instance_valid(crimson_skills) or crimson_skills.allows_base_fire()
-	if (touch_attack or Input.is_physical_key_pressed(KEY_J)) and attack_left <= 0.0 and dash_left <= 0.0 and kit_allows_fire:
+	if attack_pressed and attack_left <= 0.0 and dash_left <= 0.0 and kit_allows_fire:
 		fire()
 	touch_attack = false
 	if jump_pressed:
@@ -198,7 +207,10 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector2(facing * lerpf(1120.0, 450.0, smoothstep(0.30,1.0,progress)), 0.0)
 		_set_motion(&"dash")
 	else:
-		velocity.x = move_toward(velocity.x, 0.0 if is_crouching else axis * SPEED, delta * (2600.0 if is_on_floor() else 1500.0))
+		var grounded := is_on_floor()
+		var target_speed := move_speed_for_axis(axis) if grounded else axis * SPEED
+		velocity.x = move_toward(velocity.x, 0.0 if is_crouching else target_speed,
+			delta * (2600.0 if grounded else 1500.0))
 		velocity.y = minf(velocity.y + GRAVITY * delta, 1000.0)
 		if jump_buffer > 0.0 and not is_crouching:
 			if coyote > 0.0:

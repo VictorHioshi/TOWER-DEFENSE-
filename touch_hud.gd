@@ -10,7 +10,7 @@ const CROUCH_EXIT := 29.0
 const JOYSTICK_ZONE := Rect2(0.0, 400.0, 430.0, 320.0)
 const ACTIONS: Array[StringName] = [&"arma", &"ataque", &"salto", &"dash"]
 const LABELS: Array[String] = ["ARMA", "ATAQUE", "SALTO", "DASH"]
-const KEY_HINTS: Array[String] = ["Q", "J", "␣", "K"]
+const KEY_HINTS: Array[String] = ["A", "Z", "↑", "ESP"]
 const CONTROL_RECTS: Array[Rect2] = [
 	Rect2(1044.0, 420.0, 80.0, 78.0),
 	Rect2(1153.0, 412.0, 98.0, 98.0),
@@ -184,9 +184,10 @@ func _draw_action(index: int, font: Font) -> void:
 	frame.append(frame[0])
 	draw_polyline(frame, edge, 2.1 if primary or selected else 1.3, true)
 	draw_line(pos + Vector2(off + 2.0, 4.0), pos + Vector2(rect.size.x - off - 2.0, 4.0), Color(accent, 0.42), 1.0, true)
-	var key_at := Vector2(right - 22.0, pos.y + 7.0)
-	draw_rect(Rect2(key_at, Vector2(15.0, 15.0)), Color("#50303e"))
-	_centered(font, key_at + Vector2(7.5, 11.3), KEY_HINTS[index], 10, PALE)
+	var badge_w := 26.0 if KEY_HINTS[index].length() > 1 else 15.0
+	var key_at := Vector2(right - 7.0 - badge_w, pos.y + 7.0)
+	draw_rect(Rect2(key_at, Vector2(badge_w, 15.0)), Color("#50303e"))
+	_centered(font, key_at + Vector2(badge_w * 0.5, 11.3), KEY_HINTS[index], 10, PALE)
 	var center := rect.get_center()
 	var icon_y := -10.0 if action == &"arma" else -7.0
 	_draw_glyph(action, center + Vector2(0.0, icon_y), accent)

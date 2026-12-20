@@ -53,7 +53,7 @@ func run() -> void:
 		await ticks(1)
 		if rig.sprite_state == "carrera":
 			run_frames[rig.sprite_frame] = true
-	check(run_frames.size()==12 and is_equal_approx(p.velocity.x, 390.0), "all twelve original run cels at full pace")
+	check(run_frames.size()==12 and is_equal_approx(p.velocity.x, p.SPRINT_SPEED), "all twelve original run cels at full pace")
 	p.touch_jump = true
 	await ticks(57, v)
 	for state in [v.Pose.RISE, v.Pose.APEX, v.Pose.FALL]:

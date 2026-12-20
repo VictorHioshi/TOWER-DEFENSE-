@@ -74,7 +74,7 @@ func moving(axis: float) -> void:
 			var stance: bool = frame % rig.RUN_HALF_CELS < rig.RUN_SUPPORT_CELS
 			var contact: float = rig.run_foot_offset() + (rig.RUN_AIM_CONTACT_X[frame] - 88.0) * rig.RUN_ART_SCALE
 			var x: float = rig.to_global(Vector2(contact, 50.0)).x
-			if prior_contact and stance and half_phase > prior_phase and is_equal_approx(rig.gait.stride_px, 172.0):
+			if prior_contact and stance and half_phase > prior_phase and is_equal_approx(absf(player.velocity.x), player.SPRINT_SPEED):
 				max_slip = maxf(max_slip, absf(x - prior_x))
 				contacts += 1
 			prior_x = x

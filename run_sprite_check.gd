@@ -41,7 +41,7 @@ func verify() -> void:
 			if grounded:
 				var local_x: float = rig.run_foot_offset() + (rig.RUN_CONTACT_X[cell] - 88.0) * rig.RUN_ART_SCALE
 				var world_x: float = rig.to_global(Vector2(local_x, 50)).x
-				if prior_contact and step_phase > prior_phase and is_equal_approx(rig.gait.stride_px, 172.0):
+				if prior_contact and step_phase > prior_phase and is_equal_approx(absf(player.velocity.x), player.SPRINT_SPEED):
 					max_slip = maxf(max_slip, absf(world_x - prior_x))
 					pairs += 1
 				prior_x = world_x

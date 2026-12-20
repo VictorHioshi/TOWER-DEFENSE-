@@ -15,9 +15,21 @@ pointing/emulate_touch_from_mouse=true
 [physics]
 common/physics_interpolation=true
 [input]
+jump_pc={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"physical_keycode":4194320)]
+}
 dash_pc={
 "deadzone": 0.5,
-"events": [Object(InputEventKey,"physical_keycode":4194325), Object(InputEventKey,"physical_keycode":75)]
+"events": [Object(InputEventKey,"physical_keycode":32), Object(InputEventKey,"physical_keycode":75)]
+}
+attack_pc={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"physical_keycode":90), Object(InputEventKey,"physical_keycode":74)]
+}
+switch_weapon_pc={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"physical_keycode":65), Object(InputEventKey,"physical_keycode":81)]
 }
 [rendering]
 renderer/rendering_method="gl_compatibility"
