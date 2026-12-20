@@ -262,7 +262,8 @@ func refresh_loadout() -> void:
 	build_level.text = "Nivel %d  ·  %d HP" % [p.level,p.max_health()]
 	weapon_button.text = "%s  ›" % p.WEAPON_NAMES[p.equipped_weapon]
 	team_toggle.text = "Apoyo 1-1: Lancero" if p.lancer_support_enabled else "Apoyo 1-1: Solo"
-	team_note.visible = p.lancer_support_enabled
+	team_note.text = "1-1 · Dispara al esbirro cuando el Lancero lo levante." if p.lancer_support_enabled else "Los cambios se aplican al entrar a una misión."
+	team_note.add_theme_color_override("font_color",AQUA_TEXT if p.lancer_support_enabled else SOFT)
 	stats_button.text = "Estadísticas  ·  %d pts." % p.available_stat_points()
 	solar_prize.visible = p.finale_defeated and p.finale_reward == &""
 	for i in 3:
