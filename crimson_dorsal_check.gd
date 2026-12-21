@@ -68,9 +68,18 @@ func verify() -> void:
 		v_min = minf(v_min,rig.burst_hover_offset)
 		v_max = maxf(v_max,rig.burst_hover_offset)
 	expect(v_max-v_min > 9.0 and player.is_on_floor(),"The hover has a visible lift cycle but the collision body stays grounded.")
-	var local_body := Rect2(-88,-110,176,168)
-	var idle_hand: Vector2 = rig.command_hand_anchor(local_body)
-	var shoulder: Vector2 = rig.command_shoulder_anchor(local_body)
+	var compact: PackedVector2Array = rig.command_arm_pose(0.0,0.16,8.5)
+	var extended: PackedVector2Array = rig.command_arm_pose(0.0,2.05,6.0)
+	var relaxed: PackedVector2Array = rig.command_arm_pose(0.0,2.85,5.2)
+	for joints in [compact,extended,relaxed]:
+		expect(is_equal_approx(joints[0].distance_to(joints[1]),rig.COMMAND_UPPER) and
+			is_equal_approx(joints[1].distance_to(joints[2]),rig.COMMAND_FOREARM),
+			"Elbow and wrist articulate without stretching the original sleeve.")
+	expect(extended[2].x-compact[2].x > 10.0 and compact[0].is_equal_approx(extended[0]),
+		"Entering Burst visibly opens from a bent elbow into the command stance.")
+	expect(relaxed[1].distance_to(extended[1]) > 5.4 and relaxed[2].distance_to(extended[2]) > 5.8 and
+		absf(extended[3].angle()-relaxed[3].angle()) > 0.07,
+		"Idle animation changes the elbow, wrist and palm, not just the sprite's position.")
 	var source_arm: Array[Vector3] = rig.COMMAND_SOURCE
 	var fitted_arm: Array[Vector3] = rig.COMMAND_PROFILE
 	expect(source_arm.size() == fitted_arm.size() and source_arm.size() >= 10 and
@@ -78,19 +87,18 @@ func verify() -> void:
 		fitted_arm[6].z > fitted_arm[5].z and fitted_arm[6].z > 4.0 and
 		fitted_arm[9].z < fitted_arm[6].z * 0.66 and fitted_arm.back().z < 1.2,
 		"A full sleeve and plated forearm taper at a distinct elbow and wrist, using the original atlas.")
-	expect(idle_hand.x - shoulder.x > 35.0 and absf(idle_hand.y-shoulder.y) < 7.0,
-		"A continuous shoulder-to-hand layer projects forward at shoulder height.")
+
 	var idle_index: float = rig.command_finger_angle(kit.dorsal_shot_age)
 	var phases := [0.10, 0.82]
 	var breath: Vector2 = rig.hover_command_shift(phases[1])-rig.hover_command_shift(phases[0])
 	var hair_ripple: Vector2 = rig.hover_life_warp(Vector2(29.0,58.0),phases[1])-rig.hover_life_warp(Vector2(29.0,58.0),phases[0])
 	var hem_ripple: Vector2 = rig.hover_life_warp(Vector2(39.0,135.0),phases[1])-rig.hover_life_warp(Vector2(39.0,135.0),phases[0])
 	expect(breath.length() > 1.8 and not (hair_ripple-breath).is_zero_approx() and hem_ripple.length() > 2.0,
-		"The arm follows the shoulder while the hair and cape move on independent phases.")
+		"The limb still follows the shoulder while hair and cape move on independent phases.")
 	var resting_hand: Vector2 = rig.command_rest_hand_offset(Vector2(71.0,95.0))
 	expect(resting_hand.x < -4.0 and rig.command_rest_hand_offset(Vector2(85.0,61.0)).is_zero_approx(),
 		"The other hand opens away from the cape without moving its shoulder.")
-	expect(idle_hand.y < -12.0 and idle_index < 0.0 and rig.dorsal_gesture_strength() == 1.0,"Alise holds her empty hand up before the shot.")
+	expect(extended[2].x > extended[0].x+28.0 and idle_index < 0.0 and rig.dorsal_gesture_strength() == 1.0,"Alise holds her empty hand up before the shot.")
 	enemy.global_position.x = player.global_position.x + 235.0
 	var hp: int = enemy.hp
 	player.facing = 1.0
@@ -108,16 +116,17 @@ func verify() -> void:
 	expect(main.global_position.is_equal_approx(player.global_position+Vector2(40,-25)),"Original flat collision lane unchanged.")
 	expect(int(main._resolved_damage) >= base and main.damage_override == 0 and main.damage_kind == &"physical" and is_equal_approx(player.attack_duration,player.WEAPON_INTERVALS[0]),"Existing damage profile and cadence are used.")
 	await frames(3)
-	expect(rig.command_hand_anchor(local_body).is_equal_approx(idle_hand) and rig.command_shoulder_anchor(local_body).is_equal_approx(shoulder) and not rig.uses_cast_sprite(),
-		"Firing keeps the command wrist unchanged.")
+	var repainted: PackedVector2Array = rig.command_arm_pose(0.0,2.05,6.0)
+	expect(repainted == extended and not rig.uses_cast_sprite(),
+		"Firing cannot reset or jerk the running arm animation.")
 	expect(rig.command_rest_hand_offset(Vector2(71.0,95.0)).is_equal_approx(resting_hand),
 		"The resting hand never reacts to the shot.")
 	expect(rig.command_finger_angle(kit.dorsal_shot_age) < idle_index - 0.05,
 		"Only the index joints give the firing cue.")
 	await frames(42)
 	expect(enemy.hp < hp,"Visible ray and escorts still deliver real damage.")
-	expect(rig.command_hand_anchor(local_body).is_equal_approx(idle_hand) and is_equal_approx(rig.command_finger_angle(kit.dorsal_shot_age),idle_index),
-		"The raised hand stays held between shots and after recoil.")
+	expect(is_equal_approx(rig.command_finger_angle(kit.dorsal_shot_age),idle_index),
+		"The finger settles again without stopping the independent arm motion.")
 	enemy.global_position.x = 1700
 	player.facing = -1.0
 	player.touch_jump = true

@@ -14,8 +14,8 @@ const COMMAND_SOURCE: Array[Vector3] = [
 	Vector3(71.0,76.0,85.0), Vector3(70.0,74.8,88.1),
 	Vector3(68.8,74.1,91.2), Vector3(69.8,72.6,94.0)
 ]
-# (X, Y, half-width). Nothing here follows firing age or the hover cell,
-# so the forearm does not pulse or straighten when the index moves.
+# (X, Y, half-width) of the authored reference. Two fixed-length bones
+# rotate this profile; the mesh keeps the original armor and silhouette.
 const COMMAND_PROFILE: Array[Vector3] = [
 	Vector3(87.7,61.2,4.35), Vector3(90.7,61.2,5.82),
 	Vector3(94.1,61.95,5.54), Vector3(98.0,63.0,4.93),
@@ -25,7 +25,11 @@ const COMMAND_PROFILE: Array[Vector3] = [
 	Vector3(124.1,59.98,2.63), Vector3(126.5,59.65,1.10)
 ]
 const COMMAND_SHOULDER := Vector2(87.7,61.2)
+const COMMAND_ELBOW := Vector2(106.4,64.04)
+const COMMAND_WRIST := Vector2(121.0,60.45)
 const COMMAND_KNUCKLE := Vector2(125.0,58.75)
+const COMMAND_UPPER := 19.0
+const COMMAND_FOREARM := 15.5
 const COMMAND_COLUMNS: Array[float] = [0.0, 0.13, 0.86, 1.0]
 const COMMAND_EDGE: Array[float] = [0.0, 1.0, 1.0, 0.0]
 const COMMAND_FINGER: Array[Vector2] = [
@@ -854,11 +858,26 @@ func command_finger_angle(age: float) -> float:
 	var flick := smoothstep(0.0,0.030,age)*(1.0-smoothstep(0.046,0.117,age))
 	return -0.045 - flick * 0.20
 
-func command_hand_anchor(dest: Rect2) -> Vector2:
-	return dest.position + COMMAND_KNUCKLE * dest.size / Vector2(176.0,168.0)
+func command_arm_pose(phase_time: float, elapsed: float, remaining: float) -> PackedVector2Array:
+	# Enter through a bent guard once, then alternate between relaxed and
+	# extended. No dependency on when the projectile leaves the cannon.
+	var reach := smoothstep(0.24,1.18,elapsed)*smoothstep(0.0,0.32,remaining)
+	var phase := elapsed*3.85 + sin(phase_time*2.15)*0.24
+	var aim := Vector2(29.6+3.7*sin(phase),-2.8+2.6*cos(phase+0.52))
+	var wish := Vector2(18.4,9.5).lerp(aim,reach)
+	var axis := wish.normalized()
+	var length := clampf(wish.length(),7.0,COMMAND_UPPER+COMMAND_FOREARM-0.25)
+	var wrist := COMMAND_SHOULDER+axis*length
+	# Analytic elbow intersection, elbow down on the unmirrored sprite.
+	var along := (COMMAND_UPPER*COMMAND_UPPER-COMMAND_FOREARM*COMMAND_FOREARM+length*length)/(2.0*length)
+	var deep := sqrt(maxf(0.0,COMMAND_UPPER*COMMAND_UPPER-along*along))
+	var elbow := COMMAND_SHOULDER+axis*along+axis.orthogonal()*deep
+	var palm_angle := lerpf(0.45,-0.13+sin(phase+0.84)*0.14,reach)
+	var palm_axis := Vector2.from_angle(palm_angle)
+	return PackedVector2Array([COMMAND_SHOULDER,elbow,wrist,palm_axis])
 
-func command_shoulder_anchor(dest: Rect2) -> Vector2:
-	return dest.position + COMMAND_SHOULDER * dest.size / Vector2(176.0,168.0)
+func command_palm_point(joints: PackedVector2Array, local: Vector2) -> Vector2:
+	return joints[2] + joints[3]*local.x + joints[3].orthogonal()*local.y
 
 func hover_life_warp(local: Vector2, phase_time: float) -> Vector2:
 	if not is_hover_clip(sprite_state):
@@ -882,22 +901,25 @@ func hover_life_warp(local: Vector2, phase_time: float) -> Vector2:
 	return shape + legs + silk
 
 func hover_command_shift(phase_time: float) -> Vector2:
-	# The original shoulder's motion is inherited as one rigid offset.
-	# All knuckles stay registered to the sleeve except the slight index cue.
+	# Anchor the limb to the actual shoulder warp. Its joints move
+	# independently underneath this inherited body motion.
 	return hover_life_warp(COMMAND_SHOULDER,phase_time)+travel_deform_at(COMMAND_SHOULDER)
 
 func _draw_dorsal_command(dest: Rect2) -> void:
 	var px := dest.size / Vector2(176.0,168.0)
 	dest.position += hover_command_shift(hover_clock)*px
 	var age: float = burst_skills.dorsal_shot_age
-	# Mirroring happens on the Rig, so both gestures (and armor glints)
-	# follow facing without reading velocity or the animation frame.
-	var knuckle := command_hand_anchor(dest)
-	var angle := command_finger_angle(age)
+	var remaining: float = burst_skills.burst_left
+	var elapsed: float = burst_skills.BURST_DURATION-remaining
+	# Mirroring happens on the Rig, so both poses are left/right consistent.
+	var joints := command_arm_pose(hover_clock,elapsed,remaining)
+	var knuckle := dest.position+command_palm_point(joints,COMMAND_KNUCKLE-COMMAND_WRIST)*px
+	var palm_angle := joints[3].angle()
+	var angle := palm_angle+command_finger_angle(age)
 	for outline in COMMAND_LOWER_FINGERS:
 		var curl := PackedVector2Array()
 		for point: Vector2 in outline:
-			curl.append(knuckle+point*px)
+			curl.append(knuckle+point.rotated(palm_angle)*px)
 		draw_colored_polygon(curl, Color("#402632"))
 		var rim_down := curl.duplicate()
 		rim_down.append(curl[0])
@@ -911,26 +933,42 @@ func _draw_dorsal_command(dest: Rect2) -> void:
 	draw_polyline(rim, Color("#321e2c"), 0.68, true)
 	draw_line(knuckle + Vector2(2.0,-0.23).rotated(angle)*px,
 		knuckle + Vector2(5.6,0.05).rotated(angle)*px, Color("#a77460"), 0.74, true)
-	_draw_command_arm_atlas(dest,px)
+	_draw_command_arm_atlas(dest,px,joints)
 	if age < 0.105:
 		var tip := knuckle + Vector2(7.65,0.35).rotated(angle)*px
 		var glow := 1.0-smoothstep(0.025,0.105,age)
 		draw_circle(tip,3.5*px.x,Color(1,0.43,0.21,0.19*glow),true,-1,true)
 		draw_circle(tip,1.15*px.x,Color(1,0.86,0.53,0.82*glow),true,-1,true)
 
-func _draw_command_arm_atlas(dest: Rect2, px: Vector2) -> void:
+func _draw_command_arm_atlas(dest: Rect2, px: Vector2, joints: PackedVector2Array) -> void:
 	var vertices := PackedVector2Array()
 	var uv := PackedVector2Array()
 	var tint := PackedColorArray()
 	var triangles := PackedInt32Array()
 	var cel := atlas_cel_rect(HOVER_CELS,0)
 	var atlas_size := HOVER_CELS.get_size()
+	var upper_axis := joints[0].direction_to(joints[1])
+	var lower_axis := joints[1].direction_to(joints[2])
 	for row in COMMAND_SOURCE.size():
 		var original := COMMAND_SOURCE[row]
 		var profile := COMMAND_PROFILE[row]
+		var center: Vector2
+		var across: Vector2
+		if row <= 5:
+			var t := inverse_lerp(COMMAND_SHOULDER.x,COMMAND_ELBOW.x,profile.x)
+			center = joints[0].lerp(joints[1],t)
+			across = upper_axis.lerp(lower_axis,smoothstep(0.70,1.0,t)*0.5).normalized().orthogonal()
+		elif row <= 9:
+			var t := inverse_lerp(COMMAND_ELBOW.x,COMMAND_WRIST.x,profile.x)
+			center = joints[1].lerp(joints[2],t)
+			across = lower_axis.lerp(upper_axis,(1.0-smoothstep(0.0,0.30,t))*0.5)
+			across = across.lerp(joints[3],smoothstep(0.73,1.0,t)).normalized().orthogonal()
+		else:
+			center = command_palm_point(joints,Vector2(profile.x,profile.y)-COMMAND_WRIST)
+			across = joints[3].orthogonal()
 		for col in COMMAND_COLUMNS.size():
 			var u := COMMAND_COLUMNS[col]
-			var at := Vector2(profile.x,profile.y + (u*2.0-1.0)*profile.z)
+			var at := center+across*(u*2.0-1.0)*profile.z
 			vertices.append(dest.position + at*px)
 			var sample := Vector2(lerpf(original.x,original.y,u),original.z)
 			uv.append((cel.position + sample*cel.size/Vector2(176.0,168.0))/atlas_size)
