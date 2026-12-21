@@ -61,8 +61,10 @@ func verify() -> void:
 			expect(main_at.y - maxf(rear.y,front.y) > 49.0,
 				"Both support cannons have clearance above the central ray.")
 	player.weapon = 0
-	var idle_hand: Vector2 = rig._dorsal_arm_lift(Vector2(109,91))
-	expect(idle_hand.y < -12.0 and rig.dorsal_gesture_strength() == 1.0,"Alise holds her empty hand up before the shot.")
+	var local_body := Rect2(-88,-110,176,168)
+	var idle_hand: Vector2 = rig.command_hand_anchor(local_body)
+	var idle_index: float = rig.command_finger_angle(kit.dorsal_shot_age)
+	expect(idle_hand.y < -12.0 and idle_index < 0.0 and rig.dorsal_gesture_strength() == 1.0,"Alise holds her empty hand up before the shot.")
 	enemy.global_position.x = player.global_position.x + 235.0
 	var hp: int = enemy.hp
 	player.facing = 1.0
@@ -79,12 +81,14 @@ func verify() -> void:
 	expect(main.dorsal_origin.distance_to(muzzle) < 0.01,"Primary ray begins at the dorsal barrel pivot.")
 	expect(main.global_position.is_equal_approx(player.global_position+Vector2(40,-25)),"Original flat collision lane unchanged.")
 	expect(int(main._resolved_damage) >= base and main.damage_override == 0 and main.damage_kind == &"physical" and is_equal_approx(player.attack_duration,player.WEAPON_INTERVALS[0]),"Existing damage profile and cadence are used.")
-	await frames(4)
-	expect(rig._dorsal_arm_lift(Vector2(109,91)).is_equal_approx(idle_hand) and not rig.uses_cast_sprite(),
-		"Firing keeps the command pose unchanged.")
+	await frames(3)
+	expect(rig.command_hand_anchor(local_body).is_equal_approx(idle_hand) and not rig.uses_cast_sprite(),
+		"Firing keeps the command wrist unchanged.")
+	expect(rig.command_finger_angle(kit.dorsal_shot_age) < idle_index - 0.05,
+		"Only the index joints give the firing cue.")
 	await frames(42)
 	expect(enemy.hp < hp,"Visible ray and escorts still deliver real damage.")
-	expect(rig._dorsal_arm_lift(Vector2(109,91)).is_equal_approx(idle_hand),
+	expect(rig.command_hand_anchor(local_body).is_equal_approx(idle_hand) and is_equal_approx(rig.command_finger_angle(kit.dorsal_shot_age),idle_index),
 		"The raised hand stays held between shots and after recoil.")
 	enemy.global_position.x = 1700
 	player.facing = -1.0

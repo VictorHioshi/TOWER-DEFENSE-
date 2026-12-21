@@ -51,4 +51,17 @@ func _draw() -> void:
 	draw_line(Vector2(-31.0,y),Vector2(BARREL.x,y),Color(FIRE,reveal*(0.20+charge*0.31)),2.4+4.0*charge,true)
 	draw_circle(BARREL,7.0+7.0*charge,Color(FIRE,reveal*(0.26+charge*0.33)),true,-1,true)
 	draw_circle(BARREL,2.6+3.0*charge,Color(CORE,reveal*(0.59+charge*0.38)),true,-1,true)
+	var discharge := reveal*(1.0-smoothstep(0.032,0.12,age))
+	if discharge > 0.03:
+		# A hot chamber and two short branching arcs; the reticle and boss
+		# telegraphs are not tinted. Offsets end at the real nozzle.
+		for side in [-1.0,1.0]:
+			var curl: float = sin(age*110.0)*5.0*side
+			var line := PackedVector2Array([BARREL+Vector2(-70.0,side*12.0),
+				BARREL+Vector2(-48.0,side*20.0+curl),
+				BARREL+Vector2(-37.0,side*8.0+curl),
+				BARREL+Vector2(-22.0,side*17.0),BARREL])
+			draw_polyline(line,Color(FIRE,discharge*0.38),5.1,true)
+			draw_polyline(line,Color(CORE,discharge*0.85),1.45,true)
+		draw_arc(BARREL,8.0+age*92.0,0.0,TAU,18,Color(GOLD,discharge*0.77),1.9,true)
 	draw_set_transform(Vector2.ZERO)

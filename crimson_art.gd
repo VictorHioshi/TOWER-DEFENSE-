@@ -498,7 +498,44 @@ func burst_at(at: Vector2,d: float) -> void:
 		var u := fposmod(ticks * (0.75+float(i%4)*0.1) + float(i)*0.147,1.0)
 		var px := feet + Vector2(sin(float(i)*3.1+ticks*2.0)*46.0 - speed*u*26.0*body_dir,-u*118.0)
 		draw_circle(px,1.3+float(i%3)*0.42,Color(GOLD,entry*sin(u*PI)*0.82),true,-1,true)
+	if suspension > 0.0 and air_flame < 0.65:
+		var orbit_at := feet + Vector2(0.0, -18.0-hover_lift*0.57)
+		var age: float = skills.dorsal_shot_age
+		var pulse := 1.0-smoothstep(0.035,0.20,age)
+		var visible_ink := entry*suspension*(1.0-air_flame)*_floor_decor(feet,56.0)
+		_draw_burst_orbit(orbit_at, body_dir, visible_ink, pulse)
 	_draw_cannons(d)
+
+func _draw_burst_orbit(center: Vector2, d: float, ink: float, pulse: float) -> void:
+	if ink < 0.015:
+		return
+	# Three tapered gold/carmine ribbons, kept below the hand and face.
+	# Each is a single bounded strip (no emitters, lighting pass or glow buffer).
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	var tris := PackedInt32Array()
+	for layer in range(3):
+		var start := pts.size()
+		var stride := ticks*(3.8+float(layer)*0.36)*d + float(layer)*TAU/3.0
+		for i in range(10):
+			var u := float(i)/9.0
+			var a := stride-u*2.32*d
+			var wiggle := sin(ticks*11.0+u*8.0+layer)*2.5
+			var point := center + Vector2(cos(a)*(48.0+layer*3.0+9.0*pulse),
+				sin(a)*(14.0+layer*2.2)+wiggle-u*8.0)
+			var w := sin(u*PI)*(3.2+pulse*4.4)
+			var alpha := ink*smoothstep(0.0,0.24,u)*(1.0-smoothstep(0.68,1.0,u))
+			var warm := GOLD.lerp(CORE,0.46+pulse*0.33)
+			pts.append(point+Vector2(0.0,-w*1.18))
+			pts.append(point)
+			pts.append(point+Vector2(0.0,w*1.32))
+			cols.append(Color(ORANGE,0.04*alpha))
+			cols.append(Color(warm,(0.57+pulse*0.32)*alpha))
+			cols.append(Color(EMBER,0.11*alpha))
+			if i > 0:
+				var b := start+(i-1)*3
+				tris.append_array(PackedInt32Array([b,b+1,b+4,b,b+4,b+3,b+1,b+2,b+5,b+1,b+5,b+4]))
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),tris,pts,cols)
 
 func _draw_air_flames(at: Vector2, d: float, speed: float, power: float) -> void:
 	# Three procedural ribbons stay behind the shoulder and coat instead

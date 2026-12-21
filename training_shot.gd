@@ -283,16 +283,39 @@ func _draw_dorsal_beam() -> void:
 		draw_line(tip-axis*12.0,tip,Color("#fff3c5"),1.35,true)
 		return
 	var n := axis.orthogonal()
-	var width: float = [12.0,10.0,14.0][kind] + (2.4 if infernal_round else 0.0)
-	var body := smoothstep(0.0,24.0,separation.length())
-	var rear := origin.lerp(tip,0.42)
-	draw_colored_polygon(PackedVector2Array([origin+n*width*0.63,rear+n*width*0.84,tip+axis*3.0,
-		rear-n*width*0.84,origin-n*width*0.63]),Color(0.98,0.10,0.26,glow*0.62*body))
-	draw_line(origin,tip,Color(1.0,0.27,0.14,glow*0.46),width*1.13,true)
-	draw_line(origin,tip,Color(1.0,0.60,0.26,glow*0.82),width*0.43,true)
-	draw_line(origin,tip,Color(1.0,0.98,0.84,glow),width*0.20,true)
-	draw_circle(origin,width*0.72,Color(1.0,0.21,0.18,glow*0.30),true,-1,true)
-	draw_circle(tip,width*0.18,Color(1.0,0.92,0.70,glow),true,-1,true)
+	var energy := 1.0-smoothstep(0.04,0.14,visual_age)
+	var width: float = [14.0,12.0,16.0][kind] + energy*5.0 + (2.4 if infernal_round else 0.0)
+	var span := separation.length()
+	var body := smoothstep(0.0,24.0,span)
+	var middle := origin.lerp(tip,0.36)
+	# White-gold core, layered molten mantle, and contracting side filaments.
+	draw_colored_polygon(PackedVector2Array([origin+n*width*0.84,middle+n*width*0.96,tip+axis*2.0,
+		middle-n*width*0.96,origin-n*width*0.84]),Color(1.0,0.13,0.16,glow*0.54*body))
+	draw_line(origin,tip,Color(1.0,0.28,0.11,glow*0.44),width*1.10,true)
+	draw_line(origin,tip,Color(1.0,0.62,0.23,glow*0.92),width*0.60,true)
+	draw_line(origin,tip,Color(1.0,0.98,0.78,glow),width*0.27,true)
+	if span > 38.0:
+		for side in [-1.0,1.0]:
+			var filament := PackedVector2Array([origin])
+			for i in range(1,8):
+				var u := float(i)/8.0
+				var strike := (0.84 if i%2 == 0 else 1.26) + sin(visual_age*105.0+float(i)*2.2)*0.25
+				filament.append(origin.lerp(tip,u)+n*side*sin(u*PI)*strike*width)
+			filament.append(tip)
+			draw_polyline(filament,Color(1.0,0.33,0.11,glow*0.41),3.6,true)
+			draw_polyline(filament,Color(1.0,0.89,0.55,glow*0.82),1.35,true)
+	draw_circle(origin,width*0.74,Color(1.0,0.38,0.15,glow*0.38),true,-1,true)
+	draw_circle(origin,width*0.35,Color(1.0,0.94,0.70,glow*0.91),true,-1,true)
+	draw_circle(tip,width*0.19,Color(1.0,0.94,0.70,glow),true,-1,true)
+	# Decorative ripple only on contact. It never follows a guessed target.
+	if dorsal_retiring and dorsal_fade > 0.0:
+		var ripple := 1.0 - dorsal_fade/DORSAL_AFTERIMAGE
+		var strength := (1.0-ripple) * glow
+		draw_set_transform(tip,axis.angle(),Vector2(0.56,1.0))
+		draw_arc(Vector2.ZERO,12.0+ripple*26.0,0.0,TAU,23,Color(1.0,0.51,0.19,strength*0.55),4.0,true)
+		draw_arc(Vector2.ZERO,12.0+ripple*26.0,0.0,TAU,23,Color(1.0,0.91,0.64,strength*0.88),1.6,true)
+		draw_set_transform(Vector2.ZERO)
+
 
 func _draw_crimson_comet() -> void:
 	# The head, tapered wake and filaments align with the projectile's swept curve.

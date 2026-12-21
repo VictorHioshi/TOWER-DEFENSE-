@@ -3,6 +3,14 @@ extends Node2D
 const BURST_IDLE := preload("res://assets/characters/alise/sprites/alise_burst_idle_strip.png")
 const BURST_DASH := preload("res://assets/characters/alise/sprites/alise_burst_dash_strip.png")
 const HOVER_CELS := preload("res://assets/characters/alise/sprites/alise_burst_hover_strip.png")
+const COMMAND_GAUNTLET := preload("res://assets/crimson/command_gauntlet.svg")
+const COMMAND_WRIST := Vector2(99.0, 66.5)
+const COMMAND_INDEX := Vector2(117.0, 71.0)
+const COMMAND_FINGER: Array[Vector2] = [
+	Vector2(-0.8, 1.5), Vector2(-1.1, -0.9), Vector2(1.9, -1.65),
+	Vector2(7.5, -1.1), Vector2(8.7, -0.55), Vector2(8.55, 0.2), Vector2(7.25, 0.54),
+	Vector2(2.7, 0.7), Vector2(0.6, 1.7)
+]
 const HOVER_MUZZLES := [Vector2(141.5, 61.0), Vector2(142.5, 61.5), Vector2(143.0, 61.0), Vector2(141.5, 58.0)]
 const SKILL_PATHS := {
 	&"reticula": "res://assets/characters/alise/sprites/alise_cast_reticula_strip.png",
@@ -39,6 +47,7 @@ const SHARED_HIT_FLASH := preload("res://vfx/enemy_flash.gdshader")
 const BURST_PALETTE := preload("res://assets/crimson/alise_burst_palette.gdshader")
 const CHARACTER_GRADE := preload("res://assets/alise/alise_character_grade.gdshader")
 var grade_material: ShaderMaterial
+var command_grade_material: ShaderMaterial
 var burst_material: ShaderMaterial
 var silk_lag := Vector2.ZERO
 var _last_silk_velocity := Vector2.ZERO
@@ -232,6 +241,9 @@ func _ready() -> void:
 	burst_material.shader = BURST_PALETTE
 	grade_material = ShaderMaterial.new()
 	grade_material.shader = CHARACTER_GRADE
+	command_grade_material = ShaderMaterial.new()
+	command_grade_material.shader = CHARACTER_GRADE
+	command_grade_material.set_shader_parameter("command_detail",true)
 	material = grade_material
 	if is_instance_valid(burst_skills):
 		burst_skills.ability_fx.connect(_on_skill_cast)
@@ -460,6 +472,8 @@ func _update_burst_attire(dt: float) -> void:
 		burst_hover_offset = move_toward(burst_hover_offset, target, dt*(99.0 if needs_hover else 195.0))
 	var has_redrawn_cel := (needs_hover and not uses_cast_sprite()) or sprite_state == "dash"
 	var desired: Material = burst_material if is_burst_form and not has_redrawn_cel else grade_material
+	if needs_hover:
+		desired = command_grade_material
 	if material is ShaderMaterial and material.shader == SHARED_HIT_FLASH and not is_burst_form:
 		return # The existing VFXManager owns and restores this brief flash.
 	if material != desired:
@@ -796,14 +810,37 @@ func dorsal_gesture_strength() -> float:
 	# A sustained command pose, not a second recoil animation.
 	return 1.0 if is_hover_clip(sprite_state) else 0.0
 
-func _dorsal_arm_lift(local: Vector2) -> Vector2:
-	# Only the leading forearm carries this deformation; face, hips and
-	# feet remain locked to the unarmed authored lift cels.
-	if not is_hover_clip(sprite_state):
-		return Vector2.ZERO
-	var edge := smoothstep(96.0,109.0,local.x)
-	var band := smoothstep(61.0,84.0,local.y)*(1.0-smoothstep(97.0,119.0,local.y))
-	return Vector2(13.0,-26.5)*edge*band*dorsal_gesture_strength()
+func command_finger_angle(age: float) -> float:
+	# One subtle knuckle flick; the wrist, forearm and palm never recoil.
+	var flick := smoothstep(0.0,0.030,age)*(1.0-smoothstep(0.046,0.117,age))
+	return -0.27 - flick * 0.27
+
+func command_hand_anchor(dest: Rect2) -> Vector2:
+	return dest.position + COMMAND_WRIST * dest.size / Vector2(176.0,168.0)
+
+func _draw_dorsal_command(dest: Rect2) -> void:
+	var px := dest.size / Vector2(176.0,168.0)
+	var anchor := command_hand_anchor(dest)
+	var age: float = burst_skills.dorsal_shot_age
+	# Mirroring happens on the Rig, so both gestures (and armor glints)
+	# follow facing without reading velocity or the animation frame.
+	var knuckle := dest.position + COMMAND_INDEX * px
+	var angle := command_finger_angle(age)
+	var finger := PackedVector2Array()
+	for point in COMMAND_FINGER:
+		finger.append(knuckle + point.rotated(angle)*px)
+	draw_colored_polygon(finger, Color("#a07b6b"))
+	var rim := finger.duplicate()
+	rim.append(finger[0])
+	draw_polyline(rim, Color("#3f2532"), 0.9, true)
+	draw_line(knuckle + Vector2(2.0,-0.65).rotated(angle)*px,
+		knuckle + Vector2(7.4,-0.65).rotated(angle)*px, Color("#d3ae8b"), 0.72, true)
+	draw_texture_rect(COMMAND_GAUNTLET,Rect2(anchor,Vector2(23.0,18.0)*px),false)
+	if age < 0.105:
+		var tip := knuckle + Vector2(9.3,-0.35).rotated(angle)*px
+		var glow := 1.0-smoothstep(0.025,0.105,age)
+		draw_circle(tip,3.5*px.x,Color(1,0.43,0.21,0.19*glow),true,-1,true)
+		draw_circle(tip,1.15*px.x,Color(1,0.86,0.53,0.82*glow),true,-1,true)
 
 func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2:
 	var above_hip := clampf((pelvis_y - local.y) / 35.0, 0.0, 1.0)
@@ -815,7 +852,7 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 		var arm := smoothstep(88.0, 151.0, local.x)
 		# The texture below the pelvis is unchanged, including planted feet.
 		result += Vector2(action.x + action.z * arm, action.y * (0.82 + 0.18 * arm)) * shoulder
-	return result + travel_deform_at(local, pelvis_y) + gait_mesh_offset(local) + silk_deform_at(local) + _dorsal_arm_lift(local)
+	return result + travel_deform_at(local, pelvis_y) + gait_mesh_offset(local) + silk_deform_at(local)
 
 func hand_weapon_pair(clip: String, frame: int, muzzle_pin: Vector2) -> Vector4:
 	match clip:
@@ -865,9 +902,6 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		# in the same regions as the sampled flash anchor.
 		var columns := PackedFloat32Array([0.0, 67.0, 106.0, 142.0, 176.0]
 			if follows_travel or kick > 0.0001 else [0.0, 176.0])
-		if is_hover_clip(sprite_state):
-			columns = HandWeapon.cut_axis(columns,[Rect2(96.0,61.0,16.0,58.0)],0)
-			rows = HandWeapon.cut_axis(rows,[Rect2(96.0,61.0,16.0,23.0),Rect2(96.0,97.0,16.0,22.0)],1)
 		if compact:
 			columns = HandWeapon.cut_axis(columns,HandWeapon.RUN_RIFLE_MASK,0)
 			rows = HandWeapon.cut_axis(rows,HandWeapon.RUN_RIFLE_MASK,1)
@@ -1010,12 +1044,7 @@ func _draw() -> void:
 		# First four frames are the unarmed hover. The second half of the
 		# atlas has a painted pistol; Burst no longer presents those cels.
 		_draw_recoil_pose(tex,dest,atlas_cel_rect(tex,phase_cel),Vector2.ZERO,94.0,false)
-		if dorsal_gesture_strength() > 0.015:
-			var hand := dest.position + recoil_warp(Vector2(109,91),0.0) / Vector2(176,168)*dest.size
-			var age: float = burst_skills.dorsal_shot_age
-			var gain := 0.25 + 0.75 * (1.0-smoothstep(0.065,0.17,age))
-			draw_circle(hand,8.0*gain,Color(1.0,0.29,0.21,gain*0.22),true,-1,true)
-			draw_arc(hand,4.7,hover_clock*12.0,hover_clock*12.0+PI*1.12,12,Color(1.0,0.84,0.47,gain*0.76),1.1,true)
+		_draw_dorsal_command(dest)
 		return
 	if is_burst_form and sprite_state.ends_with("_ataque"):
 		# Do not show the painted weapons in airborne/crouched aim cels.
