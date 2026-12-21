@@ -34,6 +34,11 @@ const RUSH_HALF_HEIGHT := 61.0
 const RUSH_LEAD := 42.0
 const RELOAD_DURATION := 3.2
 const CANNON_COUNT := 2
+const DORSAL_ART = preload("res://crimson_dorsal_art.gd")
+var dorsal_clock := 0.0
+var dorsal_shot_age := 100.0
+var dorsal_pitch := 0.0
+var dorsal_direction := 1.0
 const CANNON_PASSIVE_DAMAGE := 3
 const CANNON_LIFETIME := 0.52
 const CANNON_CONVERGENCE := 128.0
@@ -131,6 +136,29 @@ func base_shot_started(interval: float) -> void:
 	if reload_left > 0.0:
 		_base_fire_lock = maxf(_base_fire_lock, interval)
 
+func dorsal_cannon_pose(direction: float) -> Transform2D:
+	var rig := motor.get_node_or_null("Rig") as Node2D
+	var lift := 0.0 if rig == null else float(rig.get("burst_hover_offset"))
+	var upright: float = 13.0 if motor.is_crouching else 0.0
+	var body: Vector2 = motor.global_position + Vector2(-55.0 * direction,
+		-62.0-lift*0.55+upright+sin(dorsal_clock*5.0)*3.5)
+	var pose := Transform2D(-0.045*direction,Vector2(direction,1.0),0.0,body)
+	var live := direction == dorsal_direction and dorsal_shot_age < 0.20
+	if live:
+		var nozzle := pose * DORSAL_ART.BARREL
+		var cue := 1.0-smoothstep(0.090,0.20,dorsal_shot_age)
+		var aim := (0.24-dorsal_pitch*0.91)*cue*direction
+		pose.x = pose.x.rotated(aim)
+		pose.y = pose.y.rotated(aim)
+		pose.origin = nozzle - pose.basis_xform(DORSAL_ART.BARREL)
+	return pose
+
+func trigger_dorsal_shot(direction: float, pitch: float) -> Vector2:
+	dorsal_shot_age = 0.0
+	dorsal_pitch = pitch
+	dorsal_direction = direction
+	return dorsal_cannon_pose(direction) * DORSAL_ART.BARREL
+
 func cannon_form() -> int:
 	return clampi(motor.weapon, 0, 2)
 
@@ -201,6 +229,7 @@ func normal_shot_fired(muzzle: Vector2, direction: float, pitch: float) -> void:
 		shot.damage_override = CANNON_PASSIVE_DAMAGE
 		shot.life = CANNON_LIFETIME
 		shot.phantom_cannon = true
+		shot.burst_support = true
 		shot.cannon_converge_distance = CANNON_CONVERGENCE
 		shot.skill_source = self
 		motor.get_parent().add_child(shot)
@@ -395,6 +424,8 @@ func try_cast(id: StringName, input_assist := false) -> bool:
 		&"burst":
 			meter = 0.0
 			burst_left = BURST_DURATION
+			dorsal_shot_age = 100.0
+			dorsal_pitch = 0.0
 			_burst_volley_used = false
 			_volley_followup_left = 0.0
 			_ignite_arena()
@@ -648,6 +679,8 @@ func _physics_process(delta: float) -> void:
 	for id in _cooldowns.keys():
 		_cooldowns[id] = maxf(0.0, cooldown_left(id) - delta)
 	# Tick nine must land before the existing Burst timer is decremented to zero.
+	dorsal_clock = fposmod(dorsal_clock+delta,100.0)
+	dorsal_shot_age = minf(100.0,dorsal_shot_age+delta)
 	_update_burn(delta)
 	burst_left = maxf(0.0, burst_left - delta)
 	_volley_followup_left = maxf(0.0, _volley_followup_left - delta)

@@ -22,6 +22,14 @@ var weapon_specialized := false
 var weapon_mastered := false
 var pierced_foe_id := 0
 var phantom_cannon := false
+var burst_support := false
+var dorsal_beam := false
+var dorsal_origin := Vector2.ZERO
+var dorsal_retiring := false
+var dorsal_fade := 0.0
+var _dorsal_head := Vector2.ZERO
+const DORSAL_PULSE := 0.16
+const DORSAL_AFTERIMAGE := 0.075
 var cannon_converge_distance := 128.0
 var cannon_start := Vector2.ZERO
 var cannon_lane_y := 0.0
@@ -88,6 +96,15 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(fx) and fx.is_hitstopped():
 		return
 	visual_age += delta
+	if dorsal_retiring:
+		dorsal_fade = maxf(0.0,dorsal_fade-delta)
+		if dorsal_fade <= 0.0:
+			queue_free()
+		else:
+			queue_redraw()
+		return
+	if dorsal_beam:
+		queue_redraw()
 	if visual_age <= 0.095 and not visual_launch_offset.is_zero_approx():
 		queue_redraw()
 	var previous := global_position
@@ -109,6 +126,8 @@ func _physics_process(delta: float) -> void:
 		if infernal_round:
 			infernal_distance += global_position.distance_to(previous)
 			queue_redraw()
+	if dorsal_beam:
+		_dorsal_head = global_position
 	var opponents := get_tree().get_nodes_in_group(&"training_boss")
 	# Traversal order within a group isn't how a swept shot meets actors.
 	# Rank only when needed; the hit method remains the authority on damage.
@@ -182,7 +201,13 @@ func _physics_process(delta: float) -> void:
 		if piercing and not second and dealt > 0:
 			pierced_foe_id = boss.get_instance_id()
 			continue
-		queue_free()
+		if dorsal_beam and visual_age < DORSAL_PULSE:
+			_dorsal_head = impact_at
+			dorsal_retiring = true
+			dorsal_fade = DORSAL_AFTERIMAGE
+			queue_redraw()
+		else:
+			queue_free()
 		return
 	life -= delta
 	if life <= 0.0:
@@ -209,6 +234,11 @@ static func _segment_entry(actor: Node, a: Vector2, b: Vector2) -> float:
 	return distance_on_ray * distance_on_ray
 
 func _draw() -> void:
+	if dorsal_beam:
+		_draw_dorsal_beam()
+		return
+	if burst_support and visual_age < 0.032:
+		return
 	var visual_rotation := 0.0
 	if shot_pitch > 0.0:
 		visual_rotation = atan2(_elevated_velocity.y,absf(_elevated_velocity.x)) * direction
@@ -233,6 +263,36 @@ func _draw() -> void:
 	draw_line(Vector2.ZERO,Vector2(-direction*(28.0 if kind == 2 else 16.0),0),tint,5.0 if kind == 2 else 2.5,true)
 	draw_circle(Vector2.ZERO,3.0,tint)
 
+
+func _draw_dorsal_beam() -> void:
+	if visual_age <= 0.0:
+		return
+	# The visible leading edge is the live swept projectile, not a decorative
+	# full-screen hit ray. On a real hit it ends there while the light fades.
+	var tip := to_local(_dorsal_head)
+	var origin := to_local(dorsal_origin)
+	var separation := tip-origin
+	var axis := separation.normalized() if separation.length_squared() > 1.0 else Vector2(direction,0)
+	var launch := smoothstep(0.012,0.042,visual_age)
+	var glow := (1.0-smoothstep(0.091,DORSAL_PULSE,visual_age))*launch
+	if dorsal_retiring:
+		glow = maxf(glow*0.70, dorsal_fade/DORSAL_AFTERIMAGE*0.90)
+	if glow < 0.015:
+		var ember := Color("#ff9a52")
+		draw_line(tip-axis*28.0,tip,Color(ember,0.65),3.4,true)
+		draw_line(tip-axis*12.0,tip,Color("#fff3c5"),1.35,true)
+		return
+	var n := axis.orthogonal()
+	var width: float = [12.0,10.0,14.0][kind] + (2.4 if infernal_round else 0.0)
+	var body := smoothstep(0.0,24.0,separation.length())
+	var rear := origin.lerp(tip,0.42)
+	draw_colored_polygon(PackedVector2Array([origin+n*width*0.63,rear+n*width*0.84,tip+axis*3.0,
+		rear-n*width*0.84,origin-n*width*0.63]),Color(0.98,0.10,0.26,glow*0.62*body))
+	draw_line(origin,tip,Color(1.0,0.27,0.14,glow*0.46),width*1.13,true)
+	draw_line(origin,tip,Color(1.0,0.60,0.26,glow*0.82),width*0.43,true)
+	draw_line(origin,tip,Color(1.0,0.98,0.84,glow),width*0.20,true)
+	draw_circle(origin,width*0.72,Color(1.0,0.21,0.18,glow*0.30),true,-1,true)
+	draw_circle(tip,width*0.18,Color(1.0,0.92,0.70,glow),true,-1,true)
 
 func _draw_crimson_comet() -> void:
 	# The head, tapered wake and filaments align with the projectile's swept curve.

@@ -420,7 +420,7 @@ func _hd_weapon_pose(clip: StringName, cell: int) -> Transform2D:
 
 func _present_held_weapon() -> void:
 	var weapon: int = shot_weapon if pose == Pose.ATTACK else motor.weapon
-	if not body.visible or body.animation not in ATTACKS or weapon <= 0:
+	if kit.burst_left > 0.0 or not body.visible or body.animation not in ATTACKS or weapon <= 0:
 		held_weapon.hide()
 		return
 	if held_weapon.texture != HandWeapon.TEXTURES[weapon]:
@@ -457,7 +457,7 @@ func notify_hurt(fatal: bool, source: Vector2) -> void:
 		_begin_death()
 	else:
 		var keep_stride: bool = motor.is_crouching or _moving(motor.velocity.x, motor.is_on_floor())
-		if not keep_stride:
+		if not keep_stride and kit.burst_left <= 0.0:
 			rifle_idle_support.hide()
 			_present_hurt(0.0)
 			body.visible = true
@@ -643,7 +643,7 @@ func _resolve(vx: float, vy: float, grounded: bool, dashing: bool, jump_availabl
 	if _moving(vx, grounded):
 		return Pose.LEGACY if kit.burst_left > 0.0 else Pose.RUN
 	if hurt_left > 0.0:
-		return Pose.HURT
+		return Pose.LEGACY if kit.burst_left > 0.0 else Pose.HURT
 	if skill_left > 0.0 and (skill_id == &"burst" or (kit.burst_left <= 0.0 and not (motor.attack_left > 0.0 and hd_stationary_shot))):
 		return Pose.SKILL
 	if kit.burst_left > 0.0:

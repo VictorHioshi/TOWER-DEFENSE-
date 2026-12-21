@@ -34,6 +34,7 @@ var knob := REST_ORIGIN
 var recent_action: StringName
 var highlight_left := 0.0
 var last_weapon := -1
+var last_beam := false
 var last_posture := false
 var last_high := false
 var last_drop := false
@@ -132,7 +133,9 @@ func _process(dt: float) -> void:
 			queue_redraw()
 	var high: bool = motor.touch_aim_high or Input.is_physical_key_pressed(KEY_SHIFT)
 	var can_drop: bool = motor.is_crouching and is_instance_valid(motor.drop_through_floor())
-	if last_weapon != motor.weapon or last_posture != motor.is_crouching or last_high != high or last_drop != can_drop:
+	var beam_live: bool = is_instance_valid(motor.crimson_skills) and motor.crimson_skills.burst_left > 0.0
+	if last_beam != beam_live or last_weapon != motor.weapon or last_posture != motor.is_crouching or last_high != high or last_drop != can_drop:
+		last_beam = beam_live
 		last_weapon = motor.weapon
 		last_posture = motor.is_crouching
 		last_high = high
@@ -230,7 +233,7 @@ func _draw() -> void:
 		if _action_visible(i):
 			_draw_action(i, font)
 	if motor.fixed_weapon_loadout():
-		var name_text: String = WEAPON_LABELS[motor.weapon].to_upper()
+		var name_text: String = "CAÑÓN" if last_beam else WEAPON_LABELS[motor.weapon].to_upper()
 		var rect := _action_rect_index(0)
 		var badge := Rect2(rect.position+Vector2(0,44),Vector2(rect.size.x,20))
 		draw_rect(badge,Color("#2f202b",0.78))
@@ -294,7 +297,7 @@ func _draw_action(index: int, font: Font) -> void:
 	var icon_y := -10.0 if action == &"arma" else -7.0
 	_draw_glyph(action, center + Vector2(0.0, icon_y), accent)
 	var title_y := bottom - (22.0 if action == &"arma" else 14.0)
-	_centered(font, Vector2(center.x, title_y), LABELS[index], 16 if primary else 13, label_ink)
+	_centered(font, Vector2(center.x, title_y), "RAYO" if primary and last_beam else ("APOYO" if action == &"arma" and last_beam else LABELS[index]), 16 if primary else 13, label_ink)
 	if action == &"arma":
 		_centered(font, Vector2(center.x, bottom - 8.0), WEAPON_LABELS[motor.weapon], 12, Color(GOLD,opacity))
 	if suggested:
@@ -309,6 +312,11 @@ func _draw_action(index: int, font: Font) -> void:
 func _draw_glyph(action: StringName, p: Vector2, tone: Color) -> void:
 	match action:
 		&"arma":
+			if last_beam:
+				draw_line(p+Vector2(-15,5),p+Vector2(15,-5),tone,4.0,true)
+				draw_circle(p+Vector2(-12,4),4.0,PALE,true)
+				draw_circle(p+Vector2(12,-4),4.0,PALE,true)
+				return
 			draw_colored_polygon(PackedVector2Array([
 				p + Vector2(-17,-8), p + Vector2(16,-8), p + Vector2(16,-1), p + Vector2(-1,0),
 				p + Vector2(-4,11), p + Vector2(-12,11), p + Vector2(-10,0), p + Vector2(-17,0)

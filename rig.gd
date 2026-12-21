@@ -427,7 +427,7 @@ func has_cast() -> bool:
 
 func uses_cast_sprite() -> bool:
 	# Motion wins: don't replace moving or aerial legs with a stationary pose.
-	return has_cast() and sprite_state == "idle"
+	return has_cast() and not is_burst_form and sprite_state == "idle"
 
 func cast_pose_frame() -> int:
 	if not has_cast():
@@ -793,6 +793,21 @@ func _recoil_profile(local: Vector2, kick: float, pelvis_y: float, weapon: int, 
 			var chest := smoothstep(74.0, 103.0, local.x) * upper
 			return -(Vector2(1.09, 1.15) * hand + Vector2(0.45,0.16) * chest) * kick
 
+func dorsal_gesture_strength() -> float:
+	if not is_burst_form or not is_instance_valid(burst_skills):
+		return 0.0
+	var age: float = burst_skills.dorsal_shot_age
+	return lerpf(0.30,1.0,smoothstep(0.0,0.044,age)) * (1.0-smoothstep(0.075,0.205,age))
+
+func _dorsal_arm_lift(local: Vector2) -> Vector2:
+	# Only the leading forearm carries this deformation; face, hips and
+	# feet remain locked to the unarmed authored lift cels.
+	if not is_hover_clip(sprite_state):
+		return Vector2.ZERO
+	var edge := smoothstep(96.0,109.0,local.x)
+	var band := smoothstep(61.0,84.0,local.y)*(1.0-smoothstep(97.0,119.0,local.y))
+	return Vector2(13.0,-26.5)*edge*band*dorsal_gesture_strength()
+
 func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2:
 	var above_hip := clampf((pelvis_y - local.y) / 35.0, 0.0, 1.0)
 	var shoulder := above_hip * lerpf(1.0, 0.55, smoothstep(36.0, 58.0, pelvis_y - local.y))
@@ -803,7 +818,7 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 		var arm := smoothstep(88.0, 151.0, local.x)
 		# The texture below the pelvis is unchanged, including planted feet.
 		result += Vector2(action.x + action.z * arm, action.y * (0.82 + 0.18 * arm)) * shoulder
-	return result + travel_deform_at(local, pelvis_y) + gait_mesh_offset(local) + silk_deform_at(local)
+	return result + travel_deform_at(local, pelvis_y) + gait_mesh_offset(local) + silk_deform_at(local) + _dorsal_arm_lift(local)
 
 func hand_weapon_pair(clip: String, frame: int, muzzle_pin: Vector2) -> Vector4:
 	match clip:
@@ -853,6 +868,9 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		# in the same regions as the sampled flash anchor.
 		var columns := PackedFloat32Array([0.0, 67.0, 106.0, 142.0, 176.0]
 			if follows_travel or kick > 0.0001 else [0.0, 176.0])
+		if is_hover_clip(sprite_state):
+			columns = HandWeapon.cut_axis(columns,[Rect2(96.0,61.0,16.0,58.0)],0)
+			rows = HandWeapon.cut_axis(rows,[Rect2(96.0,61.0,16.0,23.0),Rect2(96.0,97.0,16.0,22.0)],1)
 		if compact:
 			columns = HandWeapon.cut_axis(columns,HandWeapon.RUN_RIFLE_MASK,0)
 			rows = HandWeapon.cut_axis(rows,HandWeapon.RUN_RIFLE_MASK,1)
@@ -886,7 +904,7 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 			PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
 	var shown_muzzle := dest.position + recoil_warp(muzzle, kick, pelvis_y) / logical_size * dest.size
 	var draw_carried_pistol := weapon == 0 and (sprite_state == "crouch" or (sprite_state == "carrera" and not is_burst_form))
-	if hand_pair != Vector4.ZERO and (weapon > 0 or draw_carried_pistol):
+	if not is_burst_form and hand_pair != Vector4.ZERO and (weapon > 0 or draw_carried_pistol):
 		var hand := dest.position + recoil_warp(Vector2(hand_pair.x, hand_pair.y), kick, pelvis_y) / logical_size * dest.size
 		var nose := dest.position + recoil_warp(Vector2(hand_pair.z, hand_pair.w), kick, pelvis_y) / logical_size * dest.size
 		var scale_px := dest.size / logical_size
@@ -910,7 +928,7 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 			var support := hand + ray * HandWeapon.RIFLE_FOREGRIP.x * scale_px.x + ray.orthogonal() * HandWeapon.RIFLE_FOREGRIP.y * scale_px.y
 			HandWeapon.draw_rifle_support(self, HandWeapon.rifle_support(shoulder,support,scale_px.x,1.0),scale_px.x)
 	var flash_seconds: float = FLASH_SECONDS[shot_visual_weapon]
-	if muzzle != Vector2.ZERO:
+	if not is_burst_form and muzzle != Vector2.ZERO:
 		draw_set_transform(shown_muzzle,-pitch)
 		if shot_visual_weapon == 1 and not is_burst_form:
 			RifleLook.draw_muzzle(self,Vector2.ZERO,1.0,shot_visual_age)
@@ -948,8 +966,8 @@ func moving_hand_muzzle(direction: float, fallback: Vector2, weapon: int, combo:
 	return Transform2D(base_transform.x * direction, base_transform.y, motor.to_global(position)) * local
 
 func burst_hand_muzzle(direction: float, fallback: Vector2) -> Vector2:
-	# Only the drawn trail/flash follows the raised hand. Collision and
-	# the two phantom cannon paths still use their original launch lanes.
+	# Preserve the previously calibrated elevated collision lane. The visible
+	# ray and the actual light source are attached to the dorsal cannon.
 	if not is_burst_form or not motor.is_on_floor() or motor.is_crouching or motor.dash_left > 0.0:
 		return fallback
 	var idx := _hover_frame(walk_active)
@@ -991,14 +1009,27 @@ func _draw() -> void:
 		return
 	var tex: Texture2D = body_atlas_for(sprite_state)
 	if hovered:
-		var ready_aim := sprite_state == "ataque" or sprite_state.ends_with("_ataque")
 		var phase_cel := _hover_frame(walk_active)
-		var index := phase_cel + (4 if ready_aim else 0)
-		var hover_source := atlas_cel_rect(tex, index)
-		var pin: Vector2 = HOVER_MUZZLES[phase_cel] if ready_aim else Vector2.ZERO
-		_draw_recoil_pose(tex,dest,hover_source,pin,94.0,true,
-			hand_weapon_pair("hover_aim" if ready_aim else "hover_neutral", phase_cel, pin))
+		# First four frames are the unarmed hover. The second half of the
+		# atlas has a painted pistol; Burst no longer presents those cels.
+		_draw_recoil_pose(tex,dest,atlas_cel_rect(tex,phase_cel),Vector2.ZERO,94.0,false)
+		if dorsal_gesture_strength() > 0.015:
+			var hand := dest.position + recoil_warp(Vector2(109,91),0.0) / Vector2(176,168)*dest.size
+			var gain := dorsal_gesture_strength()
+			draw_circle(hand,8.0*gain,Color(1.0,0.29,0.21,gain*0.22),true,-1,true)
+			draw_arc(hand,4.7,hover_clock*12.0,hover_clock*12.0+PI*1.12,12,Color(1.0,0.84,0.47,gain*0.76),1.1,true)
 		return
+	if is_burst_form and sprite_state.ends_with("_ataque"):
+		# Do not show the painted weapons in airborne/crouched aim cels.
+		var unarmed_clip := sprite_state.trim_suffix("_ataque")
+		var airy := body_atlas_for(unarmed_clip)
+		_draw_recoil_pose(airy,dest,atlas_cel_rect(airy,mini(sprite_frame,COUNTS[unarmed_clip]-1)),Vector2.ZERO,94.0,false)
+		return
+	if is_burst_form and sprite_state == "crouch_attack":
+		var ready := body_atlas_for("crouch")
+		_draw_recoil_pose(ready,crouch_visual_destination(),atlas_cel_rect(ready,0),Vector2.ZERO,111.0,false)
+		return
+
 	var source := atlas_cel_rect(tex, sprite_frame)
 	if sprite_state == "ataque":
 		_draw_recoil_pose(tex, dest, source, SHOT_MUZZLES[sprite_frame], 94.0, true, hand_weapon_pair(sprite_state, sprite_frame, SHOT_MUZZLES[sprite_frame]))

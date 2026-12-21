@@ -1,0 +1,6 @@
+# Crimson Burst: cañón dorsal
+Durante Burst, atacar con Z o con el botón Rayo no coloca un arma en la mano. Los cuatro cuadros originales de levitación sin pistola se conservan. Una deformación local del antebrazo guía el cañón detrás del hombro, sin cambiar el anclaje de pies, malla, movimiento ni la duración de Burst. En el aire y agachada el renderer usa los cuadros originales sin arma; los efectos de habilidades siguen funcionando. El arma elegida vuelve al terminar Burst y sigue determinando las formas de los dos cañones de apoyo.
+
+El disparo principal se dibuja como un rayo corto que conecta el cañón con el proyectil barrido que ya resolvía la colisión. Su extremo sigue ese proyectil y el destello queda anclado al impacto real. Un disparo produce exactamente un proyectil principal y los dos apoyos originales, con el fogonazo de apoyo escalonado visualmente. Se mantienen daño, cadencia, trayectoria de colisión, ventanas, combos, recarga y maestría. No hay apuntado automático nuevo ni daño continuo.
+
+`crimson_dorsal_check.gd` prueba el anclaje, los tres proyectiles, el daño real, el disparo aéreo elevado, el retorno al arma habitual y el control de la pose; el workflow también conserva las regresiones de cadencia, ráfaga y controles.

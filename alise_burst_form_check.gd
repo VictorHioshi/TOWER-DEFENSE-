@@ -47,7 +47,7 @@ func verify() -> void:
 	var reflected: Vector2 = rig.burst_hand_muzzle(-1.0, baseline_muzzle)
 	require(raised.y < baseline_muzzle.y - 8.0 and is_equal_approx(reflected.y, raised.y)
 		and is_equal_approx(reflected.x + raised.x, 2.0 * player.global_position.x),
-		"Burst tracer must leave the visible hand on both facings.")
+		"Legacy elevated hit lane must remain stable on both facings.")
 
 	player.touch_axis = -1.0
 	for i in range(17):

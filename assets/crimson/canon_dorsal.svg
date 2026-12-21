@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="144" viewBox="0 0 512 144">
+<defs>
+ <linearGradient id="shell" x2="0" y2="1"><stop stop-color="#673044"/><stop offset=".33" stop-color="#3c1e32"/><stop offset=".49" stop-color="#190f1e"/><stop offset=".78" stop-color="#361326"/><stop offset="1" stop-color="#1a0e1d"/></linearGradient>
+ <linearGradient id="edge" x2="0" y2="1"><stop stop-color="#fff0ba"/><stop offset=".42" stop-color="#f3ae6e"/><stop offset=".72" stop-color="#a64c44"/><stop offset="1" stop-color="#f4c87f"/></linearGradient>
+ <linearGradient id="fire" x2="0" y2="1"><stop stop-color="#fff4d6"/><stop offset=".42" stop-color="#ffb45d"/><stop offset=".65" stop-color="#fb4845"/><stop offset="1" stop-color="#7a092f"/></linearGradient>
+</defs>
+<path d="M10 73 51 52 89 49 64 21 96 22 126 37 181 37 210 26 290 43 414 50 436 42 476 42 502 57 502 87 476 102 437 102 411 94 291 101 211 118 182 106 131 107 92 122 64 123 87 96 52 92Z" fill="url(#shell)" stroke="#150d16" stroke-width="12" stroke-linejoin="round"/>
+<path d="M10 73 51 52 89 49 64 21 96 22 126 37 181 37 210 26 290 43 414 50 436 42 476 42 502 57 502 87 476 102 437 102 411 94 291 101 211 118 182 106 131 107 92 122 64 123 87 96 52 92Z" fill="url(#shell)" stroke="url(#edge)" stroke-width="4" stroke-linejoin="round"/>
+<path d="M38 74h75l38-16h43l12-11 39 7 17 17-17 17-39 7-12-11h-43l-38-15H47" fill="none" stroke="#c45a49" stroke-width="3"/>
+<path d="M211 52 249 54 267 71 249 90 211 92 187 72Z" fill="#200c22" stroke="url(#edge)" stroke-width="4"/>
+<path d="m205 72 20-16 24 16-24 16Z" fill="url(#fire)" stroke="#ffdf93" stroke-width="3"/>
+<path d="M278 54h126l29 10h43m-198 27h126l29-10h43" stroke="#ec8249" stroke-width="4" fill="none"/>
+<path d="M286 71h171" stroke="#ff7659" stroke-width="6" opacity=".82"/>
+<path d="M311 71h158" stroke="#fff0b7" stroke-width="2"/>
+<path d="m136 44 18 9h32m-50 54 18-9h32M51 58l21-3m-20 32 19 3" stroke="#f1ba76" stroke-width="2" fill="none"/>
+<path d="M433 42v60m19-59v58m23-58v58" stroke="#edaa66" stroke-width="3" opacity=".75"/>
+<ellipse cx="498" cy="72" rx="8" ry="14" fill="#fa7042" stroke="#ffda8e" stroke-width="4"/>
+<ellipse cx="500" cy="72" rx="3" ry="6" fill="#fff5d2"/>
+</svg>

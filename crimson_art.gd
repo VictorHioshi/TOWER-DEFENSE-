@@ -1,5 +1,6 @@
 extends Node2D
 ## Presentation only: damage and cooldowns live in CrimsonSkills.
+const DORSAL_ART := preload("res://crimson_dorsal_art.gd")
 const CANNONS := [
 	preload("res://assets/crimson/canon_pistola.svg"),
 	preload("res://assets/crimson/canon_fusil.svg"),
@@ -85,6 +86,10 @@ func _ready() -> void:
 		particle_pool.append(Particle.new())
 	z_index = 2
 	last_position = player.global_position
+	var dorsal := DORSAL_ART.new()
+	dorsal.name = "DorsalCannon"
+	add_child(dorsal)
+	dorsal.setup(player,skills)
 	skills.ability_fx.connect(_effect)
 	skills.cannon_volley.connect(_cannon_volley)
 	skills.cannon_hit.connect(_cannon_contact)
@@ -953,7 +958,9 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 		&"canon_tiro":
 			var form: int = int(fx.get("form",0))
 			for i in range(2):
-				_draw_cannon_shot(a if i==0 else b,d,form,t,false)
+				var age := t - (0.030 if i == 0 else 0.054)
+				if age >= 0.0:
+					_draw_cannon_shot(a if i==0 else b,d,form,age,false)
 		&"embestida_contact":
 			var crescent := PackedVector2Array([b+Vector2(-15.0*d,-28),b+Vector2(15.0*d,-12),b+Vector2(19.0*d,0),b+Vector2(9.0*d,18)])
 			draw_polyline(crescent,Color(EMBER,fade*0.76),6.0,true)

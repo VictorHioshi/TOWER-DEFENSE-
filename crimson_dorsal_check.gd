@@ -1,0 +1,89 @@
+extends SceneTree
+
+const SHOT = preload("res://training_shot.gd")
+const DORSAL = preload("res://crimson_dorsal_art.gd")
+var failures := 0
+var stage: Node2D
+var player: CharacterBody2D
+var rig: Node2D
+var kit: Node
+var enemy: Node2D
+
+func _initialize() -> void:
+	verify.call_deferred()
+
+func expect(ok: bool, message: String) -> void:
+	if not ok:
+		failures += 1
+		printerr("FAIL: ",message)
+
+func frames(n: int) -> void:
+	for i in n:
+		await physics_frame
+
+func projectiles() -> Array[Node]:
+	return stage.get_children().filter(func(child: Node) -> bool: return child.get_script() == SHOT)
+
+func verify() -> void:
+	root.get_node("Progression").set("_crit_roll_for_test",0.99)
+	stage = load("res://training.tscn").instantiate()
+	root.add_child(stage)
+	player = stage.get_node("Alise")
+	kit = player.get_node("CrimsonSkills")
+	rig = player.get_node("Rig")
+	enemy = stage.get_node("Golem")
+	enemy.set_physics_process(false)
+	enemy.global_position.x = 1150.0
+	await frames(42)
+	player.facing = 1.0
+	player.fire()
+	var node: Node2D = projectiles().back()
+	expect(not node.dorsal_beam and not node.phantom_cannon, "Normal attack is still the equipped gun.")
+	var base := node._resolved_damage as int
+	await frames(46)
+	kit.meter = 100.0
+	expect(kit.try_cast(&"burst"),"Burst activated.")
+	await frames(34)
+	var dorsal: Node2D = stage.get_node("CrimsonArt/DorsalCannon")
+	expect(dorsal.visible and dorsal.z_index < rig.z_index,"Main cannon floats behind the actor.")
+	var left: Transform2D = kit.dorsal_cannon_pose(-1.0)
+	var right: Transform2D = kit.dorsal_cannon_pose(1.0)
+	expect(left.origin.x > player.global_position.x and right.origin.x < player.global_position.x,"Dorsal placement mirrors to rear shoulder.")
+	expect(is_equal_approx(left.origin.y,right.origin.y),"Both facings have the same height.")
+	enemy.global_position.x = player.global_position.x + 235.0
+	var hp: int = enemy.hp
+	player.facing = 1.0
+	player.fire()
+	var waves := projectiles()
+	var beams := waves.filter(func(shot: Node) -> bool: return shot.dorsal_beam)
+	var support := waves.filter(func(shot: Node) -> bool: return shot.phantom_cannon and shot.burst_support)
+	expect(beams.size() == 1 and support.size() == 2,"One replacement primary and two original support rounds; no extra damage source.")
+	if beams.size() != 1:
+		quit(1)
+		return
+	var main: Node2D = beams[0]
+	var muzzle: Vector2 = kit.dorsal_cannon_pose(1.0) * DORSAL.BARREL
+	expect(main.dorsal_origin.distance_to(muzzle) < 0.01,"Primary ray begins at the dorsal barrel pivot.")
+	expect(main.global_position.is_equal_approx(player.global_position+Vector2(40,-25)),"Original flat collision lane unchanged.")
+	expect(int(main._resolved_damage) >= base and main.damage_override == 0 and main.damage_kind == &"physical" and is_equal_approx(player.attack_duration,player.WEAPON_INTERVALS[0]),"Existing damage profile and cadence are used.")
+	await frames(4)
+	expect(rig.dorsal_gesture_strength() > 0.5 and not rig.uses_cast_sprite(),"Accepted shot lifts the empty hand.")
+	await frames(42)
+	expect(enemy.hp < hp,"Visible ray and escorts still deliver real damage.")
+	enemy.global_position.x = 1700
+	player.facing = -1.0
+	player.touch_jump = true
+	await frames(7)
+	player.touch_aim_high = true
+	player.fire()
+	var aerial := projectiles().filter(func(shot: Node) -> bool: return shot.dorsal_beam)
+	expect(aerial.size() == 1 and aerial[0].direction < 0.0 and aerial[0].shot_pitch > 0.0 and not player.is_on_floor(),"Left aerial aiming still fires the beam.")
+	player.touch_aim_high = false
+	kit.burst_left = 0.0
+	await frames(40)
+	expect(not dorsal.visible and not rig.is_burst_form and is_zero_approx(rig.dorsal_gesture_strength()),"Cannon and gesture clear when Burst ends.")
+	player.fire()
+	expect(not projectiles().back().dorsal_beam,"Normal gun automatically returns.")
+	if failures == 0:
+		print("PASS: unarmed gesture, dorsal mount, one real ray + two support rounds, elevated aim and normal recovery.")
+	quit(int(failures > 0))

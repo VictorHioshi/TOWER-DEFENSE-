@@ -132,6 +132,7 @@ func fire() -> void:
 	shot_pitch = HIGH_SHOT_ANGLE if not is_crouching and (touch_aim_high or Input.is_physical_key_pressed(KEY_SHIFT)) else 0.0
 	var bullet := preload("res://training_shot.gd").new()
 	bullet.direction = facing
+	bullet.dorsal_beam = is_instance_valid(crimson_skills) and crimson_skills.burst_left > 0.0
 	bullet.shot_pitch = shot_pitch
 	bullet.kind = weapon
 	bullet.infernal_round = is_instance_valid(crimson_skills) and crimson_skills.reload_left > 0.0
@@ -141,7 +142,8 @@ func fire() -> void:
 	bullet.combo_airborne = not is_on_floor()
 	bullet.weapon_specialized = mastery_enabled
 	bullet.weapon_mastered = mastery_enabled and specialization_rank > 0
-	combat_sound.cue(weapon)
+	if not bullet.dorsal_beam:
+		combat_sound.cue(weapon)
 	get_parent().add_child(bullet)
 	var muzzle := global_position + Vector2(facing * (48.0 if weapon == 1 else 40.0), -25.0 + (CROUCH_MUZZLE_DROP if is_crouching else 0.0))
 	var visual_muzzle := muzzle
@@ -154,11 +156,16 @@ func fire() -> void:
 	else:
 		bullet.global_position = muzzle
 		bullet.visual_launch_offset = visual_muzzle - muzzle
+	if bullet.dorsal_beam:
+		# Its visible beam starts at the new floating cannon. Collision keeps
+		# the original shot lane, damage, weapon mastery and travel time.
+		bullet.dorsal_origin = crimson_skills.trigger_dorsal_shot(facing,shot_pitch)
+		combat_sound.cue(9)
 	bullet.reset_physics_interpolation()
 	if is_instance_valid(crimson_skills):
 		crimson_skills.normal_shot_fired(visual_muzzle if shot_pitch > 0.0 else muzzle, facing, shot_pitch)
 		if bullet.infernal_round:
-			crimson_skills.infernal_shot.emit(visual_muzzle, facing, weapon)
+			crimson_skills.infernal_shot.emit(bullet.dorsal_origin if bullet.dorsal_beam else visual_muzzle, facing, weapon)
 func start_crimson_dash() -> bool:
 	if is_crouching or dash_left > 0.0 or dash_cooldown > 0.0 or (not is_on_floor() and air_dashes <= 0):
 		return false
