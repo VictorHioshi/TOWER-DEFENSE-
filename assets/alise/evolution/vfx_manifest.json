@@ -1,0 +1,773 @@
+{
+  "fx_explosion_variants": {
+    "id": 10,
+    "atlas": "fx_explosion_variants.png",
+    "cell": [
+      328,
+      245
+    ],
+    "frames": [
+      {
+        "source_cell": 1,
+        "source_rect": [
+          4,
+          4,
+          319,
+          238
+        ],
+        "region": [
+          0,
+          0,
+          328,
+          245
+        ],
+        "bounds": [
+          65,
+          29,
+          239,
+          202
+        ],
+        "pivot_estimate": [
+          156.0,
+          206
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 2,
+        "source_rect": [
+          327,
+          4,
+          663,
+          238
+        ],
+        "region": [
+          328,
+          0,
+          328,
+          245
+        ],
+        "bounds": [
+          72,
+          18,
+          263,
+          201
+        ],
+        "pivot_estimate": [
+          171.5,
+          205
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 3,
+        "source_rect": [
+          671,
+          4,
+          1007,
+          238
+        ],
+        "region": [
+          656,
+          0,
+          328,
+          245
+        ],
+        "bounds": [
+          70,
+          10,
+          288,
+          207
+        ],
+        "pivot_estimate": [
+          183.0,
+          211
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 4,
+        "source_rect": [
+          1015,
+          4,
+          1372,
+          238
+        ],
+        "region": [
+          984,
+          0,
+          328,
+          245
+        ],
+        "bounds": [
+          81,
+          42,
+          259,
+          199
+        ],
+        "pivot_estimate": [
+          174.0,
+          203
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 5,
+        "source_rect": [
+          4,
+          246,
+          319,
+          510
+        ],
+        "region": [
+          0,
+          245,
+          328,
+          245
+        ],
+        "bounds": [
+          56,
+          45,
+          256,
+          220
+        ],
+        "pivot_estimate": [
+          160.0,
+          224
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 6,
+        "source_rect": [
+          327,
+          246,
+          663,
+          510
+        ],
+        "region": [
+          328,
+          245,
+          328,
+          245
+        ],
+        "bounds": [
+          96,
+          28,
+          246,
+          218
+        ],
+        "pivot_estimate": [
+          175.0,
+          222
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 7,
+        "source_rect": [
+          671,
+          246,
+          1007,
+          510
+        ],
+        "region": [
+          656,
+          245,
+          328,
+          245
+        ],
+        "bounds": [
+          64,
+          52,
+          279,
+          219
+        ],
+        "pivot_estimate": [
+          175.5,
+          223
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 8,
+        "source_rect": [
+          1015,
+          246,
+          1372,
+          510
+        ],
+        "region": [
+          984,
+          245,
+          328,
+          245
+        ],
+        "bounds": [
+          47,
+          19,
+          290,
+          228
+        ],
+        "pivot_estimate": [
+          172.5,
+          232
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 9,
+        "source_rect": [
+          4,
+          518,
+          319,
+          764
+        ],
+        "region": [
+          0,
+          490,
+          328,
+          245
+        ],
+        "bounds": [
+          68,
+          35,
+          231,
+          203
+        ],
+        "pivot_estimate": [
+          153.5,
+          207
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 10,
+        "source_rect": [
+          327,
+          518,
+          663,
+          764
+        ],
+        "region": [
+          328,
+          490,
+          328,
+          245
+        ],
+        "bounds": [
+          71,
+          40,
+          266,
+          201
+        ],
+        "pivot_estimate": [
+          172.5,
+          205
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 11,
+        "source_rect": [
+          671,
+          518,
+          1007,
+          764
+        ],
+        "region": [
+          656,
+          490,
+          328,
+          245
+        ],
+        "bounds": [
+          69,
+          59,
+          270,
+          207
+        ],
+        "pivot_estimate": [
+          173.5,
+          211
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 12,
+        "source_rect": [
+          1015,
+          518,
+          1372,
+          764
+        ],
+        "region": [
+          984,
+          490,
+          328,
+          245
+        ],
+        "bounds": [
+          77,
+          39,
+          268,
+          204
+        ],
+        "pivot_estimate": [
+          176.5,
+          208
+        ],
+        "edge_flag": false
+      }
+    ],
+    "kind": "independent_effect_variants",
+    "verified_animation": false,
+    "edge_flags": []
+  },
+  "fx_projectile_variants": {
+    "id": 13,
+    "atlas": "fx_projectile_variants.png",
+    "cell": [
+      295,
+      328
+    ],
+    "frames": [
+      {
+        "source_cell": 1,
+        "source_rect": [
+          4,
+          4,
+          319,
+          357
+        ],
+        "region": [
+          0,
+          0,
+          295,
+          328
+        ],
+        "bounds": [
+          73,
+          105,
+          205,
+          203
+        ],
+        "pivot_estimate": [
+          143.0,
+          207
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 2,
+        "source_rect": [
+          327,
+          4,
+          663,
+          357
+        ],
+        "region": [
+          295,
+          0,
+          295,
+          328
+        ],
+        "bounds": [
+          28,
+          94,
+          253,
+          222
+        ],
+        "pivot_estimate": [
+          144.5,
+          226
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 3,
+        "source_rect": [
+          671,
+          4,
+          1007,
+          357
+        ],
+        "region": [
+          590,
+          0,
+          295,
+          328
+        ],
+        "bounds": [
+          33,
+          88,
+          269,
+          211
+        ],
+        "pivot_estimate": [
+          155.0,
+          215
+        ],
+        "edge_flag": true
+      },
+      {
+        "source_cell": 4,
+        "source_rect": [
+          1015,
+          4,
+          1372,
+          357
+        ],
+        "region": [
+          885,
+          0,
+          295,
+          328
+        ],
+        "bounds": [
+          35,
+          67,
+          257,
+          246
+        ],
+        "pivot_estimate": [
+          150.0,
+          250
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 5,
+        "source_rect": [
+          4,
+          365,
+          319,
+          764
+        ],
+        "region": [
+          0,
+          328,
+          295,
+          328
+        ],
+        "bounds": [
+          56,
+          80,
+          221,
+          244
+        ],
+        "pivot_estimate": [
+          142.5,
+          248
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 6,
+        "source_rect": [
+          327,
+          365,
+          663,
+          764
+        ],
+        "region": [
+          295,
+          328,
+          295,
+          328
+        ],
+        "bounds": [
+          44,
+          103,
+          261,
+          216
+        ],
+        "pivot_estimate": [
+          156.5,
+          220
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 7,
+        "source_rect": [
+          671,
+          365,
+          1007,
+          764
+        ],
+        "region": [
+          590,
+          328,
+          295,
+          328
+        ],
+        "bounds": [
+          60,
+          76,
+          241,
+          252
+        ],
+        "pivot_estimate": [
+          154.5,
+          256
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 8,
+        "source_rect": [
+          1015,
+          365,
+          1372,
+          764
+        ],
+        "region": [
+          885,
+          328,
+          295,
+          328
+        ],
+        "bounds": [
+          67,
+          84,
+          267,
+          227
+        ],
+        "pivot_estimate": [
+          171.0,
+          231
+        ],
+        "edge_flag": false
+      }
+    ],
+    "kind": "independent_effect_variants",
+    "verified_animation": false,
+    "edge_flags": [
+      2
+    ]
+  },
+  "fx_crimson_variants": {
+    "id": 35,
+    "atlas": "fx_crimson_variants.png",
+    "cell": [
+      295,
+      328
+    ],
+    "frames": [
+      {
+        "source_cell": 1,
+        "source_rect": [
+          4,
+          4,
+          319,
+          357
+        ],
+        "region": [
+          0,
+          0,
+          295,
+          328
+        ],
+        "bounds": [
+          29,
+          96,
+          246,
+          207
+        ],
+        "pivot_estimate": [
+          141.5,
+          211
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 2,
+        "source_rect": [
+          327,
+          4,
+          663,
+          357
+        ],
+        "region": [
+          295,
+          0,
+          295,
+          328
+        ],
+        "bounds": [
+          48,
+          84,
+          258,
+          212
+        ],
+        "pivot_estimate": [
+          157.0,
+          216
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 3,
+        "source_rect": [
+          671,
+          4,
+          1007,
+          357
+        ],
+        "region": [
+          590,
+          0,
+          295,
+          328
+        ],
+        "bounds": [
+          60,
+          73,
+          247,
+          227
+        ],
+        "pivot_estimate": [
+          157.5,
+          231
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 4,
+        "source_rect": [
+          1015,
+          4,
+          1372,
+          357
+        ],
+        "region": [
+          885,
+          0,
+          295,
+          328
+        ],
+        "bounds": [
+          41,
+          61,
+          261,
+          238
+        ],
+        "pivot_estimate": [
+          155.0,
+          242
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 5,
+        "source_rect": [
+          4,
+          365,
+          319,
+          764
+        ],
+        "region": [
+          0,
+          328,
+          295,
+          328
+        ],
+        "bounds": [
+          36,
+          142,
+          237,
+          191
+        ],
+        "pivot_estimate": [
+          140.5,
+          195
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 6,
+        "source_rect": [
+          327,
+          365,
+          663,
+          764
+        ],
+        "region": [
+          295,
+          328,
+          295,
+          328
+        ],
+        "bounds": [
+          27,
+          132,
+          269,
+          202
+        ],
+        "pivot_estimate": [
+          152.0,
+          206
+        ],
+        "edge_flag": true
+      },
+      {
+        "source_cell": 7,
+        "source_rect": [
+          671,
+          365,
+          1007,
+          764
+        ],
+        "region": [
+          590,
+          328,
+          295,
+          328
+        ],
+        "bounds": [
+          60,
+          89,
+          250,
+          244
+        ],
+        "pivot_estimate": [
+          159.0,
+          248
+        ],
+        "edge_flag": false
+      },
+      {
+        "source_cell": 8,
+        "source_rect": [
+          1015,
+          365,
+          1372,
+          764
+        ],
+        "region": [
+          885,
+          328,
+          295,
+          328
+        ],
+        "bounds": [
+          55,
+          84,
+          251,
+          260
+        ],
+        "pivot_estimate": [
+          157.0,
+          264
+        ],
+        "edge_flag": false
+      }
+    ],
+    "kind": "independent_effect_variants",
+    "verified_animation": false,
+    "edge_flags": [
+      5
+    ]
+  }
+}

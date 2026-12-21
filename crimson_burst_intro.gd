@@ -1,6 +1,7 @@
 extends Node2D
 ## Full-viewport portrait from Alise's reference; drawing only, no input or pause.
 const PORTRAIT := preload("res://assets/crimson/burst_cutin.webp")
+const EVOLUTION_PORTRAIT := preload("res://assets/alise/evolution/burst_cutin_hd.webp")
 const CLARITY := preload("res://assets/crimson/burst_cutin_clarity.gdshader")
 const DURATION := 1.18
 const CEL := Vector2(640, 360)
@@ -153,6 +154,13 @@ func _draw() -> void:
 		return
 	var frame := clampi(int(age / 0.78 * FRAME_COUNT),0,FRAME_COUNT-1)
 	draw_texture_rect_region(PORTRAIT,Rect2(Vector2.ZERO,screen),cover_rect(frame,screen),Color(1,1,1,alpha))
+	var quality: int = get_node("/root/VFXManager").evolution_quality
+	if quality > 0:
+		var size_hd := Vector2(EVOLUTION_PORTRAIT.get_size())
+		var cover := maxf(screen.x/size_hd.x,screen.y/size_hd.y)
+		var expanded := size_hd*cover*(1.0+0.035*smoothstep(0.0,0.7,age))
+		var reveal := smoothstep(0.045,0.19,age)*(1.0-smoothstep(0.38,0.68,age))
+		draw_texture_rect(EVOLUTION_PORTRAIT,Rect2((screen-expanded)*0.5,expanded),false,Color(1,1,1,reveal*0.55))
 	_draw_activation(screen)
 	var title_alpha := smoothstep(0.19,0.27,age) * (1.0-smoothstep(0.59,1.10,age))
 	var font := ThemeDB.fallback_font

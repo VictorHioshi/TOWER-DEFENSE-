@@ -5,6 +5,7 @@ const CANNONS := [
 	preload("res://assets/crimson/canon_fusil.svg"),
 	preload("res://assets/crimson/canon_magnum.svg"),
 ]
+const EVOLUTION := preload("res://alise_evolution_fx.gd")
 const BURN_MARK: Texture2D = preload("res://assets/crimson/burn_mark.svg")
 const EMBER := Color("#e72942")
 const ORANGE := Color("#ff862c")
@@ -92,6 +93,10 @@ func _ready() -> void:
 	skills.shield_guarded.connect(_shield_guarded)
 	skills.infernal_shot.connect(_infernal_shot)
 	skills.reticle_round.connect(_reticle_round)
+	var evolution := EVOLUTION.new()
+	evolution.name = "EvolutionFX"
+	add_child(evolution)
+	evolution.setup(player,skills,rig)
 
 func _cannon_volley(first: Vector2, second: Vector2, direction: float) -> void:
 	cannon_beat = ticks

@@ -19,6 +19,14 @@ const NUMBER_LIFE := 0.62
 var pause_whole_tree := false
 var shake_scale := 1.0
 var distortion_enabled := true
+const EVOLUTION_QUALITY_NAMES := ["Media", "Alta", "Ultra"]
+var evolution_quality := 1
+
+func set_evolution_quality(value: int) -> void:
+	evolution_quality = clampi(value,0,2)
+	var config := ConfigFile.new()
+	config.set_value("visual","quality",evolution_quality)
+	config.save("user://alise_visual.cfg")
 
 var _stop_left := 0.0
 var _owns_pause := false
@@ -44,6 +52,9 @@ var _numbers: Array[Dictionary] = []
 var _flashes: Array[Dictionary] = []
 
 func _ready() -> void:
+	var config := ConfigFile.new()
+	if config.load("user://alise_visual.cfg") == OK:
+		evolution_quality = clampi(int(config.get_value("visual","quality",1)),0,2)
 	# The WebGL build defaults to the additive ring: no back-buffer copy
 	# on mobile browsers. Native keeps the localized distortion preset.
 	distortion_enabled = distortion_enabled and not OS.has_feature("web")
