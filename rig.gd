@@ -17,16 +17,16 @@ const COMMAND_SOURCE: Array[Vector3] = [
 # (X, Y, half-width). Nothing here follows firing age or the hover cell,
 # so the forearm does not pulse or straighten when the index moves.
 const COMMAND_PROFILE: Array[Vector3] = [
-	Vector3(87.7,61.2,3.70), Vector3(90.7,61.1,4.55),
-	Vector3(94.1,61.8,4.16), Vector3(98.0,62.7,3.42),
-	Vector3(102.1,63.4,2.85), Vector3(106.4,63.55,2.47),
-	Vector3(110.5,63.1,2.62), Vector3(114.4,62.45,2.45),
-	Vector3(118.0,61.1,1.90), Vector3(121.0,60.25,1.80),
-	Vector3(124.1,59.9,2.30), Vector3(126.5,59.65,1.10)
+	Vector3(87.7,61.2,4.35), Vector3(90.7,61.2,5.82),
+	Vector3(94.1,61.95,5.54), Vector3(98.0,63.0,4.93),
+	Vector3(102.1,63.9,4.22), Vector3(106.4,64.04,3.68),
+	Vector3(110.5,63.7,4.38), Vector3(114.4,62.95,4.03),
+	Vector3(118.0,61.55,3.27), Vector3(121.0,60.45,2.46),
+	Vector3(124.1,59.98,2.63), Vector3(126.5,59.65,1.10)
 ]
 const COMMAND_SHOULDER := Vector2(87.7,61.2)
 const COMMAND_KNUCKLE := Vector2(125.0,58.75)
-const COMMAND_COLUMNS: Array[float] = [0.0, 0.17, 0.80, 1.0]
+const COMMAND_COLUMNS: Array[float] = [0.0, 0.13, 0.86, 1.0]
 const COMMAND_EDGE: Array[float] = [0.0, 1.0, 1.0, 0.0]
 const COMMAND_FINGER: Array[Vector2] = [
 	Vector2(-1.1, 1.7), Vector2(-1.3, -0.1), Vector2(1.0, -0.92),
