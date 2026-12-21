@@ -21,17 +21,28 @@ const COMMAND_PROFILE: Array[Vector3] = [
 	Vector3(94.1,61.8,4.16), Vector3(98.0,62.7,3.42),
 	Vector3(102.1,63.4,2.85), Vector3(106.4,63.55,2.47),
 	Vector3(110.5,63.1,2.62), Vector3(114.4,62.45,2.45),
-	Vector3(118.0,61.7,1.90), Vector3(121.0,61.12,1.80),
-	Vector3(124.1,60.65,2.18), Vector3(126.5,60.3,0.96)
+	Vector3(118.0,61.1,1.90), Vector3(121.0,60.25,1.80),
+	Vector3(124.1,59.9,2.30), Vector3(126.5,59.65,1.10)
 ]
 const COMMAND_SHOULDER := Vector2(87.7,61.2)
-const COMMAND_KNUCKLE := Vector2(125.0,59.6)
+const COMMAND_KNUCKLE := Vector2(125.0,58.75)
 const COMMAND_COLUMNS: Array[float] = [0.0, 0.17, 0.80, 1.0]
 const COMMAND_EDGE: Array[float] = [0.0, 1.0, 1.0, 0.0]
 const COMMAND_FINGER: Array[Vector2] = [
-	Vector2(-1.1, 1.8), Vector2(-1.3, 0.0), Vector2(1.0, -0.9),
-	Vector2(5.8, -0.68), Vector2(8.0, -0.16), Vector2(8.15, 0.69), Vector2(6.82, 1.1),
-	Vector2(4.8, 0.98), Vector2(2.2, 1.34), Vector2(0.6, 1.91)
+	Vector2(-1.1, 1.7), Vector2(-1.3, -0.1), Vector2(1.0, -0.92),
+	Vector2(3.9, -0.72), Vector2(6.0, -0.18), Vector2(7.15, 0.37),
+	Vector2(6.6, 0.81), Vector2(4.4, 0.76), Vector2(2.2, 1.21), Vector2(0.6, 1.81)
+]
+# Palm down: index leads, the other two visible fingers curve underneath
+# rather than turning the knuckles into a rectangular extension.
+const COMMAND_LOWER_FINGERS: Array = [
+	[Vector2(-0.8,1.0),Vector2(1.3,0.9),Vector2(3.0,1.85),
+		Vector2(4.0,3.0),Vector2(3.35,4.25),Vector2(2.6,3.3),Vector2(0.8,2.55),Vector2(-0.8,2.7)],
+	[Vector2(-1.7,1.5),Vector2(-0.5,1.3),Vector2(1.0,2.25),
+		Vector2(1.95,3.8),Vector2(1.4,4.85),Vector2(0.62,3.8),Vector2(-0.47,3.15),Vector2(-1.7,3.15)]
+]
+const COMMAND_REST_CUTS: Array[Rect2] = [
+	Rect2(57.0,76.0,12.0,16.0), Rect2(75.0,81.0,7.0,20.0), Rect2(68.0,92.0,7.0,15.0)
 ]
 const HOVER_MUZZLES := [Vector2(141.5, 61.0), Vector2(142.5, 61.5), Vector2(143.0, 61.0), Vector2(141.5, 58.0)]
 const SKILL_PATHS := {
@@ -850,6 +861,14 @@ func _draw_dorsal_command(dest: Rect2) -> void:
 	# follow facing without reading velocity or the animation frame.
 	var knuckle := command_hand_anchor(dest)
 	var angle := command_finger_angle(age)
+	for outline in COMMAND_LOWER_FINGERS:
+		var curl := PackedVector2Array()
+		for point: Vector2 in outline:
+			curl.append(knuckle+point*px)
+		draw_colored_polygon(curl, Color("#402632"))
+		var rim_down := curl.duplicate()
+		rim_down.append(curl[0])
+		draw_polyline(rim_down, Color("#2f1d29"), 0.63, true)
 	var finger := PackedVector2Array()
 	for point in COMMAND_FINGER:
 		finger.append(knuckle + point.rotated(angle)*px)
@@ -858,10 +877,10 @@ func _draw_dorsal_command(dest: Rect2) -> void:
 	rim.append(finger[0])
 	draw_polyline(rim, Color("#321e2c"), 0.68, true)
 	draw_line(knuckle + Vector2(2.0,-0.23).rotated(angle)*px,
-		knuckle + Vector2(7.0,0.04).rotated(angle)*px, Color("#a77460"), 0.74, true)
+		knuckle + Vector2(5.6,0.05).rotated(angle)*px, Color("#a77460"), 0.74, true)
 	_draw_command_arm_atlas(dest,px)
 	if age < 0.105:
-		var tip := knuckle + Vector2(9.3,-0.35).rotated(angle)*px
+		var tip := knuckle + Vector2(7.65,0.35).rotated(angle)*px
 		var glow := 1.0-smoothstep(0.025,0.105,age)
 		draw_circle(tip,3.5*px.x,Color(1,0.43,0.21,0.19*glow),true,-1,true)
 		draw_circle(tip,1.15*px.x,Color(1,0.86,0.53,0.82*glow),true,-1,true)
@@ -890,6 +909,15 @@ func _draw_command_arm_atlas(dest: Rect2, px: Vector2) -> void:
 	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),triangles,
 		vertices,tint,uv,PackedInt32Array(),PackedFloat32Array(),HOVER_CELS.get_rid())
 
+func command_rest_hand_offset(local: Vector2) -> Vector2:
+	if not is_hover_clip(sprite_state):
+		return Vector2.ZERO
+	# A slight open rest pose pulled off the cape. The pulse, wrist and
+	# shoulder are unchanged; the real painted fingers remain visible.
+	var only_trailing := smoothstep(57.0,69.0,local.x)*(1.0-smoothstep(75.0,82.0,local.x))
+	var below_elbow := smoothstep(76.0,92.0,local.y)*(1.0-smoothstep(100.0,107.0,local.y))
+	return Vector2(-5.9,1.15)*only_trailing*below_elbow
+
 func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2:
 	var above_hip := clampf((pelvis_y - local.y) / 35.0, 0.0, 1.0)
 	var shoulder := above_hip * lerpf(1.0, 0.55, smoothstep(36.0, 58.0, pelvis_y - local.y))
@@ -900,7 +928,7 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 		var arm := smoothstep(88.0, 151.0, local.x)
 		# The texture below the pelvis is unchanged, including planted feet.
 		result += Vector2(action.x + action.z * arm, action.y * (0.82 + 0.18 * arm)) * shoulder
-	return result + travel_deform_at(local, pelvis_y) + gait_mesh_offset(local) + silk_deform_at(local)
+	return result + travel_deform_at(local, pelvis_y) + gait_mesh_offset(local) + silk_deform_at(local) + command_rest_hand_offset(local)
 
 func hand_weapon_pair(clip: String, frame: int, muzzle_pin: Vector2) -> Vector4:
 	match clip:
@@ -950,6 +978,9 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		# in the same regions as the sampled flash anchor.
 		var columns := PackedFloat32Array([0.0, 67.0, 106.0, 142.0, 176.0]
 			if follows_travel or kick > 0.0001 else [0.0, 176.0])
+		if is_hover_clip(sprite_state):
+			columns = HandWeapon.cut_axis(columns,COMMAND_REST_CUTS,0)
+			rows = HandWeapon.cut_axis(rows,COMMAND_REST_CUTS,1)
 		if compact:
 			columns = HandWeapon.cut_axis(columns,HandWeapon.RUN_RIFLE_MASK,0)
 			rows = HandWeapon.cut_axis(rows,HandWeapon.RUN_RIFLE_MASK,1)

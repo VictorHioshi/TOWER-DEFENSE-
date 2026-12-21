@@ -72,6 +72,9 @@ func verify() -> void:
 	expect(idle_hand.x - shoulder.x > 35.0 and absf(idle_hand.y-shoulder.y) < 7.0,
 		"A continuous shoulder-to-hand layer projects forward at shoulder height.")
 	var idle_index: float = rig.command_finger_angle(kit.dorsal_shot_age)
+	var resting_hand: Vector2 = rig.command_rest_hand_offset(Vector2(71.0,95.0))
+	expect(resting_hand.x < -4.0 and rig.command_rest_hand_offset(Vector2(85.0,61.0)).is_zero_approx(),
+		"The other hand opens away from the cape without moving its shoulder.")
 	expect(idle_hand.y < -12.0 and idle_index < 0.0 and rig.dorsal_gesture_strength() == 1.0,"Alise holds her empty hand up before the shot.")
 	enemy.global_position.x = player.global_position.x + 235.0
 	var hp: int = enemy.hp
@@ -92,6 +95,8 @@ func verify() -> void:
 	await frames(3)
 	expect(rig.command_hand_anchor(local_body).is_equal_approx(idle_hand) and rig.command_shoulder_anchor(local_body).is_equal_approx(shoulder) and not rig.uses_cast_sprite(),
 		"Firing keeps the command wrist unchanged.")
+	expect(rig.command_rest_hand_offset(Vector2(71.0,95.0)).is_equal_approx(resting_hand),
+		"The resting hand never reacts to the shot.")
 	expect(rig.command_finger_angle(kit.dorsal_shot_age) < idle_index - 0.05,
 		"Only the index joints give the firing cue.")
 	await frames(42)
