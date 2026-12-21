@@ -209,6 +209,13 @@ func _pose() -> void:
 	portrait.rotation = facing*(0.09*walking-0.19*raise)
 	material_ref.set_shader_parameter("grounded_pose",Vector4(step*0.20,-step*0.24,raise,-raise*0.25))
 
+func nameplate_lift() -> float:
+	if not is_instance_valid(hero):
+		return 0.0
+	# Reserve breathing room above the two silhouettes while they cross.
+	# Using only distance avoids jumping from side to side at the crossing.
+	return -32.0*(1.0-smoothstep(17.0,109.0,absf(hero.global_position.x-global_position.x)))
+
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var ink := GOLD if state == MARKED else AQUA
@@ -216,16 +223,17 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO,27.0,Color("#142430bd"),true)
 	draw_arc(Vector2.ZERO,27.0,0.0,TAU,20,Color(ink,0.8),2.0,true)
 	draw_set_transform(Vector2.ZERO)
-	var nameplate := Rect2(-51,-143,102,18)
+	var tag_y := nameplate_lift()
+	var nameplate := Rect2(-51,-143+tag_y,102,18)
 	draw_rect(nameplate,Color("#132533e8"))
 	draw_rect(nameplate,Color(AQUA,0.7),false,1.0)
-	draw_string(font,Vector2(-44,-130),"LANCERO · ALIADO",HORIZONTAL_ALIGNMENT_LEFT,-1,11,AQUA)
+	draw_string(font,Vector2(-44,-130+tag_y),"LANCERO · ALIADO",HORIZONTAL_ALIGNMENT_LEFT,-1,11,AQUA)
 	if state in [BOSS_READY,BOSS_MARKED]:
 		var msg := "DÚO · DISPARA EN LA ABERTURA" if state == BOSS_READY else "DÚO · REMATE"
 		var width := font.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x+12.0
-		draw_rect(Rect2(-width*0.5,-170,width,20),Color("#132533ed"))
-		draw_rect(Rect2(-width*0.5,-170,width,20),AQUA,false,1.0)
-		draw_string(font,Vector2(-width*0.5+6,-156),msg,HORIZONTAL_ALIGNMENT_LEFT,-1,12,AQUA)
+		draw_rect(Rect2(-width*0.5,-170+tag_y,width,20),Color("#132533ed"))
+		draw_rect(Rect2(-width*0.5,-170+tag_y,width,20),AQUA,false,1.0)
+		draw_string(font,Vector2(-width*0.5+6,-156+tag_y),msg,HORIZONTAL_ALIGNMENT_LEFT,-1,12,AQUA)
 	if state == WIND:
 		var beat := 1.0-phase_left/WINDUP
 		var tip := Vector2(facing*(28+18*beat),-47.0-21.0*beat)

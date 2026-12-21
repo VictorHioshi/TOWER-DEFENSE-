@@ -61,6 +61,7 @@ shape = SubResource("Capsule")
 [node name="HealthBar" type="Node2D" parent="Alise"]
 script = ExtResource("17_alise_hp")
 [node name="Rig" type="Node2D" parent="Alise"]
+z_index = 6
 script = ExtResource("2")
 [node name="CrimsonSkills" type="Node2D" parent="Alise"]
 script = ExtResource("8_crimson")
@@ -69,6 +70,7 @@ stream = ExtResource("13_reload_sfx")
 volume_db = -7.0
 
 [node name="HDVisual" type="Node2D" parent="Alise"]
+z_index = 6
 script = ExtResource("15_hd_visual")
 alise_screen_scale = 0.395
 [node name="Body" type="AnimatedSprite2D" parent="Alise/HDVisual"]

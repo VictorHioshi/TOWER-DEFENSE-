@@ -24,9 +24,24 @@ func visible_body(rig_node: Node2D, hd: Node2D) -> bool:
 		hd.body.is_visible_in_tree() and hd.body.modulate.a > 0.95 and
 		(hd.body.self_modulate.a > 0.95 or hd.stationary_canvas.is_visible_in_tree()))
 
+func check_hurt_pixels(hd: Node2D) -> void:
+	# CanvasItem.visible is not enough: the old import had alpha=0 in
+	# every pixel, despite the full original illustration in RGB.
+	for index in range(hd.frames.get_frame_count(hd.HURT_CLIP)):
+		var frame: AtlasTexture = hd.frames.get_frame_texture(hd.HURT_CLIP,index)
+		var pixels: Image = frame.atlas.get_image()
+		expect(pixels != null and not pixels.is_empty(),"Hurt frame has pixel data.")
+		if pixels == null or pixels.is_empty():
+			continue
+		var coverage := pixels.get_region(Rect2i(frame.region)).get_used_rect()
+		expect(coverage.size.x >= 150 and coverage.size.y >= 320,
+			"Hurt cel %d has a visible full-height silhouette, not transparent pixels." % index)
+
 func check() -> void:
 	var world := load("res://world_one_campaign.tscn").instantiate() as Node
+	world.start_in_lobby = true
 	root.add_child(world)
+	root.get_node("Progression").lancer_support_enabled = true
 	world.play_map(1)
 	world.set_physics_process(false)
 	var hero = world.alise
@@ -39,14 +54,37 @@ func check() -> void:
 		if not is_instance_valid(attacker) and foe.hp > 0 and foe.world_variant == foe.KNIGHT:
 			attacker = foe
 	await ticks(24)
+	check_hurt_pixels(hd)
 	hero.position.x = 1740.0
 	hero.reset_physics_interpolation()
 	await ticks(78)
 	expect(actor_in_view(hero),"Alise is in camera near the far end of Puerta del Alba before combat.")
+	var ally: Node2D = hero.team_companion
+	expect(is_instance_valid(ally),"The Puerta del Alba fixture includes the equipped Lancero ally.")
+	if not is_instance_valid(ally):
+		quit(1)
+		return
+	ally.set_physics_process(false)
+	ally.position = hero.position+Vector2(0,50.0)
+	expect(hd.z_index > ally.z_index and rig_node.z_index > ally.z_index,
+		"Normal and Burst body presenters draw in front of an overlapping Lancero.")
+	expect(ally.nameplate_lift() < -28.0,"The allied tag leaves room above the crossing.")
+	expect(hd.z_index == rig_node.z_index and hero.z_index == 0,
+		"Only body renderers move layers; HUD, movement and colliders keep their hierarchy.")
+	var hp_before: int = hero.health
+	if is_instance_valid(attacker):
+		strike(attacker,hero)
+		expect(hero.health < hp_before and hero.health > 0,"A normal attack reaches the non-Burst hurt renderer.")
+		for i in range(12):
+			expect(visible_body(rig_node,hd) and actor_in_view(hero),"Normal-state hurt keeps Alise visible.")
+			await ticks(1)
+		await ticks(53)
 	kit.meter = 100.0
 	expect(kit.try_cast(&"burst"),"Real Burst starts in campaign.")
 	await ticks(31)
 	expect(is_instance_valid(attacker),"A campaign Lancero is available for the strike.")
+	if is_instance_valid(attacker):
+		expect(rig_node.z_index > attacker.z_index,"Crowded opponents stay behind the transformed body.")
 	if not is_instance_valid(attacker):
 		quit(1)
 		return
@@ -65,7 +103,7 @@ func check() -> void:
 		expect(visible_body(rig_node,hd) and actor_in_view(hero),"Respawn has no visual gap through hitstop and fall.")
 		await ticks(1)
 	if failures == 0:
-		print("PASS: real Lancero damage in Puerta del Alba, visible Burst hurt, camera follows fatal respawn immediately.")
+		print("PASS: overlapping ally and foes stay behind Alise; real Lancero damage and respawn stay visible in Puerta del Alba.")
 	root.remove_child(world)
 	world.queue_free()
 	await process_frame
