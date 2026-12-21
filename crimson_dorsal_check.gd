@@ -63,6 +63,9 @@ func verify() -> void:
 	player.weapon = 0
 	var local_body := Rect2(-88,-110,176,168)
 	var idle_hand: Vector2 = rig.command_hand_anchor(local_body)
+	var shoulder: Vector2 = rig.command_shoulder_anchor(local_body)
+	expect(idle_hand.x - shoulder.x > 35.0 and absf(idle_hand.y-shoulder.y) < 7.0,
+		"A continuous shoulder-to-hand layer projects forward at shoulder height.")
 	var idle_index: float = rig.command_finger_angle(kit.dorsal_shot_age)
 	expect(idle_hand.y < -12.0 and idle_index < 0.0 and rig.dorsal_gesture_strength() == 1.0,"Alise holds her empty hand up before the shot.")
 	enemy.global_position.x = player.global_position.x + 235.0
@@ -82,7 +85,7 @@ func verify() -> void:
 	expect(main.global_position.is_equal_approx(player.global_position+Vector2(40,-25)),"Original flat collision lane unchanged.")
 	expect(int(main._resolved_damage) >= base and main.damage_override == 0 and main.damage_kind == &"physical" and is_equal_approx(player.attack_duration,player.WEAPON_INTERVALS[0]),"Existing damage profile and cadence are used.")
 	await frames(3)
-	expect(rig.command_hand_anchor(local_body).is_equal_approx(idle_hand) and not rig.uses_cast_sprite(),
+	expect(rig.command_hand_anchor(local_body).is_equal_approx(idle_hand) and rig.command_shoulder_anchor(local_body).is_equal_approx(shoulder) and not rig.uses_cast_sprite(),
 		"Firing keeps the command wrist unchanged.")
 	expect(rig.command_finger_angle(kit.dorsal_shot_age) < idle_index - 0.05,
 		"Only the index joints give the firing cue.")

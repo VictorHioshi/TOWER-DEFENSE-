@@ -3,13 +3,16 @@ extends Node2D
 const BURST_IDLE := preload("res://assets/characters/alise/sprites/alise_burst_idle_strip.png")
 const BURST_DASH := preload("res://assets/characters/alise/sprites/alise_burst_dash_strip.png")
 const HOVER_CELS := preload("res://assets/characters/alise/sprites/alise_burst_hover_strip.png")
-const COMMAND_GAUNTLET := preload("res://assets/crimson/command_gauntlet.svg")
-const COMMAND_WRIST := Vector2(99.0, 66.5)
-const COMMAND_INDEX := Vector2(117.0, 71.0)
+const COMMAND_ARM := preload("res://assets/crimson/command_gauntlet.svg")
+# Logical hover-atlas coordinates. The armor begins inside Alise's
+# shoulder, not at her waist; the raised elbow and palm are a single layer.
+const COMMAND_SHOULDER := Vector2(89.5, 54.0)
+const COMMAND_KNUCKLE := Vector2(132.0, 58.2)
+const COMMAND_ARM_SIZE := Vector2(47.0, 17.0)
 const COMMAND_FINGER: Array[Vector2] = [
-	Vector2(-0.8, 1.5), Vector2(-1.1, -0.9), Vector2(1.9, -1.65),
-	Vector2(7.5, -1.1), Vector2(8.7, -0.55), Vector2(8.55, 0.2), Vector2(7.25, 0.54),
-	Vector2(2.7, 0.7), Vector2(0.6, 1.7)
+	Vector2(-1.1, 1.8), Vector2(-1.3, 0.0), Vector2(1.0, -0.9),
+	Vector2(5.8, -0.68), Vector2(8.0, -0.16), Vector2(8.15, 0.69), Vector2(6.82, 1.1),
+	Vector2(4.8, 0.98), Vector2(2.2, 1.34), Vector2(0.6, 1.91)
 ]
 const HOVER_MUZZLES := [Vector2(141.5, 61.0), Vector2(142.5, 61.5), Vector2(143.0, 61.0), Vector2(141.5, 58.0)]
 const SKILL_PATHS := {
@@ -813,29 +816,32 @@ func dorsal_gesture_strength() -> float:
 func command_finger_angle(age: float) -> float:
 	# One subtle knuckle flick; the wrist, forearm and palm never recoil.
 	var flick := smoothstep(0.0,0.030,age)*(1.0-smoothstep(0.046,0.117,age))
-	return -0.27 - flick * 0.27
+	return -0.045 - flick * 0.20
 
 func command_hand_anchor(dest: Rect2) -> Vector2:
-	return dest.position + COMMAND_WRIST * dest.size / Vector2(176.0,168.0)
+	return dest.position + COMMAND_KNUCKLE * dest.size / Vector2(176.0,168.0)
+
+func command_shoulder_anchor(dest: Rect2) -> Vector2:
+	return dest.position + COMMAND_SHOULDER * dest.size / Vector2(176.0,168.0)
 
 func _draw_dorsal_command(dest: Rect2) -> void:
 	var px := dest.size / Vector2(176.0,168.0)
-	var anchor := command_hand_anchor(dest)
+	var anchor := command_shoulder_anchor(dest)
 	var age: float = burst_skills.dorsal_shot_age
 	# Mirroring happens on the Rig, so both gestures (and armor glints)
 	# follow facing without reading velocity or the animation frame.
-	var knuckle := dest.position + COMMAND_INDEX * px
+	var knuckle := command_hand_anchor(dest)
 	var angle := command_finger_angle(age)
 	var finger := PackedVector2Array()
 	for point in COMMAND_FINGER:
 		finger.append(knuckle + point.rotated(angle)*px)
-	draw_colored_polygon(finger, Color("#a07b6b"))
+	draw_colored_polygon(finger, Color("#67464d"))
 	var rim := finger.duplicate()
 	rim.append(finger[0])
 	draw_polyline(rim, Color("#3f2532"), 0.9, true)
-	draw_line(knuckle + Vector2(2.0,-0.65).rotated(angle)*px,
-		knuckle + Vector2(7.4,-0.65).rotated(angle)*px, Color("#d3ae8b"), 0.72, true)
-	draw_texture_rect(COMMAND_GAUNTLET,Rect2(anchor,Vector2(23.0,18.0)*px),false)
+	draw_line(knuckle + Vector2(2.0,-0.23).rotated(angle)*px,
+		knuckle + Vector2(7.0,0.04).rotated(angle)*px, Color("#ca9774"), 0.88, true)
+	draw_texture_rect(COMMAND_ARM,Rect2(anchor,COMMAND_ARM_SIZE*px),false)
 	if age < 0.105:
 		var tip := knuckle + Vector2(9.3,-0.35).rotated(angle)*px
 		var glow := 1.0-smoothstep(0.025,0.105,age)

@@ -17,6 +17,9 @@ func ticks(amount: int) -> void:
 
 func run() -> void:
 	expect(Hand.HD_RIFLE_AIM.x <= Hand.HD_B[5].x - 18.0, "Stationary receiver must be pulled inward")
+	expect(Hand.RIFLE_FOREGRIP.x - Hand.RIFLE_REARGRIP.x > 15.0 and
+		Hand.RIFLE_FOREGRIP.y < Hand.RIFLE_REARGRIP.y and Hand.RIFLE_FOREGRIP.x < Hand.MUZZLES[1],
+		"The raised rifle draws separated rear and front hands, both behind the muzzle.")
 	expect(Hand.is_masked(Vector2(140,29),Hand.HD_RIFLE_MASK), "Old stationary pistol must not be drawn")
 	expect(not Hand.is_masked(Vector2(108,24),Hand.HD_RIFLE_MASK), "Stationary face remains authored")
 	expect(Hand.is_masked(Vector2(137,69),Hand.RUN_RIFLE_MASK), "Old running pistol must not be drawn")

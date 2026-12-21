@@ -37,7 +37,8 @@ static func aimed(tip: Vector2, barrel_length: float, rise := 4.0) -> Vector4:
 
 # The rifle is a fantasy skin; this foreground silhouette is sampled from
 # the same drawn arm and mirror as the weapon, never from motor collision.
-const RIFLE_FOREGRIP := Vector2(15.0, 2.0)
+const RIFLE_FOREGRIP := Vector2(20.0, 2.8)
+const RIFLE_REARGRIP := Vector2(2.4, 5.8)
 
 static func rifle_support(shoulder: Vector2, hand: Vector2, pixel: float, facing: float) -> PackedVector2Array:
 	var delta := hand - shoulder
@@ -132,22 +133,26 @@ static func draw_rifle_sleeve(canvas: Node2D, shoulder: Vector2, elbow: Vector2,
 	canvas.draw_line(glove-wrist*(2.2*pixel)-lower*2.8,glove-wrist*(2.2*pixel)+lower*2.8,
 		Color("#bc8769"),pixel*1.25,true)
 	canvas.draw_colored_polygon(PackedVector2Array([
-		glove - wrist*(1.5*pixel) - lower*2.4, glove + wrist*(2.7*pixel) - lower*2.8,
-		glove + wrist*(2.8*pixel) + lower*1.6, glove - wrist*(1.7*pixel) + lower*2.1
-	]), Color("#a16a57"))
+		glove - wrist*(2.0*pixel) - lower*2.8, glove + wrist*(2.0*pixel) - lower*3.1,
+		glove + wrist*(3.4*pixel) - lower*1.8, glove + wrist*(3.2*pixel) + lower*0.6,
+		glove + wrist*(1.5*pixel) + lower*2.2, glove - wrist*(1.8*pixel) + lower*2.2
+	]), Color("#8d584d"))
+	canvas.draw_polyline(PackedVector2Array([
+		glove-wrist*pixel-lower*1.9,glove+wrist*pixel*2.0-lower*2.4,glove+wrist*pixel*2.9-lower*1.5
+	]),Color("#ebbf90"),maxf(0.72*pixel,0.8),true)
 
 static func draw_compact_brace(canvas: Node2D, to_canvas: Callable, compact_pose: Transform2D, pixel: float, is_hd: bool) -> void:
 	var receiver := compact_pose.origin
-	var grip := compact_pose * Vector2(1,3)
+	var grip := compact_pose * RIFLE_REARGRIP
 	var front := compact_pose * RIFLE_FOREGRIP
 	if is_hd:
-		draw_rifle_sleeve(canvas, to_canvas.call(Vector2(106,38)), to_canvas.call(Vector2(107,49)),
+		draw_rifle_sleeve(canvas, to_canvas.call(Vector2(104,40)), to_canvas.call(Vector2(108,48)),
 			grip,pixel,Color("#8c5264"))
-		draw_rifle_sleeve(canvas, to_canvas.call(Vector2(111,41)), to_canvas.call(Vector2(119,50)),
+		draw_rifle_sleeve(canvas, to_canvas.call(Vector2(111,44)), to_canvas.call(Vector2(131,54)),
 			front,pixel,Color("#d6a486"))
 	else:
 		var side := compact_pose.x.normalized()
 		draw_rifle_sleeve(canvas,receiver-side*pixel*17.0+Vector2(0,1.5*pixel),
 			receiver-side*pixel*13.0+Vector2(0,9.5*pixel),grip,pixel,Color("#8c5264"))
 		draw_rifle_sleeve(canvas,receiver-side*pixel*11.0+Vector2(0,3.0*pixel),
-			receiver-side*pixel*2.0+Vector2(0,10.0*pixel),front,pixel,Color("#d6a486"))
+			receiver+side*pixel*7.0+Vector2(0,13.0*pixel),front,pixel,Color("#d6a486"))

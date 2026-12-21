@@ -18,9 +18,10 @@ void fragment() {
 		// Isolate the painted far arm across the four hover cels. A sloped,
 		// feathered boundary keeps the edge of the red cape continuous.
 		vec2 cel = vec2(fract(UV.x * 8.0) * 176.0, UV.y * 168.0);
-		float edge = 99.2 + max(0.0,cel.y-77.0)*0.43;
-		float trim = smoothstep(edge-0.75,edge+0.85,cel.x)
-			* smoothstep(76.0,79.0,cel.y) * (1.0-smoothstep(98.0,102.0,cel.y));
+		float edge = 96.8 + max(0.0,cel.y-76.0)*0.39
+			+ max(0.0,cel.y-91.0)*0.32;
+		float trim = smoothstep(edge-0.45,edge+0.65,cel.x)
+			* smoothstep(67.0,72.0,cel.y) * (1.0-smoothstep(99.0,101.0,cel.y));
 		COLOR.a *= 1.0-trim;
 	}
 	float y = dot(art, vec3(0.2126, 0.7152, 0.0722));
