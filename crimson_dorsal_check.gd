@@ -61,6 +61,13 @@ func verify() -> void:
 			expect(main_at.y - maxf(rear.y,front.y) > 49.0,
 				"Both support cannons have clearance above the central ray.")
 	player.weapon = 0
+	var v_min: float = rig.burst_hover_offset
+	var v_max: float = v_min
+	for i in 18:
+		await frames(4)
+		v_min = minf(v_min,rig.burst_hover_offset)
+		v_max = maxf(v_max,rig.burst_hover_offset)
+	expect(v_max-v_min > 9.0 and player.is_on_floor(),"The hover has a visible lift cycle but the collision body stays grounded.")
 	var local_body := Rect2(-88,-110,176,168)
 	var idle_hand: Vector2 = rig.command_hand_anchor(local_body)
 	var shoulder: Vector2 = rig.command_shoulder_anchor(local_body)
@@ -74,6 +81,12 @@ func verify() -> void:
 	expect(idle_hand.x - shoulder.x > 35.0 and absf(idle_hand.y-shoulder.y) < 7.0,
 		"A continuous shoulder-to-hand layer projects forward at shoulder height.")
 	var idle_index: float = rig.command_finger_angle(kit.dorsal_shot_age)
+	var phases := [0.10, 0.82]
+	var breath: Vector2 = rig.hover_command_shift(phases[1])-rig.hover_command_shift(phases[0])
+	var hair_ripple: Vector2 = rig.hover_life_warp(Vector2(29.0,58.0),phases[1])-rig.hover_life_warp(Vector2(29.0,58.0),phases[0])
+	var hem_ripple: Vector2 = rig.hover_life_warp(Vector2(39.0,135.0),phases[1])-rig.hover_life_warp(Vector2(39.0,135.0),phases[0])
+	expect(breath.length() > 1.8 and not (hair_ripple-breath).is_zero_approx() and hem_ripple.length() > 2.0,
+		"The arm follows the shoulder while the hair and cape move on independent phases.")
 	var resting_hand: Vector2 = rig.command_rest_hand_offset(Vector2(71.0,95.0))
 	expect(resting_hand.x < -4.0 and rig.command_rest_hand_offset(Vector2(85.0,61.0)).is_zero_approx(),
 		"The other hand opens away from the cape without moving its shoulder.")

@@ -44,6 +44,12 @@ const COMMAND_LOWER_FINGERS: Array = [
 const COMMAND_REST_CUTS: Array[Rect2] = [
 	Rect2(57.0,76.0,12.0,16.0), Rect2(75.0,81.0,7.0,20.0), Rect2(68.0,92.0,7.0,15.0)
 ]
+# Additional joins only on the hover mesh. Head, sleeve, coat tails and
+# boots can settle independently without scaling the character or camera.
+const HOVER_MOTION_CUTS: Array[Rect2] = [
+	Rect2(12.0,35.0,34.0,24.0), Rect2(39.0,69.0,24.0,29.0),
+	Rect2(34.0,112.0,30.0,25.0), Rect2(76.0,130.0,24.0,21.0)
+]
 const HOVER_MUZZLES := [Vector2(141.5, 61.0), Vector2(142.5, 61.5), Vector2(143.0, 61.0), Vector2(141.5, 58.0)]
 const SKILL_PATHS := {
 	&"reticula": "res://assets/characters/alise/sprites/alise_cast_reticula_strip.png",
@@ -494,7 +500,7 @@ func _update_burst_attire(dt: float) -> void:
 	var countersteer: bool = absf(motor.intent_axis) > 0.15 and motor.intent_axis * visual_facing < 0.0
 	var bank_target := (hover_speed * (0.92 if not countersteer else -0.64)) if needs_hover else 0.0
 	hover_bank = lerpf(hover_bank, bank_target, 1.0 - exp(-dt * 14.0))
-	var target := 21.0 + hover_speed * 3.5 + sin(hover_clock*3.9)*3.1 if needs_hover else 0.0
+	var target := 23.5 + hover_speed * 3.5 + sin(hover_clock*3.2)*6.2 if needs_hover else 0.0
 	if is_burst_form and sprite_state == "dash":
 		# The colliding body still follows the original dash path. This air
 		# arc is solely presentation, shared verbatim with the afterimage.
@@ -854,8 +860,35 @@ func command_hand_anchor(dest: Rect2) -> Vector2:
 func command_shoulder_anchor(dest: Rect2) -> Vector2:
 	return dest.position + COMMAND_SHOULDER * dest.size / Vector2(176.0,168.0)
 
+func hover_life_warp(local: Vector2, phase_time: float) -> Vector2:
+	if not is_hover_clip(sprite_state):
+		return Vector2.ZERO
+	# Slow torso/neck sway and a soft ankle read beneath the skirt. Never
+	# scale the outline or key the pose to the fire button.
+	var slow := phase_time*3.2
+	var breath := sin(slow-0.63)
+	var torso := 1.0-smoothstep(70.0,117.0,local.y)
+	var head := (1.0-smoothstep(40.0,60.0,local.y))*smoothstep(53.0,75.0,local.x)
+	var ankle := smoothstep(115.0,151.0,local.y)*smoothstep(70.0,82.0,local.x)
+	var legs := Vector2(sin(slow-1.22)*3.2,cos(slow-1.17)*1.5)*ankle
+	var shape := Vector2(2.15*cos(slow-0.35),-breath*1.9)*torso
+	shape += Vector2(sin(slow-1.45)*1.25,cos(slow-1.12)*0.82)*head
+	# The fibers higher on the head lag less than the loose hem. Travel
+	# deformation and the original four cels still provide the directional flow.
+	var hair := (1.0-smoothstep(22.0,68.0,local.x))*smoothstep(22.0,44.0,local.y)*(1.0-smoothstep(68.0,104.0,local.y))
+	var hem := (1.0-smoothstep(42.0,79.0,local.x))*smoothstep(98.0,118.0,local.y)*(1.0-smoothstep(139.0,162.0,local.y))
+	var silk := Vector2(sin(slow*1.49-local.y*0.071)*5.8,cos(slow*1.52-local.x*0.068)*3.1)*hair
+	silk += Vector2(sin(slow*1.22-local.y*0.052-0.8)*6.3,cos(slow*1.36-local.x*0.065-0.5)*3.8)*hem
+	return shape + legs + silk
+
+func hover_command_shift(phase_time: float) -> Vector2:
+	# The original shoulder's motion is inherited as one rigid offset.
+	# All knuckles stay registered to the sleeve except the slight index cue.
+	return hover_life_warp(COMMAND_SHOULDER,phase_time)+travel_deform_at(COMMAND_SHOULDER)
+
 func _draw_dorsal_command(dest: Rect2) -> void:
 	var px := dest.size / Vector2(176.0,168.0)
+	dest.position += hover_command_shift(hover_clock)*px
 	var age: float = burst_skills.dorsal_shot_age
 	# Mirroring happens on the Rig, so both gestures (and armor glints)
 	# follow facing without reading velocity or the animation frame.
@@ -928,7 +961,7 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 		var arm := smoothstep(88.0, 151.0, local.x)
 		# The texture below the pelvis is unchanged, including planted feet.
 		result += Vector2(action.x + action.z * arm, action.y * (0.82 + 0.18 * arm)) * shoulder
-	return result + travel_deform_at(local, pelvis_y) + gait_mesh_offset(local) + silk_deform_at(local) + command_rest_hand_offset(local)
+	return result + travel_deform_at(local, pelvis_y) + gait_mesh_offset(local) + silk_deform_at(local) + command_rest_hand_offset(local) + hover_life_warp(local,hover_clock)
 
 func hand_weapon_pair(clip: String, frame: int, muzzle_pin: Vector2) -> Vector4:
 	match clip:
@@ -981,6 +1014,8 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		if is_hover_clip(sprite_state):
 			columns = HandWeapon.cut_axis(columns,COMMAND_REST_CUTS,0)
 			rows = HandWeapon.cut_axis(rows,COMMAND_REST_CUTS,1)
+			columns = HandWeapon.cut_axis(columns,HOVER_MOTION_CUTS,0)
+			rows = HandWeapon.cut_axis(rows,HOVER_MOTION_CUTS,1)
 		if compact:
 			columns = HandWeapon.cut_axis(columns,HandWeapon.RUN_RIFLE_MASK,0)
 			rows = HandWeapon.cut_axis(rows,HandWeapon.RUN_RIFLE_MASK,1)
