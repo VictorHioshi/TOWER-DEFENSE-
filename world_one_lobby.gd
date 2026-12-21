@@ -29,7 +29,6 @@ class HallGlass extends Control:
 		SEAL.paint(self,Vector2(cx,h*0.32),58.0,Color("#ffc88863"))
 
 class AliseDisplay extends Control:
-	const EVOLUTION_PORTRAIT := preload("res://assets/alise/evolution/lobby_alise.png")
 	const FRAMES: Array[Texture2D] = [
 		preload("res://assets/characters/alise/sprites/idle/alise_idle_00.png"),
 		preload("res://assets/characters/alise/sprites/idle/alise_idle_01.png"),
@@ -59,7 +58,7 @@ class AliseDisplay extends Control:
 		draw_arc(Vector2.ZERO,119.0,clock*0.7,clock*0.7+1.65,25,Color("#ffdb9c"),2.2,true)
 		draw_arc(Vector2.ZERO,119.0,clock*0.7+PI,clock*0.7+PI+1.65,25,Color("#ffdb9c"),2.2,true)
 		draw_set_transform(Vector2.ZERO)
-		var portrait: Texture2D = EVOLUTION_PORTRAIT if get_node("/root/VFXManager").evolution_quality > 0 else FRAMES[ORDER[int(clock*5.0)%ORDER.size()]]
+		var portrait := FRAMES[ORDER[int(clock*5.0)%ORDER.size()]]
 		var height := minf(386.0,size.y-15.0)*(1.0+0.012*sin(clock*TAU/2.4))
 		var width := height*float(portrait.get_width())/float(portrait.get_height())
 		draw_texture_rect(portrait,Rect2(Vector2(base.x-width*0.49,base.y-height*0.94),Vector2(width,height)),false)
@@ -255,10 +254,6 @@ func show_home() -> void:
 	_action(actions,"OpenRoster","Jugar   ›",func(): show_roster.call_deferred(),true)
 	_action(actions,"LobbyAbilityTree","Árbol de habilidades",director.toggle_progression)
 	_action(actions,"LobbyPractice","Entrenamiento",director._open_practice)
-	var quality := _action(actions,"EvolutionQuality","Efectos: "+get_node("/root/VFXManager").EVOLUTION_QUALITY_NAMES[get_node("/root/VFXManager").evolution_quality],func(): pass)
-	quality.pressed.connect(func():
-		get_node("/root/VFXManager").set_evolution_quality((get_node("/root/VFXManager").evolution_quality+1)%3)
-		quality.text = "Efectos: "+get_node("/root/VFXManager").EVOLUTION_QUALITY_NAMES[get_node("/root/VFXManager").evolution_quality])
 	_action(roster,"LobbyRosterPeek","Plantel  ·  1 disponible",func(): show_roster.call_deferred())
 	refresh_loadout()
 
