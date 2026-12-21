@@ -64,6 +64,11 @@ func verify() -> void:
 	var local_body := Rect2(-88,-110,176,168)
 	var idle_hand: Vector2 = rig.command_hand_anchor(local_body)
 	var shoulder: Vector2 = rig.command_shoulder_anchor(local_body)
+	var source_arm: Array[Vector3] = rig.COMMAND_SOURCE
+	var fitted_arm: Array[Vector3] = rig.COMMAND_PROFILE
+	expect(source_arm.size() == fitted_arm.size() and source_arm.size() >= 10 and
+		fitted_arm[1].z > fitted_arm[8].z * 2.0 and fitted_arm.back().z < 1.2,
+		"Shoulder, sleeve, taper and glove retain a fitted contour from the original atlas.")
 	expect(idle_hand.x - shoulder.x > 35.0 and absf(idle_hand.y-shoulder.y) < 7.0,
 		"A continuous shoulder-to-hand layer projects forward at shoulder height.")
 	var idle_index: float = rig.command_finger_angle(kit.dorsal_shot_age)

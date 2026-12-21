@@ -3,12 +3,31 @@ extends Node2D
 const BURST_IDLE := preload("res://assets/characters/alise/sprites/alise_burst_idle_strip.png")
 const BURST_DASH := preload("res://assets/characters/alise/sprites/alise_burst_dash_strip.png")
 const HOVER_CELS := preload("res://assets/characters/alise/sprites/alise_burst_hover_strip.png")
-const COMMAND_ARM := preload("res://assets/crimson/command_gauntlet.svg")
-# Logical hover-atlas coordinates. The armor begins inside Alise's
-# shoulder, not at her waist; the raised elbow and palm are a single layer.
-const COMMAND_SHOULDER := Vector2(89.5, 54.0)
-const COMMAND_KNUCKLE := Vector2(132.0, 58.2)
-const COMMAND_ARM_SIZE := Vector2(47.0, 17.0)
+# Paired strip sections: original illustrated arm sampled from hover cel 0,
+# then fitted from pauldron to cuff to glove in the pointing pose. Each entry
+# is (left X, right X, Y) in the original logical 176x168 cel.
+const COMMAND_SOURCE: Array[Vector3] = [
+	Vector3(81.0,87.4,55.5), Vector3(79.9,88.0,58.6),
+	Vector3(79.1,87.3,62.0), Vector3(78.6,85.7,65.5),
+	Vector3(77.2,83.2,69.4), Vector3(76.3,81.4,73.0),
+	Vector3(74.1,79.9,77.0), Vector3(72.8,78.0,81.0),
+	Vector3(71.0,76.0,85.0), Vector3(70.0,74.8,88.1),
+	Vector3(68.8,74.1,91.2), Vector3(69.8,72.6,94.0)
+]
+# (X, Y, half-width). Nothing here follows firing age or the hover cell,
+# so the forearm does not pulse or straighten when the index moves.
+const COMMAND_PROFILE: Array[Vector3] = [
+	Vector3(87.7,61.2,3.70), Vector3(90.7,61.1,4.55),
+	Vector3(94.1,61.8,4.16), Vector3(98.0,62.7,3.42),
+	Vector3(102.1,63.4,2.85), Vector3(106.4,63.55,2.47),
+	Vector3(110.5,63.1,2.62), Vector3(114.4,62.45,2.45),
+	Vector3(118.0,61.7,1.90), Vector3(121.0,61.12,1.80),
+	Vector3(124.1,60.65,2.18), Vector3(126.5,60.3,0.96)
+]
+const COMMAND_SHOULDER := Vector2(87.7,61.2)
+const COMMAND_KNUCKLE := Vector2(125.0,59.6)
+const COMMAND_COLUMNS: Array[float] = [0.0, 0.17, 0.80, 1.0]
+const COMMAND_EDGE: Array[float] = [0.0, 1.0, 1.0, 0.0]
 const COMMAND_FINGER: Array[Vector2] = [
 	Vector2(-1.1, 1.8), Vector2(-1.3, 0.0), Vector2(1.0, -0.9),
 	Vector2(5.8, -0.68), Vector2(8.0, -0.16), Vector2(8.15, 0.69), Vector2(6.82, 1.1),
@@ -826,7 +845,6 @@ func command_shoulder_anchor(dest: Rect2) -> Vector2:
 
 func _draw_dorsal_command(dest: Rect2) -> void:
 	var px := dest.size / Vector2(176.0,168.0)
-	var anchor := command_shoulder_anchor(dest)
 	var age: float = burst_skills.dorsal_shot_age
 	# Mirroring happens on the Rig, so both gestures (and armor glints)
 	# follow facing without reading velocity or the animation frame.
@@ -835,18 +853,42 @@ func _draw_dorsal_command(dest: Rect2) -> void:
 	var finger := PackedVector2Array()
 	for point in COMMAND_FINGER:
 		finger.append(knuckle + point.rotated(angle)*px)
-	draw_colored_polygon(finger, Color("#67464d"))
+	draw_colored_polygon(finger, Color("#533039"))
 	var rim := finger.duplicate()
 	rim.append(finger[0])
-	draw_polyline(rim, Color("#3f2532"), 0.9, true)
+	draw_polyline(rim, Color("#321e2c"), 0.68, true)
 	draw_line(knuckle + Vector2(2.0,-0.23).rotated(angle)*px,
-		knuckle + Vector2(7.0,0.04).rotated(angle)*px, Color("#ca9774"), 0.88, true)
-	draw_texture_rect(COMMAND_ARM,Rect2(anchor,COMMAND_ARM_SIZE*px),false)
+		knuckle + Vector2(7.0,0.04).rotated(angle)*px, Color("#a77460"), 0.74, true)
+	_draw_command_arm_atlas(dest,px)
 	if age < 0.105:
 		var tip := knuckle + Vector2(9.3,-0.35).rotated(angle)*px
 		var glow := 1.0-smoothstep(0.025,0.105,age)
 		draw_circle(tip,3.5*px.x,Color(1,0.43,0.21,0.19*glow),true,-1,true)
 		draw_circle(tip,1.15*px.x,Color(1,0.86,0.53,0.82*glow),true,-1,true)
+
+func _draw_command_arm_atlas(dest: Rect2, px: Vector2) -> void:
+	var vertices := PackedVector2Array()
+	var uv := PackedVector2Array()
+	var tint := PackedColorArray()
+	var triangles := PackedInt32Array()
+	var cel := atlas_cel_rect(HOVER_CELS,0)
+	var atlas_size := HOVER_CELS.get_size()
+	for row in COMMAND_SOURCE.size():
+		var original := COMMAND_SOURCE[row]
+		var profile := COMMAND_PROFILE[row]
+		for col in COMMAND_COLUMNS.size():
+			var u := COMMAND_COLUMNS[col]
+			var at := Vector2(profile.x,profile.y + (u*2.0-1.0)*profile.z)
+			vertices.append(dest.position + at*px)
+			var sample := Vector2(lerpf(original.x,original.y,u),original.z)
+			uv.append((cel.position + sample*cel.size/Vector2(176.0,168.0))/atlas_size)
+			var root_blend := 0.16 if row == 0 else 1.0
+			tint.append(Color(1.0,1.0,1.0,COMMAND_EDGE[col]*root_blend))
+			if row > 0 and col > 0:
+				var idx := row*4+col
+				triangles.append_array(PackedInt32Array([idx-5,idx-1,idx,idx-5,idx,idx-4]))
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),triangles,
+		vertices,tint,uv,PackedInt32Array(),PackedFloat32Array(),HOVER_CELS.get_rid())
 
 func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2:
 	var above_hip := clampf((pelvis_y - local.y) / 35.0, 0.0, 1.0)
