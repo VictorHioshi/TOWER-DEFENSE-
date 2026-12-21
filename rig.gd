@@ -14,8 +14,8 @@ const COMMAND_SOURCE: Array[Vector3] = [
 	Vector3(71.0,76.0,85.0), Vector3(70.0,74.8,88.1),
 	Vector3(68.8,74.1,91.2), Vector3(69.8,72.6,94.0)
 ]
-# (X, Y, half-width). Nothing here follows firing age or the hover cell,
-# so the forearm does not pulse or straighten when the index moves.
+# Rest pose (X, Y, half-width) in the pointing sleeve. The elbow and
+# its adjoining segments flex independently of the world-facing gesture.
 const COMMAND_PROFILE: Array[Vector3] = [
 	Vector3(87.7,61.2,4.35), Vector3(90.7,61.2,5.82),
 	Vector3(94.1,61.95,5.54), Vector3(98.0,63.0,4.93),
@@ -882,9 +882,33 @@ func hover_life_warp(local: Vector2, phase_time: float) -> Vector2:
 	return shape + legs + silk
 
 func hover_command_shift(phase_time: float) -> Vector2:
-	# The original shoulder's motion is inherited as one rigid offset.
-	# All knuckles stay registered to the sleeve except the slight index cue.
+	# The sleeve root follows exactly the same deformation as the body.
 	return hover_life_warp(COMMAND_SHOULDER,phase_time)+travel_deform_at(COMMAND_SHOULDER)
+
+func command_arm_center(row: int, phase_time: float) -> Vector2:
+	var profile := COMMAND_PROFILE[row]
+	var center := Vector2(profile.x, profile.y)
+	# Ease to the elbow and back out before the wrist. The upper arm and
+	# bracer take opposite slopes, while the pauldron root and palm never
+	# change position. This is an idle breath, not weapon recoil.
+	var upper := smoothstep(90.7,106.4,profile.x)
+	var lower := 1.0-smoothstep(106.4,121.0,profile.x)
+	var breath := 0.5+0.5*sin(phase_time*3.2-1.01)
+	return center + Vector2(-0.85,4.15)*breath*upper*lower
+
+func command_arm_outline(row: int, fraction: float, phase_time: float) -> Vector2:
+	var profile := COMMAND_PROFILE[row]
+	var center := command_arm_center(row,phase_time)
+	var first := maxi(0,row-1)
+	var last := mini(COMMAND_PROFILE.size()-1,row+1)
+	var a := COMMAND_PROFILE[first]
+	var b := COMMAND_PROFILE[last]
+	var rest := Vector2(b.x-a.x,b.y-a.y)
+	var posed := command_arm_center(last,phase_time)-command_arm_center(first,phase_time)
+	# Rotate plate edges with the tangent change instead of flattening the
+	# upper arm or sliding the texture through a static silhouette.
+	var edge := Vector2(0.0,(fraction*2.0-1.0)*profile.z)
+	return center + edge.rotated(rest.angle_to(posed))
 
 func _draw_dorsal_command(dest: Rect2) -> void:
 	var px := dest.size / Vector2(176.0,168.0)
@@ -927,10 +951,9 @@ func _draw_command_arm_atlas(dest: Rect2, px: Vector2) -> void:
 	var atlas_size := HOVER_CELS.get_size()
 	for row in COMMAND_SOURCE.size():
 		var original := COMMAND_SOURCE[row]
-		var profile := COMMAND_PROFILE[row]
 		for col in COMMAND_COLUMNS.size():
 			var u := COMMAND_COLUMNS[col]
-			var at := Vector2(profile.x,profile.y + (u*2.0-1.0)*profile.z)
+			var at := command_arm_outline(row,u,hover_clock)
 			vertices.append(dest.position + at*px)
 			var sample := Vector2(lerpf(original.x,original.y,u),original.z)
 			uv.append((cel.position + sample*cel.size/Vector2(176.0,168.0))/atlas_size)

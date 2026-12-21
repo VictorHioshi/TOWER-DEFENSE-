@@ -87,6 +87,16 @@ func verify() -> void:
 	var hem_ripple: Vector2 = rig.hover_life_warp(Vector2(39.0,135.0),phases[1])-rig.hover_life_warp(Vector2(39.0,135.0),phases[0])
 	expect(breath.length() > 1.8 and not (hair_ripple-breath).is_zero_approx() and hem_ripple.length() > 2.0,
 		"The arm follows the shoulder while the hair and cape move on independent phases.")
+	var high := (1.01+PI*0.5)/3.2
+	var low := (1.01+PI*1.5)/3.2
+	expect(rig.command_arm_center(5,high).distance_to(rig.command_arm_center(5,low)) > 4.0,
+		"The elbow flexes relative to the torso while Alise holds the command pose.")
+	expect(rig.command_arm_outline(0,0.13,high).is_equal_approx(rig.command_arm_outline(0,0.13,low)) and
+		rig.command_arm_outline(11,0.86,high).is_equal_approx(rig.command_arm_outline(11,0.86,low)),
+		"The shoulder seam and pointing palm remain registered through the whole idle loop.")
+	expect(rig.command_arm_outline(3,0.13,high).distance_to(rig.command_arm_outline(3,0.86,high)) > 7.0 and
+		rig.command_arm_outline(6,0.13,high).x != rig.command_arm_outline(6,0.86,high).x,
+		"Armor keeps its painted width and rolls with the bracer instead of sliding as a strip.")
 	var resting_hand: Vector2 = rig.command_rest_hand_offset(Vector2(71.0,95.0))
 	expect(resting_hand.x < -4.0 and rig.command_rest_hand_offset(Vector2(85.0,61.0)).is_zero_approx(),
 		"The other hand opens away from the cape without moving its shoulder.")
