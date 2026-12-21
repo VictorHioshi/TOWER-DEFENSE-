@@ -109,6 +109,10 @@ func receive_hit(amount: int, source: Vector2 = Vector2.INF) -> void:
 		position = Vector2(400,500)
 		velocity = Vector2.ZERO
 		reset_physics_interpolation()
+		var respawn_camera := get_node_or_null("Camera2D") as Camera2D
+		if is_instance_valid(respawn_camera):
+			respawn_camera.snap_after_respawn()
+
 const WEAPON_NAMES := ["DOBLE PISTOLA","RIFLE","MAGNUM"]
 const WEAPON_INTERVALS := [0.24,0.12,0.48]
 func fixed_weapon_loadout() -> bool:

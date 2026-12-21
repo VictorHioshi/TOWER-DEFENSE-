@@ -30,6 +30,18 @@ func _ready() -> void:
 		limit_right = floori(world_terrain.to_global(Vector2(span.y,0.0)).x)
 		limit_smoothed = false
 
+func snap_after_respawn() -> void:
+	# Rebase both the smoothed target and the interpolated viewport samples.
+	# Ordinary camera lead and smoothing resume immediately after this cut.
+	position = Vector2(0.0,Y_ANCHOR)
+	var keep_smoothing := position_smoothing_enabled
+	position_smoothing_enabled = false
+	align()
+	reset_smoothing()
+	reset_physics_interpolation()
+	force_update_scroll()
+	position_smoothing_enabled = keep_smoothing
+
 func fit_shake(requested: Vector2) -> Vector2:
 	if not is_instance_valid(world_terrain):
 		return requested
