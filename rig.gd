@@ -444,13 +444,12 @@ func burst_airborne() -> bool:
 func _update_burst_attire(dt: float) -> void:
 	is_burst_form = is_instance_valid(burst_skills) and burst_skills.burst_left > 0.0
 	var needs_hover := is_hover_clip(sprite_state)
-	var in_aim := sprite_state == "ataque" or sprite_state.ends_with("_ataque")
 	var motion := clampf(absf(motor.get_real_velocity().x) / motor.SPEED, 0.0, 1.0)
 	hover_speed = lerpf(hover_speed, motion if needs_hover else 0.0, 1.0 - exp(-dt * 13.0))
 	var countersteer: bool = absf(motor.intent_axis) > 0.15 and motor.intent_axis * visual_facing < 0.0
 	var bank_target := (hover_speed * (0.92 if not countersteer else -0.64)) if needs_hover else 0.0
 	hover_bank = lerpf(hover_bank, bank_target, 1.0 - exp(-dt * 14.0))
-	var target := (17.5 if in_aim else 21.0) + hover_speed * 3.5 + sin(hover_clock*3.9)*3.1 if needs_hover else 0.0
+	var target := 21.0 + hover_speed * 3.5 + sin(hover_clock*3.9)*3.1 if needs_hover else 0.0
 	if is_burst_form and sprite_state == "dash":
 		# The colliding body still follows the original dash path. This air
 		# arc is solely presentation, shared verbatim with the afterimage.
@@ -794,10 +793,8 @@ func _recoil_profile(local: Vector2, kick: float, pelvis_y: float, weapon: int, 
 			return -(Vector2(1.09, 1.15) * hand + Vector2(0.45,0.16) * chest) * kick
 
 func dorsal_gesture_strength() -> float:
-	if not is_burst_form or not is_instance_valid(burst_skills):
-		return 0.0
-	var age: float = burst_skills.dorsal_shot_age
-	return lerpf(0.30,1.0,smoothstep(0.0,0.044,age)) * (1.0-smoothstep(0.075,0.205,age))
+	# A sustained command pose, not a second recoil animation.
+	return 1.0 if is_hover_clip(sprite_state) else 0.0
 
 func _dorsal_arm_lift(local: Vector2) -> Vector2:
 	# Only the leading forearm carries this deformation; face, hips and
@@ -812,7 +809,7 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 	var above_hip := clampf((pelvis_y - local.y) / 35.0, 0.0, 1.0)
 	var shoulder := above_hip * lerpf(1.0, 0.55, smoothstep(36.0, 58.0, pelvis_y - local.y))
 	var result := local + _weapon_recoil_at(local, kick, pelvis_y) + _fit_gait_head(local)
-	if has_cast_deformation():
+	if has_cast_deformation() and not is_hover_clip(sprite_state):
 		var layering := 0.62 if has_cast() and cast_clip != &"reticula" else 1.0
 		var action := cast_motion() + reticle_recoil_motion() * layering
 		var arm := smoothstep(88.0, 151.0, local.x)
@@ -1015,7 +1012,8 @@ func _draw() -> void:
 		_draw_recoil_pose(tex,dest,atlas_cel_rect(tex,phase_cel),Vector2.ZERO,94.0,false)
 		if dorsal_gesture_strength() > 0.015:
 			var hand := dest.position + recoil_warp(Vector2(109,91),0.0) / Vector2(176,168)*dest.size
-			var gain := dorsal_gesture_strength()
+			var age: float = burst_skills.dorsal_shot_age
+			var gain := 0.25 + 0.75 * (1.0-smoothstep(0.065,0.17,age))
 			draw_circle(hand,8.0*gain,Color(1.0,0.29,0.21,gain*0.22),true,-1,true)
 			draw_arc(hand,4.7,hover_clock*12.0,hover_clock*12.0+PI*1.12,12,Color(1.0,0.84,0.47,gain*0.76),1.1,true)
 		return

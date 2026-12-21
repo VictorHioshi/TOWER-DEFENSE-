@@ -50,6 +50,19 @@ func verify() -> void:
 	var right: Transform2D = kit.dorsal_cannon_pose(1.0)
 	expect(left.origin.x > player.global_position.x and right.origin.x < player.global_position.x,"Dorsal placement mirrors to rear shoulder.")
 	expect(is_equal_approx(left.origin.y,right.origin.y),"Both facings have the same height.")
+	for form in range(3):
+		player.weapon = form
+		for direction in [-1.0,1.0]:
+			var main_at: Vector2 = kit.dorsal_cannon_pose(direction).origin
+			var rear: Vector2 = kit.cannon_pose(0,direction).origin
+			var front: Vector2 = kit.cannon_pose(1,direction).origin
+			expect((rear.x-main_at.x)*direction < -23.0 and (front.x-main_at.x)*direction > 23.0,
+				"The dorsal cannon sits between the upper flanking supports in both facings.")
+			expect(main_at.y - maxf(rear.y,front.y) > 49.0,
+				"Both support cannons have clearance above the central ray.")
+	player.weapon = 0
+	var idle_hand: Vector2 = rig._dorsal_arm_lift(Vector2(109,91))
+	expect(idle_hand.y < -12.0 and rig.dorsal_gesture_strength() == 1.0,"Alise holds her empty hand up before the shot.")
 	enemy.global_position.x = player.global_position.x + 235.0
 	var hp: int = enemy.hp
 	player.facing = 1.0
@@ -67,9 +80,12 @@ func verify() -> void:
 	expect(main.global_position.is_equal_approx(player.global_position+Vector2(40,-25)),"Original flat collision lane unchanged.")
 	expect(int(main._resolved_damage) >= base and main.damage_override == 0 and main.damage_kind == &"physical" and is_equal_approx(player.attack_duration,player.WEAPON_INTERVALS[0]),"Existing damage profile and cadence are used.")
 	await frames(4)
-	expect(rig.dorsal_gesture_strength() > 0.5 and not rig.uses_cast_sprite(),"Accepted shot lifts the empty hand.")
+	expect(rig._dorsal_arm_lift(Vector2(109,91)).is_equal_approx(idle_hand) and not rig.uses_cast_sprite(),
+		"Firing keeps the command pose unchanged.")
 	await frames(42)
 	expect(enemy.hp < hp,"Visible ray and escorts still deliver real damage.")
+	expect(rig._dorsal_arm_lift(Vector2(109,91)).is_equal_approx(idle_hand),
+		"The raised hand stays held between shots and after recoil.")
 	enemy.global_position.x = 1700
 	player.facing = -1.0
 	player.touch_jump = true

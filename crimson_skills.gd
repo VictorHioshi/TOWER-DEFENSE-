@@ -140,8 +140,8 @@ func dorsal_cannon_pose(direction: float) -> Transform2D:
 	var rig := motor.get_node_or_null("Rig") as Node2D
 	var lift := 0.0 if rig == null else float(rig.get("burst_hover_offset"))
 	var upright: float = 13.0 if motor.is_crouching else 0.0
-	var body: Vector2 = motor.global_position + Vector2(-55.0 * direction,
-		-62.0-lift*0.55+upright+sin(dorsal_clock*5.0)*3.5)
+	var body: Vector2 = motor.global_position + Vector2(-35.0 * direction,
+		-62.0-lift*0.72+upright+sin(dorsal_clock*5.0)*3.5)
 	var pose := Transform2D(-0.045*direction,Vector2(direction,1.0),0.0,body)
 	var live := direction == dorsal_direction and dorsal_shot_age < 0.20
 	if live:
@@ -178,8 +178,8 @@ func cannon_pose(index: int, direction: float) -> Transform2D:
 	var rig := motor.get_node_or_null("Rig") as Node2D
 	if rig != null and motor.state != &"dash":
 		lift = float(rig.get("burst_hover_offset"))
-	var side := lerpf(-57.0, 45.0, f) + (4.0 if form == 1 else 0.0)
-	var at: Vector2 = motor.global_position + Vector2(side * direction, -72.0 - f * 29.0 + bob - lift * 0.72)
+	var side := lerpf(-70.0, 55.0, f) + (4.0 if form == 1 else 0.0)
+	var at: Vector2 = motor.global_position + Vector2(side * direction, -129.0 - f * 22.0 + bob - lift * 0.72)
 	return Transform2D((-0.11 + 0.09 * f) * direction, Vector2(direction, 1.0), 0.0, at)
 
 func cannon_nozzle(index: int, direction: float) -> Vector2:
