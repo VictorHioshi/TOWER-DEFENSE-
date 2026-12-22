@@ -27,7 +27,14 @@
 			border: 1px solid #b77b7c; border-radius: 9px; color: #ffeacb; background: #191122df;
 			cursor: pointer; font: 650 12px system-ui, sans-serif; touch-action: manipulation;
 		}
-		#fullscreen:focus-visible { outline: 2px solid #ffe3a6; outline-offset: 2px; }
+		#quality {
+			position: absolute; z-index: 4; bottom: 7px; left: calc(50% + 94px);
+			display: inline-flex; align-items: center; justify-content: center; height: 44px;
+			padding: 0 9px; border: 1px solid #a97a7a; border-radius: 9px;
+			color: #ffeacb; background: #191122df; font: 650 11px system-ui,sans-serif;
+			cursor: pointer; touch-action: manipulation;
+		}
+		#quality:focus-visible, #fullscreen:focus-visible { outline: 2px solid #ffe3a6; outline-offset: 2px; }
 		#fullscreen[aria-pressed="true"] { width: 44px; justify-content: center; opacity: .62; }
 		#fullscreen[aria-pressed="true"] span { display: none; }
 		#fullscreen svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.65; }
@@ -37,7 +44,7 @@
 		#rotate { display: none; top: 55px; }
 		#notice { bottom: 58px; font-weight: 500; }
 		[hidden] { display: none !important; }
-		@media (orientation:portrait) and (pointer:coarse) { #rotate { display: block; width: max-content; } }
+		@media (orientation:portrait) and (pointer:coarse) { #rotate { display: block; width: max-content; } #quality { left:auto; right: 8px; } }
 	</style>
 	$GODOT_HEAD_INCLUDE
 </head>
@@ -52,6 +59,7 @@
 		<button type="button" id="fullscreen" aria-label="Pantalla completa" aria-pressed="false" hidden>
 			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg><span>Pantalla completa</span>
 		</button>
+		<button type="button" id="quality" aria-label="Calidad gráfica" hidden>Auto</button>
 		<noscript>Activa JavaScript para jugar.</noscript>
 	</main>
 	<script src="$GODOT_URL"></script>
@@ -62,21 +70,76 @@
 	const fullscreen = document.getElementById('fullscreen');
 	const notice = document.getElementById('notice');
 	const touchPhone = matchMedia('(pointer: coarse)');
+	// Secondary detection covers Android/iOS with an attached mouse or a desktop UA.
+	const mobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+		(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+	const isMobile = () => touchPhone.matches || mobileDevice;
+	const quality = document.getElementById('quality');
+	const modes = ['auto','fast','hd'];
+	let mode = 'auto';
+	try { const saved = localStorage.getItem('drearia-mobile-quality-v1'); if (modes.includes(saved)) mode = saved; } catch {}
+	let autoFast = false;
+	let gameReady = false;
 	let noticeTimer = 0;
 	let resizePending = false;
-	// Keep a native 2560×1440 desktop buffer instead of stretching 1920×1080.
-	// The narrower mobile budget remains capped for tall/high-DPR phones.
-	function bufferSize(width, height, ratio, touch) {
-		const pixelBudget = touch ? 2450000 : 5750000;
-		const longEdge = touch ? 1920 : 3200;
-		const scale = Math.min(2, Math.max(1, ratio || 1),
-			Math.sqrt(pixelBudget / (width * height)), longEdge / Math.max(width, height));
+	// Keep desktop fidelity; mobile must not fill up to 2.45 million pixels
+	// during every transparent VFX pass. Profiles never change world logic.
+	function bufferSize(width, height, ratio, touch, profile = 'auto') {
+		const budget = touch ? (profile === 'hd' ? [2450000,1920,2] :
+			(profile === 'fast' ? [650000,1024,1.25] : [1000000,1280,1.5])) :
+			[5750000,3200,2];
+		const scale = Math.min(budget[2], Math.max(1, ratio || 1),
+			Math.sqrt(budget[0] / (width * height)), budget[1] / Math.max(width, height));
 		return [Math.max(2, Math.round(width * scale)), Math.max(2, Math.round(height * scale))];
 	}
+	function actualProfile() { return mode === 'auto' && autoFast ? 'fast' : mode; }
+	function updateQuality() {
+		quality.hidden = !gameReady || !isMobile();
+		quality.textContent = mode === 'hd' ? 'HD' : mode === 'fast' ? 'Fluido' :
+			(autoFast ? 'Auto · Fluido' : 'Auto');
+		quality.title = 'Calidad gráfica móvil: ' + quality.textContent;
+		quality.setAttribute('aria-label',quality.title + '. Toca para cambiar.');
+	}
+	quality.addEventListener('click', () => {
+		mode = modes[(modes.indexOf(mode)+1) % modes.length];
+		autoFast = false;
+		try { localStorage.setItem('drearia-mobile-quality-v1',mode); } catch {}
+		resetSample();
+		updateQuality(); scheduleResize(); canvas.focus({preventScroll:true});
+		hint(mode === 'hd' ? 'HD: mayor nitidez, más carga.' : mode === 'fast' ?
+			'Fluido: menos píxeles, mismos efectos y controles.' : 'Auto: ajusta la resolución si baja la fluidez.');
+	});
+	// Observe frame delivery only while visible; lower once, never oscillate.
+	let lastFrame = 0, sampled = 0, elapsed = 0, slowWindows = 0, warmUntil = 0;
+	function resetSample() {
+		lastFrame = 0; sampled = 0; elapsed = 0; slowWindows = 0;
+		warmUntil = performance.now()+5000;
+	}
+	function nextSlowWindow(previous, frames, milliseconds) {
+		return milliseconds > 0 && frames*1000/milliseconds < 42 ? previous+1 : 0;
+	}
+	function observeFrame(now) {
+		if (!gameReady || !isMobile() || mode !== 'auto' || autoFast || document.hidden || now < warmUntil) {
+			lastFrame = 0; sampled = 0; elapsed = 0; slowWindows = 0;
+		} else {
+			if (lastFrame > 0) {
+				const dt = now-lastFrame;
+				if (dt > 0 && dt < 1000) { elapsed += dt; sampled++; }
+				if (elapsed >= 2500) {
+					slowWindows = nextSlowWindow(slowWindows,sampled,elapsed);
+					sampled = 0; elapsed = 0;
+					if (slowWindows >= 3) { autoFast = true; updateQuality(); scheduleResize(); }
+				}
+			}
+			lastFrame = now;
+		}
+		requestAnimationFrame(observeFrame);
+	}
+	document.addEventListener('visibilitychange',resetSample);
 	function resizeCanvas() {
 		const box = stage.getBoundingClientRect();
 		if (box.width < 2 || box.height < 2) return;
-		const [width, height] = bufferSize(box.width, box.height, window.devicePixelRatio, touchPhone.matches);
+		const [width, height] = bufferSize(box.width, box.height, window.devicePixelRatio, isMobile(), actualProfile());
 		if (canvas.width !== width) canvas.width = width;
 		if (canvas.height !== height) canvas.height = height;
 	}
@@ -89,7 +152,7 @@
 	if (typeof ResizeObserver === 'function') new ResizeObserver(scheduleResize).observe(stage);
 	window.addEventListener('resize', scheduleResize);
 	window.visualViewport?.addEventListener('resize', scheduleResize);
-	touchPhone.addEventListener?.('change', scheduleResize);
+	touchPhone.addEventListener?.('change', () => { updateQuality(); resetSample(); scheduleResize(); });
 	const fullElement = () => document.fullscreenElement || document.webkitFullscreenElement;
 	function updateFullscreen() {
 		const state = Boolean(fullElement());
@@ -148,8 +211,12 @@
 		engine.startGame({canvas, canvasResizePolicy: 0, onProgress(done,total) {
 			if (total > 0) { progress.max = total; progress.value = done; }
 		}}).then(() => {
+			gameReady = true;
 			status.hidden = true;
 			fullscreen.hidden = false;
+			resetSample();
+			updateQuality();
+			requestAnimationFrame(observeFrame);
 			document.getElementById('rotate').hidden = false;
 			updateFullscreen();
 		}).catch(fail);
