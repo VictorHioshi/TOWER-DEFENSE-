@@ -474,14 +474,21 @@ func burst_at(at: Vector2,d: float) -> void:
 			var u := fposmod(ticks*1.5 + float(i)*0.2,1.0)
 			var spark := feet + Vector2(sin(ticks*2.0+i*2.2)*22.0, -6.0-u*(hover_lift+9.0))
 			draw_circle(spark,1.45,Color(GOLD,suspension*entry*sin(u*PI)*0.68),true,-1,true)
-	# Subtle afterglow behind the hair, two deliberately asymmetric flame paths.
-	for i in range(6):
-		var offset := float(i)
-		var flap := sin(ticks * 11.0 + offset * 0.96)
-		var points := PackedVector2Array([hair+Vector2(offset*(-3.3)*body_dir,offset*1.8),
-			hair+Vector2((-21.0-offset*5.2-speed*7.0)*body_dir,17.0+offset*2.7+flap*3),
-			hair+Vector2((-35.0-offset*7.0-speed*21.0)*body_dir,8.0+offset*6.7+flap*7)])
-		aura_line(points, GOLD if i%3 == 0 else ORANGE,entry * (0.16+0.03*offset) * (1.0-air_flame*0.60),2.2)
+	# Flames are attached to the hem, not an outline or floating strips.
+	var hot := entry * (1.0-air_flame*0.88)
+	if hot > 0.02:
+		for i in range(3):
+			var f := float(i)
+			var u := fposmod(ticks * (2.45 + f*0.26) + f*0.34,1.0)
+			var rise := sin(u*PI)
+			var root := at + Vector2((-11.0-f*6.3)*body_dir,24.0-f*4.0-hover_lift)
+			var flicker := sin(ticks*10.2+f*2.2)
+			var height := (27.0+f*6.0)*rise
+			var lean := (-15.0-f*6.0-speed*13.0)*body_dir
+			var width := (8.0-f*0.9)*rise
+			_burst_flame_tongue(root,height,lean,flicker,width,Color(EMBER,hot*rise*0.9))
+			_burst_flame_tongue(root,height*0.78,lean*0.69,flicker,width*0.64,Color(ORANGE,hot*rise*0.94))
+			_burst_flame_tongue(root,height*0.46,lean*0.44,flicker,width*0.28,Color(GOLD,hot*rise*0.90))
 	if air_flame > 0.001:
 		_draw_air_flames(at, body_dir, speed, entry * air_flame)
 	# The planted ring never travels up with her. It comes back as the
@@ -505,6 +512,23 @@ func burst_at(at: Vector2,d: float) -> void:
 		var visible_ink := entry*suspension*(1.0-air_flame)*_floor_decor(feet,56.0)
 		_draw_burst_orbit(orbit_at, body_dir, visible_ink, pulse)
 	_draw_cannons(d)
+
+func _burst_flame_tongue(root: Vector2, height: float, lean: float, flicker: float, width: float, ink: Color) -> void:
+	if height < 1.5 or width < 0.5 or ink.a < 0.02:
+		return
+	var left := PackedVector2Array()
+	var right := PackedVector2Array()
+	for i in range(9):
+		var u := float(i)/8.0
+		var edge := width * lerpf(0.64,1.0,sin(u*PI)) * pow(1.0-u,0.82)
+		var sx := lean * u * u + sin(TAU*u) * flicker * u * width * 0.85
+		var middle := root + Vector2(sx,-height*u)
+		left.append(middle-Vector2(edge,0))
+		if i < 8:
+			right.append(middle+Vector2(edge,0))
+	right.reverse()
+	left.append_array(right)
+	draw_colored_polygon(left,ink)
 
 func _draw_burst_orbit(center: Vector2, d: float, ink: float, pulse: float) -> void:
 	if ink < 0.015:

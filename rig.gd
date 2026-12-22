@@ -3,41 +3,9 @@ extends Node2D
 const BURST_IDLE := preload("res://assets/characters/alise/sprites/alise_burst_idle_strip.png")
 const BURST_DASH := preload("res://assets/characters/alise/sprites/alise_burst_dash_strip.png")
 const HOVER_CELS := preload("res://assets/characters/alise/sprites/alise_burst_hover_strip.png")
-# Paired strip sections: original illustrated arm sampled from hover cel 0,
-# then fitted from pauldron to cuff to glove in the pointing pose. Each entry
-# is (left X, right X, Y) in the original logical 176x168 cel.
-const COMMAND_SOURCE: Array[Vector3] = [
-	Vector3(81.0,87.4,55.5), Vector3(79.9,88.0,58.6),
-	Vector3(79.1,87.3,62.0), Vector3(78.6,85.7,65.5),
-	Vector3(77.2,83.2,69.4), Vector3(76.3,81.4,73.0),
-	Vector3(74.1,79.9,77.0), Vector3(72.8,78.0,81.0),
-	Vector3(71.0,76.0,85.0), Vector3(70.0,74.8,88.1),
-	Vector3(68.8,74.1,91.2), Vector3(69.8,72.6,94.0)
-]
-# Rest pose (X, Y, half-width) in the pointing sleeve. The elbow and
-# its adjoining segments flex independently of the world-facing gesture.
-const COMMAND_PROFILE: Array[Vector3] = [
-	Vector3(94.3,62.3,4.8), Vector3(97.4,62.80,5.15),
-	Vector3(100.2,63.15,4.91), Vector3(103.3,63.42,4.42),
-	Vector3(106.1,63.77,3.94), Vector3(109.0,63.70,3.47),
-	Vector3(112.2,63.02,4.08), Vector3(115.0,62.40,3.72),
-	Vector3(117.6,61.82,3.08), Vector3(120.25,61.4,2.52),
-	Vector3(122.9,60.9,2.48), Vector3(125.25,60.8,2.03)
-]
-const COMMAND_SHOULDER := Vector2(94.3,62.3)
-const COMMAND_KNUCKLE := Vector2(126.0,60.1)
-const COMMAND_COLUMNS: Array[float] = [0.0, 0.13, 0.86, 1.0]
-const COMMAND_EDGE: Array[float] = [0.0, 1.0, 1.0, 0.0]
-# One gauntlet silhouette: cuff, palm, index and the tucked fingers.
-# Animating the end of the index leaves its root part of the glove.
-const COMMAND_GLOVE: Array[Vector2] = [
-	Vector2(-3.15,-1.20), Vector2(-0.85,-1.96), Vector2(1.05,-1.76),
-	Vector2(3.25,-1.60), Vector2(4.92,-1.31), Vector2(5.62,-0.95),
-	Vector2(5.43,-0.43), Vector2(4.83,-0.25), Vector2(2.95,-0.58),
-	Vector2(2.14,-0.44), Vector2(2.82,0.20), Vector2(3.05,0.96),
-	Vector2(2.71,1.56), Vector2(2.03,1.68), Vector2(1.54,1.31),
-	Vector2(0.76,1.66), Vector2(-0.50,1.95), Vector2(-1.60,1.62), Vector2(-2.85,1.43)
-]
+const BURST_COMMAND := preload("res://assets/characters/alise/sprites/alise_burst_command_strip.png")
+const COMMAND_RAISE_DELAY := 0.67
+const COMMAND_RAISE_END := 0.91
 const COMMAND_REST_CUTS: Array[Rect2] = [
 	Rect2(57.0,76.0,12.0,16.0), Rect2(75.0,81.0,7.0,20.0), Rect2(68.0,92.0,7.0,15.0)
 ]
@@ -846,17 +814,6 @@ func dorsal_gesture_strength() -> float:
 	# A sustained command pose, not a second recoil animation.
 	return 1.0 if is_hover_clip(sprite_state) else 0.0
 
-func command_finger_angle(age: float) -> float:
-	# One subtle knuckle flick; the wrist, forearm and palm never recoil.
-	var flick := smoothstep(0.0,0.030,age)*(1.0-smoothstep(0.046,0.117,age))
-	return 0.035 - flick * 0.095
-
-func command_hand_anchor(dest: Rect2) -> Vector2:
-	return dest.position + COMMAND_KNUCKLE * dest.size / Vector2(176.0,168.0)
-
-func command_shoulder_anchor(dest: Rect2) -> Vector2:
-	return dest.position + COMMAND_SHOULDER * dest.size / Vector2(176.0,168.0)
-
 func hover_life_warp(local: Vector2, phase_time: float) -> Vector2:
 	if not is_hover_clip(sprite_state):
 		return Vector2.ZERO
@@ -878,87 +835,19 @@ func hover_life_warp(local: Vector2, phase_time: float) -> Vector2:
 	silk += Vector2(sin(slow*1.22-local.y*0.052-0.8)*6.3,cos(slow*1.36-local.x*0.065-0.5)*3.8)*hem
 	return shape + legs + silk
 
-func hover_command_shift(phase_time: float) -> Vector2:
-	# The sleeve root follows exactly the same deformation as the body.
-	return hover_life_warp(COMMAND_SHOULDER,phase_time)+travel_deform_at(COMMAND_SHOULDER)+silk_deform_at(COMMAND_SHOULDER)
-
-func command_arm_center(row: int, phase_time: float) -> Vector2:
-	var profile := COMMAND_PROFILE[row]
-	var center := Vector2(profile.x, profile.y)
-	# Ease to the elbow and back out before the wrist. The upper arm and
-	# bracer take opposite slopes, while the pauldron root and palm never
-	# change position. This is an idle breath, not weapon recoil.
-	var upper := smoothstep(97.4,109.0,profile.x)
-	var lower := 1.0-smoothstep(109.0,119.5,profile.x)
-	var breath := 0.5+0.5*sin(phase_time*3.2-1.01)
-	return center + Vector2(-0.33,1.22)*breath*upper*lower
-
-func command_arm_outline(row: int, fraction: float, phase_time: float) -> Vector2:
-	var profile := COMMAND_PROFILE[row]
-	var center := command_arm_center(row,phase_time)
-	var first := maxi(0,row-1)
-	var last := mini(COMMAND_PROFILE.size()-1,row+1)
-	var a := COMMAND_PROFILE[first]
-	var b := COMMAND_PROFILE[last]
-	var rest := Vector2(b.x-a.x,b.y-a.y)
-	var posed := command_arm_center(last,phase_time)-command_arm_center(first,phase_time)
-	# Rotate plate edges with the tangent change instead of flattening the
-	# upper arm or sliding the texture through a static silhouette.
-	var edge := Vector2(0.0,(fraction*2.0-1.0)*profile.z)
-	return center + edge.rotated(rest.angle_to(posed))
-
-func command_glove_point(point: Vector2, angle: float) -> Vector2:
-	var joint := Vector2(1.05,-1.10)
-	var tip_blend := smoothstep(1.10,5.60,point.x) if point.y <= -0.30 else 0.0
-	return point.lerp(joint + (point-joint).rotated(angle),tip_blend)
-
-func _draw_dorsal_command(dest: Rect2) -> void:
-	var px := dest.size / Vector2(176.0,168.0)
-	dest.position += hover_command_shift(hover_clock)*px
-	_draw_command_arm_atlas(dest,px)
-	var knuckle := command_hand_anchor(dest)
-	var angle := command_finger_angle(burst_skills.dorsal_shot_age)
-	var glove := PackedVector2Array()
-	for point in COMMAND_GLOVE:
-		glove.append(knuckle + command_glove_point(point,angle)*px)
-	draw_colored_polygon(glove, Color("#51333a"))
-	var rim := glove.duplicate()
-	rim.append(glove[0])
-	draw_polyline(rim, Color("#2b1d29"), 0.54*px.x, true)
-	draw_polyline(PackedVector2Array([
-		knuckle + Vector2(-2.3,-0.58)*px,
-		knuckle + Vector2(-0.60,-1.18)*px,
-		knuckle + command_glove_point(Vector2(1.50,-1.20),angle)*px,
-		knuckle + command_glove_point(Vector2(4.38,-0.94),angle)*px,
-	]), Color("#b68978"), 0.48*px.x, true)
-	draw_polyline(PackedVector2Array([
-		knuckle + Vector2(0.33,0.53)*px,
-		knuckle + Vector2(1.55,0.42)*px,
-		knuckle + Vector2(2.06,0.98)*px,
-	]), Color("#2e2029"), 0.46*px.x, true)
-
-func _draw_command_arm_atlas(dest: Rect2, px: Vector2) -> void:
-	var vertices := PackedVector2Array()
-	var uv := PackedVector2Array()
-	var tint := PackedColorArray()
-	var triangles := PackedInt32Array()
-	var cel := atlas_cel_rect(HOVER_CELS,0)
-	var atlas_size := HOVER_CELS.get_size()
-	for row in COMMAND_SOURCE.size():
-		var original := COMMAND_SOURCE[row]
-		for col in COMMAND_COLUMNS.size():
-			var u := COMMAND_COLUMNS[col]
-			var at := command_arm_outline(row,u,hover_clock)
-			vertices.append(dest.position + at*px)
-			var sample := Vector2(lerpf(original.x,original.y,u),original.z)
-			uv.append((cel.position + sample*cel.size/Vector2(176.0,168.0))/atlas_size)
-			var root_blend := 0.16 if row == 0 else 1.0
-			tint.append(Color(1.0,1.0,1.0,COMMAND_EDGE[col]*root_blend))
-			if row > 0 and col > 0:
-				var idx := row*4+col
-				triangles.append_array(PackedInt32Array([idx-5,idx-1,idx,idx-5,idx,idx-4]))
-	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),triangles,
-		vertices,tint,uv,PackedInt32Array(),PackedFloat32Array(),HOVER_CELS.get_rid())
+func burst_command_atlas_cel(phase: int, burst_age: float, shot_age: float) -> int:
+	var body := posmod(phase,4)
+	if burst_age < COMMAND_RAISE_DELAY:
+		return -1 # Original unarmed pose during the cut-in.
+	if burst_age < COMMAND_RAISE_END:
+		var raise_progress := (burst_age-COMMAND_RAISE_DELAY)/(COMMAND_RAISE_END-COMMAND_RAISE_DELAY)
+		return 4 + clampi(int(raise_progress*4.0),0,3)
+	# Use complete cels, with only the index phalanges changing on fire.
+	if shot_age >= 0.018 and shot_age < 0.057:
+		return 8 + body
+	if shot_age < 0.11:
+		return 12 + body
+	return body
 
 func command_rest_hand_offset(local: Vector2) -> Vector2:
 	if not is_hover_clip(sprite_state):
@@ -1173,12 +1062,12 @@ func _draw() -> void:
 	var tex: Texture2D = body_atlas_for(sprite_state)
 	if hovered:
 		var phase_cel := _hover_frame(walk_active)
-		# First four frames are the unarmed hover. The second half of the
-		# atlas has a painted pistol; Burst no longer presents those cels.
-		# The pointing arm replaces the far arm. Draw it behind the torso:
-		# the chest occludes its root and the painted near hand stays free.
-		_draw_dorsal_command(dest)
-		_draw_recoil_pose(tex,dest,atlas_cel_rect(tex,phase_cel),Vector2.ZERO,94.0,false)
+		var gesture_cel := burst_command_atlas_cel(phase_cel, burst_skills.burn_elapsed, burst_skills.dorsal_shot_age)
+		var command_tex := BURST_COMMAND if gesture_cel >= 0 else HOVER_CELS
+		var cel := gesture_cel if gesture_cel >= 0 else phase_cel
+		# The far pauldron, sleeve, wrist and glove are baked into the same
+		# full-body cel. The body, hair and cloth still use the live mesh.
+		_draw_recoil_pose(command_tex,dest,atlas_cel_rect(command_tex,cel),Vector2.ZERO,94.0,false)
 		return
 	if is_burst_form and sprite_state.ends_with("_ataque"):
 		# Do not show the painted weapons in airborne/crouched aim cels.

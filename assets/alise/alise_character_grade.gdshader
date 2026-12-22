@@ -2,7 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 
 // The ordinary grade does not sample any neighbors. Only the Burst hover atlas
-// gets a restrained detail pass; the gauntlet and primitive VFX do not.
+// gets a restrained detail pass; primitive VFX do not.
 uniform bool command_detail = false;
 void fragment() {
 	vec3 art = COLOR.rgb;
@@ -15,14 +15,7 @@ void fragment() {
 		float interior = smoothstep(0.63,0.98,COLOR.a);
 		art = clamp(art + clamp(art-mean,vec3(-0.11),vec3(0.11)) * 0.44 * interior, 0.0, 1.0);
 		COLOR.a *= mix(0.72,1.0,smoothstep(0.13,0.74,COLOR.a));
-		// Isolate the painted far arm across the four hover cels. A sloped,
-		// feathered boundary keeps the edge of the red cape continuous.
-		vec2 cel = vec2(fract(UV.x * 8.0) * 176.0, UV.y * 168.0);
-		float edge = 96.8 + max(0.0,cel.y-76.0)*0.39
-			+ max(0.0,cel.y-91.0)*0.32;
-		float trim = smoothstep(edge-0.45,edge+0.65,cel.x)
-			* smoothstep(67.0,72.0,cel.y) * (1.0-smoothstep(99.0,101.0,cel.y));
-		COLOR.a *= 1.0-trim;
+
 	}
 	float y = dot(art, vec3(0.2126, 0.7152, 0.0722));
 	float shadow = smoothstep(0.045, 0.18, y) * (1.0 - smoothstep(0.33, 0.58, y));
