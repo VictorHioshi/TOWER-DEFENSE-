@@ -68,6 +68,22 @@ func verify() -> void:
 		v_min = minf(v_min,rig.burst_hover_offset)
 		v_max = maxf(v_max,rig.burst_hover_offset)
 	expect(v_max-v_min > 9.0 and player.is_on_floor(),"The hover has a visible lift cycle but the collision body stays grounded.")
+	var command_arm := preload("res://alise_command_arm.gd")
+	var stretch := command_arm.solve(0.0,100.0)
+	var charge := command_arm.solve(0.0,0.080)
+	var recovered := command_arm.solve(0.0,0.36)
+	expect(charge[1].distance_to(stretch[1]) > 1.5 and charge[2].distance_to(stretch[2]) < 0.4,
+		"The elbow articulates on fire without dragging the pointing wrist.")
+	for joints in [stretch,charge,recovered]:
+		expect(is_equal_approx(joints[0].distance_to(joints[1]),command_arm.A.length())
+			and is_equal_approx(joints[1].distance_to(joints[2]),command_arm.B.length()),
+			"Both painted arm segments retain their original length.")
+	expect(command_arm.bind(command_arm.WRIST+Vector2(6.0,0.0),charge).is_equal_approx(charge[2]-command_arm.WRIST),
+		"The palm translates with the wrist and cannot spin with the forearm.")
+	expect(command_arm.bind(Vector2(85.0,58.0),charge).is_zero_approx()
+		and command_arm.bind(Vector2(109.0,144.0),charge).is_zero_approx()
+		and recovered[1].is_equal_approx(stretch[1]),
+		"The face and boots stay isolated, and the arm settles back after the shot.")
 	var phase := 2
 	expect(rig.burst_command_atlas_cel(phase,0.3,100.0) == -1
 		and rig.burst_command_atlas_cel(phase,0.68,100.0) == 4

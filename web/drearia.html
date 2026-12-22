@@ -64,15 +64,19 @@
 	const touchPhone = matchMedia('(pointer: coarse)');
 	let noticeTimer = 0;
 	let resizePending = false;
-	// Use the safe-area box for both the CSS canvas and its physical drawing buffer.
-	// 2.45 MP / 1920 px bounds fill-rate on long DPR 3+ phone screens.
+	// Keep a native 2560×1440 desktop buffer instead of stretching 1920×1080.
+	// The narrower mobile budget remains capped for tall/high-DPR phones.
+	function bufferSize(width, height, ratio, touch) {
+		const pixelBudget = touch ? 2450000 : 5750000;
+		const longEdge = touch ? 1920 : 3200;
+		const scale = Math.min(2, Math.max(1, ratio || 1),
+			Math.sqrt(pixelBudget / (width * height)), longEdge / Math.max(width, height));
+		return [Math.max(2, Math.round(width * scale)), Math.max(2, Math.round(height * scale))];
+	}
 	function resizeCanvas() {
 		const box = stage.getBoundingClientRect();
 		if (box.width < 2 || box.height < 2) return;
-		const limit = Math.min(2, window.devicePixelRatio || 1,
-			Math.sqrt(2450000 / (box.width * box.height)), 1920 / Math.max(box.width, box.height));
-		const width = Math.max(2, Math.round(box.width * limit));
-		const height = Math.max(2, Math.round(box.height * limit));
+		const [width, height] = bufferSize(box.width, box.height, window.devicePixelRatio, touchPhone.matches);
 		if (canvas.width !== width) canvas.width = width;
 		if (canvas.height !== height) canvas.height = height;
 	}
@@ -85,6 +89,7 @@
 	if (typeof ResizeObserver === 'function') new ResizeObserver(scheduleResize).observe(stage);
 	window.addEventListener('resize', scheduleResize);
 	window.visualViewport?.addEventListener('resize', scheduleResize);
+	touchPhone.addEventListener?.('change', scheduleResize);
 	const fullElement = () => document.fullscreenElement || document.webkitFullscreenElement;
 	function updateFullscreen() {
 		const state = Boolean(fullElement());

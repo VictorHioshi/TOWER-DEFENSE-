@@ -6,6 +6,12 @@ const HOVER_CELS := preload("res://assets/characters/alise/sprites/alise_burst_h
 const BURST_COMMAND := preload("res://assets/characters/alise/sprites/alise_burst_command_strip.png")
 const COMMAND_RAISE_DELAY := 0.67
 const COMMAND_RAISE_END := 0.91
+const CommandArm := preload("res://alise_command_arm.gd")
+const COMMAND_JOINTS_MESH: Array[Rect2] = [
+	Rect2(91.0,50.0,7.0,6.0), Rect2(98.0,56.0,6.5,6.7),
+	Rect2(104.5,62.7,5.3,4.0), Rect2(109.8,66.7,4.6,5.3),
+	Rect2(115.0,53.0,4.25,7.0), Rect2(119.25,72.0,6.25,6.0)
+]
 const COMMAND_REST_CUTS: Array[Rect2] = [
 	Rect2(57.0,76.0,12.0,16.0), Rect2(75.0,81.0,7.0,20.0), Rect2(68.0,92.0,7.0,15.0)
 ]
@@ -847,10 +853,7 @@ func hover_life_warp(local: Vector2, phase_time: float) -> Vector2:
 	var hem := (1.0-smoothstep(42.0,79.0,local.x))*smoothstep(98.0,118.0,local.y)*(1.0-smoothstep(139.0,162.0,local.y))
 	var silk := Vector2(sin(slow*1.49-local.y*0.071)*5.8,cos(slow*1.52-local.x*0.068)*3.1)*hair
 	silk += Vector2(sin(slow*1.22-local.y*0.052-0.8)*6.3,cos(slow*1.36-local.x*0.065-0.5)*3.8)*hem
-	var elbow := smoothstep(98.0,108.0,local.x)*(1.0-smoothstep(109.0,123.0,local.x)) \
-		*smoothstep(53.0,59.0,local.y)*(1.0-smoothstep(66.0,72.0,local.y))
-	var bend := sin(slow-1.02)*1.05*elbow
-	return shape + legs + silk + Vector2(0.0,bend)
+	return shape + legs + silk
 
 func burst_command_atlas_cel(phase: int, burst_age: float, shot_age: float) -> int:
 	var body := posmod(phase,4)
@@ -940,8 +943,13 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 			rows = HandWeapon.cut_axis(rows,COMMAND_REST_CUTS,1)
 			columns = HandWeapon.cut_axis(columns,HOVER_MOTION_CUTS,0)
 			rows = HandWeapon.cut_axis(rows,HOVER_MOTION_CUTS,1)
-			columns = HandWeapon.cut_axis(columns,[Rect2(98.0,53.0,11.0,13.0),Rect2(109.0,59.0,14.0,13.0)],0)
-			rows = HandWeapon.cut_axis(rows,[Rect2(98.0,53.0,11.0,13.0),Rect2(109.0,59.0,14.0,13.0)],1)
+		var arm_strength := 0.0
+		var joints := PackedVector2Array()
+		if tex == BURST_COMMAND:
+			columns = HandWeapon.cut_axis(columns,COMMAND_JOINTS_MESH,0)
+			rows = HandWeapon.cut_axis(rows,COMMAND_JOINTS_MESH,1)
+			arm_strength = smoothstep(COMMAND_RAISE_END,COMMAND_RAISE_END+0.12,burst_skills.burn_elapsed)
+			joints = CommandArm.solve(hover_clock,burst_skills.dorsal_shot_age)
 
 		if compact:
 			columns = HandWeapon.cut_axis(columns,HandWeapon.RUN_RIFLE_MASK,0)
@@ -956,8 +964,13 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		for row in rows:
 			for col in columns:
 				var p := Vector2(col, maxf(0.0, row))
-				vertices.append(dest.position + recoil_warp(p, kick, pelvis_y) / logical_size * dest.size)
-				uv.append((source.position + p / logical_size * source.size) / tex_size)
+				var surface := recoil_warp(p,kick,pelvis_y)
+				if arm_strength > 0.0:
+					surface += CommandArm.bind(p,joints)*arm_strength
+				vertices.append(dest.position + surface / logical_size * dest.size)
+				# Half-texel inset keeps the atlas sampler from pulling color
+				# from the adjacent frame at high zoom or during mirroring.
+				uv.append((source.position + Vector2(0.5,0.5) + p / logical_size * (source.size-Vector2.ONE)) / tex_size)
 				colors.append(Color.WHITE)
 		var stride_count := columns.size()
 		for i in range(rows.size() - 1):
