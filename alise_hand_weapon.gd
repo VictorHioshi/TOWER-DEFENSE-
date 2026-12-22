@@ -1,8 +1,10 @@
 extends RefCounted
 ## Authored cosmetic attachments registered to Alise’s source cels. Grip pairs are
 ## measured in the same 176x168 cel frame used to present both atlases.
-const TEXTURES := [null, preload("res://assets/characters/alise/hand_rifle.svg"), preload("res://assets/characters/alise/hand_magnum.svg")]
-const BOXES := [Rect2(), Rect2(-21,-11,59,23), Rect2(-10,-9,35,16)]
+const PISTOL_A := preload("res://assets/characters/alise/magitech/pistol_a.png")
+const PISTOL_B := preload("res://assets/characters/alise/magitech/pistol_b.png")
+const TEXTURES := [PISTOL_A, preload("res://assets/characters/alise/magitech/rifle.png"), preload("res://assets/characters/alise/magitech/magnum.png")]
+const BOXES := [Rect2(-9,-9,31,19), Rect2(-17,-12,55,25), Rect2(-13,-12,38,24)]
 const MUZZLES := [20.0, 36.0, 23.0]
 
 # (x,y) where fingers close, (z,w) the center of the old barrel tip or
@@ -26,6 +28,22 @@ const CROUCH_READY := [
 	Vector4(109,96,122,107), Vector4(112,126,124,135), Vector4(112,125,124,134)]
 const CROUCH_AIM := [
 	Vector4(119,86,143,84), Vector4(107,68,131,54), Vector4(116,86,140,83)]
+
+# Distal painted barrel cuts only. The visible knuckles and wrists remain
+# in front of the new art, so swapping skins cannot invent a second hand.
+const HD_PISTOL_A_CUTS := {
+	0: [Rect2(116,87,23,37)], 3: [Rect2(141,24,35,24)],
+	4: [Rect2(141,22,35,24)], 6: [Rect2(126,83,32,35)]
+}
+const HD_PISTOL_B_CUTS := {
+	1: [Rect2(130,73,25,24)], 5: [Rect2(144,10,32,27)], 7: [Rect2(94,104,14,39)]
+}
+
+static func pistol_cuts(alternate: bool, cell: int) -> Array:
+	return (HD_PISTOL_B_CUTS if alternate else HD_PISTOL_A_CUTS).get(cell,[])
+
+static func pistol_texture(alternate: bool) -> Texture2D:
+	return PISTOL_B if alternate else PISTOL_A
 
 static func from_pair(pair: Vector4) -> Transform2D:
 	var grip := Vector2(pair.x,pair.y)

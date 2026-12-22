@@ -368,6 +368,22 @@ func stationary_point(local: Vector2, dimensions: Vector2) -> Vector2:
 		return base+beat*Vector2(f,1.0)*grounded*(0.78+lead*0.39)
 	return base
 
+func _magitech_pistol_pose(dimensions: Vector2, facing: float, alternate: bool) -> Transform2D:
+	var pair: Vector4 = (HandWeapon.HD_B if alternate else HandWeapon.HD_A)[body.frame]
+	if not alternate and body.frame == 0:
+		pair = Vector4(114.0,91.0,133.5,119.0)
+	var size := dimensions/Vector2(176,168)
+	var pivot := Vector2(dimensions.x*0.5,dimensions.y)
+	var grip_local := Vector2(pair.x,pair.y)*size-pivot
+	var tip_local := Vector2(pair.z,pair.w)*size-pivot
+	grip_local.x *= facing
+	tip_local.x *= facing
+	var grip := stationary_point(grip_local,dimensions)
+	var tip := stationary_point(tip_local,dimensions)
+	var x_axis := (tip-grip)/HandWeapon.MUZZLES[0]
+	var y_axis := -x_axis.orthogonal()*facing
+	return Transform2D(x_axis,y_axis,grip)
+
 func draw_standing_shot(canvas: Node2D) -> void:
 	if pose not in [Pose.ATTACK,Pose.IDLE,Pose.SKILL] or not body.visible:
 		return
@@ -381,11 +397,20 @@ func draw_standing_shot(canvas: Node2D) -> void:
 	var indices := PackedInt32Array()
 	var facing := -1.0 if body.flip_h else 1.0
 	var compact := pose == Pose.ATTACK and shot_weapon == 1 and body.animation == ATTACKS[1] and body.frame == UPRIGHT_AIM[1]
+	var alternate := body.animation == ATTACKS[1]
+	var use_pistol: bool = (pose == Pose.IDLE and motor.weapon == 0) or (pose == Pose.ATTACK and shot_weapon == 0)
+	var pistol_cuts := HandWeapon.pistol_cuts(alternate,body.frame) if pose in [Pose.ATTACK,Pose.IDLE] and body.animation in ATTACKS else []
+	var masks: Array[Rect2] = []
+	masks.assign(HandWeapon.HD_RIFLE_MASK if compact else pistol_cuts)
 	var columns := PackedFloat32Array(SHOT_MESH_X)
 	var rows := PackedFloat32Array(SHOT_MESH_Y)
-	if compact:
-		columns = HandWeapon.cut_axis(columns,HandWeapon.HD_RIFLE_MASK,0,176.0)
-		rows = HandWeapon.cut_axis(rows,HandWeapon.HD_RIFLE_MASK,1,168.0)
+	if not masks.is_empty():
+		columns = HandWeapon.cut_axis(columns,masks,0,176.0)
+		rows = HandWeapon.cut_axis(rows,masks,1,168.0)
+	if use_pistol and not pistol_cuts.is_empty():
+		canvas.draw_set_transform_matrix(_magitech_pistol_pose(dimensions,facing,alternate))
+		canvas.draw_texture_rect(HandWeapon.pistol_texture(alternate),HandWeapon.BOXES[0],false,body.modulate)
+		canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
 	for y: float in rows:
 		for x: float in columns:
 			var local := Vector2((x - 0.5)*dimensions.x*facing,(y - 1.0)*dimensions.y)
@@ -395,7 +420,7 @@ func draw_standing_shot(canvas: Node2D) -> void:
 	for y in range(rows.size()-1):
 		for x in range(row-1):
 			var center := Vector2((columns[x]+columns[x+1])*88.0,(rows[y]+rows[y+1])*84.0)
-			if compact and HandWeapon.is_masked(center, HandWeapon.HD_RIFLE_MASK):
+			if not masks.is_empty() and HandWeapon.is_masked(center,masks):
 				continue
 			var a := y * row + x
 			indices.append_array(PackedInt32Array([a,a+1,a+row+1,a,a+row+1,a+row]))
@@ -515,8 +540,11 @@ func _update_muzzle() -> void:
 	if shot_weapon > 0:
 		muzzle.position = body.transform * (_hd_weapon_pose(shot_clip, body.frame) * Vector2(HandWeapon.MUZZLES[shot_weapon],0))
 		return
-	var coord := _muzzle_pixel(shot_clip, body.frame)
 	var size := frames.get_frame_texture(shot_clip, body.frame).get_size()
+	if not HandWeapon.pistol_cuts(shot_clip == ATTACKS[1],body.frame).is_empty():
+		muzzle.position = _magitech_pistol_pose(size,shooting_dir,shot_clip == ATTACKS[1]) * Vector2(HandWeapon.MUZZLES[0],0.0)
+		return
+	var coord := _muzzle_pixel(shot_clip, body.frame)
 	var local := coord * _source_density(shot_clip) - Vector2(size.x * 0.5, size.y)
 	muzzle.position = standing_shot_point(Vector2(local.x * shooting_dir, local.y),size)
 

@@ -927,6 +927,7 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 	var follows_travel := _has_travel_deform() or _has_hover_deform()
 	var cloth_active := not sprite_state.begins_with("crouch") and (is_hover_clip(sprite_state) or _is_run_clip() or _is_walk_clip() or AIM_MUZZLES.has(sprite_state))
 	var fit_head := _is_walk_clip() or _is_run_clip()
+	var pistol_aim := weapon == 0 and not is_burst_form and muzzle != Vector2.ZERO and hand_pair != Vector4.ZERO and AIM_MUZZLES.has(sprite_state)
 	if kick <= 0.0001 and not has_cast_deformation() and not follows_travel and not cloth_active and not fit_head and not compact:
 		draw_texture_rect_region(tex, dest, source)
 	else:
@@ -955,6 +956,18 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		if compact:
 			columns = HandWeapon.cut_axis(columns,HandWeapon.RUN_RIFLE_MASK,0)
 			rows = HandWeapon.cut_axis(rows,HandWeapon.RUN_RIFLE_MASK,1)
+		var away_cut: Array[Rect2] = []
+		if pistol_aim:
+			away_cut.append(Rect2(muzzle.x-13.5,muzzle.y-5.6,15.2,12.1))
+			columns = HandWeapon.cut_axis(columns,away_cut,0)
+			rows = HandWeapon.cut_axis(rows,away_cut,1)
+			var at := dest.position + recoil_warp(muzzle,kick,pelvis_y)/logical_size*dest.size
+			var draw_scale := dest.size/logical_size * 0.88
+			var roll := -pitch
+			var grip := at-Vector2(HandWeapon.MUZZLES[0]*draw_scale.x,0.0).rotated(roll)
+			draw_set_transform(grip,roll,draw_scale)
+			draw_texture_rect(HandWeapon.pistol_texture(motor.attack_combo == 0),HandWeapon.BOXES[0],false)
+			draw_set_transform(Vector2.ZERO)
 		if cloth_active:
 			columns = HandWeapon.cut_axis(columns,[Rect2(27.0,43.0,28.0,88.0)],0)
 			rows = HandWeapon.cut_axis(rows,[Rect2(27.0,43.0,28.0,88.0),Rect2(27.0,96.0,28.0,51.0)],1)
@@ -979,7 +992,7 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 				continue
 			for j in range(stride_count - 1):
 				var center := Vector2((columns[j]+columns[j+1])*0.5,(rows[i]+rows[i+1])*0.5)
-				if compact and HandWeapon.is_masked(center,HandWeapon.RUN_RIFLE_MASK):
+				if (compact and HandWeapon.is_masked(center,HandWeapon.RUN_RIFLE_MASK)) or (pistol_aim and HandWeapon.is_masked(center,away_cut)):
 					continue
 				var tl := i * stride_count + j
 				var next_row := tl + stride_count
@@ -997,7 +1010,7 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		draw_set_transform(hand,hand.angle_to_point(nose)-pitch,scale_px)
 		if draw_carried_pistol:
 			# Unarmed running and kneeling cels use the original illustrated pistol.
-			draw_texture_rect(ART_GUN, Rect2(-4,-4,21,8), false)
+			draw_texture_rect(HandWeapon.pistol_texture(motor.attack_combo == 0), HandWeapon.BOXES[0], false)
 		else:
 			draw_texture_rect(HandWeapon.TEXTURES[weapon], HandWeapon.BOXES[weapon], false)
 		draw_set_transform(Vector2.ZERO)

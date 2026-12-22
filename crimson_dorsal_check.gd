@@ -61,6 +61,12 @@ func verify() -> void:
 			expect(main_at.y - maxf(rear.y,front.y) > 49.0,
 				"Both support cannons have clearance above the central ray.")
 	player.weapon = 0
+	var dormant := DORSAL.magitech_weights(1.0,100.0,false)
+	var primed := DORSAL.magitech_weights(0.22,100.0,false)
+	var opened := DORSAL.magitech_weights(0.42,100.0,false)
+	var firing := DORSAL.magitech_weights(1.5,0.33,true)
+	expect(dormant.x > 0.9 and primed.y > 0.9 and opened.z > 0.9 and firing.w > 0.9,
+		"All four authored central-cannon states are selected without shifting the nozzle.")
 	var v_min: float = rig.burst_hover_offset
 	var v_max: float = v_min
 	for i in 18:

@@ -47,7 +47,8 @@ func check() -> void:
 		var volley: Dictionary = captured.back()
 		var observed: Texture2D = ink.CANNONS[form]
 		want(volley.form==form and volley.d==p.facing and flash.form==form and flash.from.is_equal_approx(ink.to_local(volley.a))
-			and flash.to.is_equal_approx(ink.to_local(volley.b)) and observed.resource_path.ends_with(".svg"),
+			and flash.to.is_equal_approx(ink.to_local(volley.b)) and observed.resource_path.begins_with("res://assets/characters/alise/magitech/")
+			and observed.resource_path.ends_with(".png"),
 			"Flash or model did not match the latched actual nozzles/form.")
 		switch_weapon()
 		await ticks(2)
@@ -64,5 +65,5 @@ func check() -> void:
 			var destination: Rect2 = echo.dest
 			var echo_lift := 50.0 - 160.0*(destination.size.y/168.0) - destination.position.y
 			want(is_equal_approx(echo_lift,lift),"Comet lift and echo sprite lift differ or were applied twice.")
-	print("Burst skins: keyboard switches; touch-fired exact mirrored nozzles; 3 distinct SVG forms, stable flash, matched raised comet.")
+	print("Burst skins: keyboard switches; touch-fired exact mirrored nozzles; 3 distinct magitech forms, stable flash, matched raised comet.")
 	quit(1 if failures else 0)

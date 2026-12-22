@@ -1,11 +1,9 @@
 extends Node2D
 ## Presentation only: damage and cooldowns live in CrimsonSkills.
 const DORSAL_ART := preload("res://crimson_dorsal_art.gd")
-const CANNONS := [
-	preload("res://assets/crimson/canon_pistola.svg"),
-	preload("res://assets/crimson/canon_fusil.svg"),
-	preload("res://assets/crimson/canon_magnum.svg"),
-]
+const Magitech := preload("res://alise_hand_weapon.gd")
+const CANNONS := Magitech.TEXTURES
+const SUPPORT_MUZZLE_FRACTIONS := [Vector2(29.0/31.0,9.0/19.0),Vector2(53.0/55.0,12.0/25.0),Vector2(36.0/38.0,12.0/24.0)]
 const BURN_MARK: Texture2D = preload("res://assets/crimson/burn_mark.svg")
 const EMBER := Color("#e72942")
 const ORANGE := Color("#ff862c")
@@ -85,6 +83,7 @@ const CANNON_KICK := 0.115
 @onready var golem: Node2D = $"../Golem"
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	# No RefCounted allocations in the simultaneous ignition beat.
 	for i in MAX_PARTICLES:
 		particle_pool.append(Particle.new())
@@ -638,7 +637,7 @@ func _draw_cannons(d: float) -> void:
 	var reveal := maxf(entry,kick * 0.90)
 	var inverse := global_transform.affine_inverse()
 	var form: int = skills.cannon_form()
-	var image: Texture2D = CANNONS[form]
+	var mount: Vector2 = SUPPORT_MUZZLE_FRACTIONS[form]
 	var ignition := 1.0 - smoothstep(0.0, MORPH_TIME, morph_age)
 	for i in range(2):
 		var f := float(i)
@@ -652,8 +651,10 @@ func _draw_cannons(d: float) -> void:
 		var x := pivot + (-w*0.5-pivot) * squeeze
 		draw_set_transform_matrix(pose)
 		burn_trailing_body(w, h, form, i, reveal, ignition)
-		draw_texture_rect(image, Rect2(x,-h*0.5,w*squeeze,h), false,
-			Color(1, 1, 1, reveal * (0.81 + 0.19 * f)))
+		var image: Texture2D = Magitech.pistol_texture(i == 1) if form == 0 else CANNONS[form]
+		var skin_h := minf(47.0,w*float(image.get_height())/maxf(1.0,image.get_width())*0.88)
+		draw_texture_rect(image,Rect2(pivot-w*squeeze*mount.x,-skin_h*mount.y,w*squeeze,skin_h),false,
+			Color(1, 1, 1, reveal * (0.85 + 0.15 * f)))
 		_cannon_energy(form,x,w*squeeze,h,i,reveal,local_kick,ignition)
 		draw_circle(Vector2(pivot-1.0, 0), 2.25 + local_kick * 2.0 + ignition * 1.4,
 			Color(CORE, reveal * (0.31 + 0.52 * local_kick)), true, -1, true)
