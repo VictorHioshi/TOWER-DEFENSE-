@@ -81,6 +81,18 @@ func verify() -> void:
 	check("Completada" in world.mission_cards[0].text and world.lobby.weapon_button.text.begins_with("Rifle") and world.lobby.skill_labels[0].text=="Recarga","return preserves equipment and updates mission card")
 	check(world.lobby.mission_stage == 2 and "1-2" in world.lobby.next_button.text,
 		"featured mission advances to the first unfinished stage after returning")
+	await tap(world.lobby,"LobbyNavHero")
+	check(world.lobby.hero_powers.visible and world.lobby.hero_attributes.visible
+		and not world.lobby.mission_content.visible and world.lobby.hero_skill_names[0].text.ends_with("Recarga"),
+		"character page displays equipped powers next to the inline attributes")
+	await tap(world.lobby,"HeroStatAdd_vitalidad")
+	check(p.stat_rank(&"vitalidad")==1 and p.available_stat_points()==1 and world.lobby.attribute_rows[&"vitalidad"].value.text.begins_with("102 HP"),
+		"adding vitality updates both the real stat and visible value immediately")
+	p.load_from(save)
+	check(p.stat_rank(&"vitalidad")==1,"the inline allocation survives reloading the save")
+	await tap(world.lobby,"HeroStatRemove_vitalidad")
+	check(p.stat_rank(&"vitalidad")==0 and p.available_stat_points()==2,"returning a point updates the real shared balance")
+	await tap(world.lobby,"LobbyNavHome")
 	await tap(world.lobby,"LobbyFeaturedMission")
 	check(world.current_map == 2 and world.alise.weapon == 1,
 		"featured mission departs directly with the same equipped build")

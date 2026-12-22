@@ -100,6 +100,16 @@ var mission_stage := -1
 var next_button: Button
 var profile_xp: ProgressBar
 var weapon_image: TextureRect
+var mission_content: VBoxContainer
+var hero_powers: VBoxContainer
+var gear_content: VBoxContainer
+var hero_attributes: VBoxContainer
+var attribute_points: Label
+var attribute_note: Label
+var attribute_rows: Dictionary = {}
+var hero_skill_icons: Array[TextureRect] = []
+var hero_skill_names: Array[Label] = []
+var hero_skill_details: Array[Label] = []
 var team_status: Label
 
 func setup(owner_node: Node) -> void:
@@ -212,8 +222,11 @@ func _select_nav(hero_page: bool) -> void:
 
 func _build_expedition_card(layout: HBoxContainer) -> void:
 	var left := _panel(layout,297)
+	mission_content = VBoxContainer.new()
+	mission_content.add_theme_constant_override("separation",8)
+	left.add_child(mission_content)
 	var kicker := HBoxContainer.new()
-	left.add_child(kicker)
+	mission_content.add_child(kicker)
 	mission_number = _label("",14,GOLD)
 	mission_number.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	kicker.add_child(mission_number)
@@ -225,7 +238,7 @@ func _build_expedition_card(layout: HBoxContainer) -> void:
 	var image_border: StyleBoxFlat = director.box(Color("#211420"),Color("#895c55"),1,7)
 	image_border.set_content_margin_all(3)
 	image_shell.add_theme_stylebox_override("panel",image_border)
-	left.add_child(image_shell)
+	mission_content.add_child(image_shell)
 	mission_image = TextureRect.new()
 	mission_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	mission_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -234,11 +247,12 @@ func _build_expedition_card(layout: HBoxContainer) -> void:
 	mission_name = _display("",21,PAPER)
 	mission_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mission_name.custom_minimum_size.y = 57
-	left.add_child(mission_name)
+	mission_content.add_child(mission_name)
 	mission_goal = _label("",15,SOFT)
 	mission_goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mission_goal.custom_minimum_size.y = 44
-	left.add_child(mission_goal)
+	mission_content.add_child(mission_goal)
+	_build_hero_powers(left)
 	actions = VBoxContainer.new()
 	actions.add_theme_constant_override("separation",8)
 	left.add_child(actions)
@@ -265,7 +279,11 @@ func _build_hero_stage(layout: HBoxContainer) -> void:
 	middle.add_child(roster)
 
 func _build_gear_card(layout: HBoxContainer) -> void:
-	var right := _panel(layout,306)
+	var side := _panel(layout,306)
+	gear_content = VBoxContainer.new()
+	gear_content.add_theme_constant_override("separation",8)
+	side.add_child(gear_content)
+	var right := gear_content
 	var equipment := HBoxContainer.new()
 	right.add_child(equipment)
 	var heading := _label("PREPARACIÓN",15,GOLD)
@@ -326,6 +344,112 @@ func _build_gear_card(layout: HBoxContainer) -> void:
 	stats_button.add_theme_font_size_override("font_size",13)
 	stats_button.custom_minimum_size.y = 42
 	solar_prize = _action(right,"LobbyFinalePrize","Reclamar premio solar",director._show_finale_reward,true)
+	_build_hero_attributes(side)
+
+func _build_hero_powers(parent: Control) -> void:
+	hero_powers = VBoxContainer.new()
+	hero_powers.name = "InlineHeroPowers"
+	hero_powers.add_theme_constant_override("separation",8)
+	parent.add_child(hero_powers)
+	hero_powers.add_child(_display("Habilidades",21,PAPER))
+	hero_powers.add_child(_label("PODERES EQUIPADOS",13,GOLD))
+	for i in 3:
+		var plate := PanelContainer.new()
+		var background: StyleBoxFlat = director.box(Color("#2c2130"),Color("#624759"),1,7)
+		background.set_content_margin_all(7)
+		plate.add_theme_stylebox_override("panel",background)
+		hero_powers.add_child(plate)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation",8)
+		plate.add_child(row)
+		var icon := TextureRect.new()
+		icon.custom_minimum_size = Vector2(37,37)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		row.add_child(icon)
+		hero_skill_icons.append(icon)
+		var detail := VBoxContainer.new()
+		detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		detail.add_theme_constant_override("separation",1)
+		row.add_child(detail)
+		var title := _label("",15,PAPER)
+		detail.add_child(title)
+		hero_skill_names.append(title)
+		var note := _label("",13,SOFT)
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		detail.add_child(note)
+		hero_skill_details.append(note)
+	var workshop := _action(hero_powers,"HeroEditPowers","Cambiar poderes",director.open_lobby_gear.bind(1))
+	workshop.custom_minimum_size.y = 40
+	var tree := _action(hero_powers,"HeroAbilityTree","Árbol de habilidades",director.toggle_progression)
+	tree.custom_minimum_size.y = 40
+	hero_powers.hide()
+
+func _build_hero_attributes(parent: Control) -> void:
+	hero_attributes = VBoxContainer.new()
+	hero_attributes.name = "InlineHeroAttributes"
+	hero_attributes.add_theme_constant_override("separation",7)
+	parent.add_child(hero_attributes)
+	hero_attributes.add_child(_display("Atributos",21,PAPER))
+	attribute_points = _label("",15,GOLD)
+	hero_attributes.add_child(attribute_points)
+	var p: Node = director.progression
+	for id: StringName in p.STAT_IDS:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation",6)
+		hero_attributes.add_child(row)
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_constant_override("separation",0)
+		row.add_child(info)
+		info.add_child(_label(p.STAT_TITLES[id],15,PAPER))
+		var value := _label("",13,SOFT)
+		info.add_child(value)
+		var remove := _action(row,"HeroStatRemove_"+String(id),"−",_adjust_hero_stat.bind(id,-1))
+		remove.custom_minimum_size = Vector2(38,41)
+		remove.tooltip_text = "Recuperar 1 punto de "+p.STAT_TITLES[id]
+		var add := _action(row,"HeroStatAdd_"+String(id),"+",_adjust_hero_stat.bind(id,1))
+		add.custom_minimum_size = Vector2(38,41)
+		add.tooltip_text = p.STAT_INCREMENTS[id]
+		attribute_rows[id] = {"value":value,"add":add,"remove":remove}
+	_rule(hero_attributes)
+	attribute_note = _label("",13,SOFT)
+	attribute_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	attribute_note.custom_minimum_size.y = 36
+	hero_attributes.add_child(attribute_note)
+	hero_attributes.hide()
+
+func _apply_page(hero_page: bool) -> void:
+	_select_nav(hero_page)
+	mission_content.visible = not hero_page
+	gear_content.visible = not hero_page
+	hero_powers.visible = hero_page
+	hero_attributes.visible = hero_page
+
+func _adjust_hero_stat(id: StringName, delta: int) -> void:
+	if in_roster and director.current_map < 0 and not director.loading_map:
+		director.progression.adjust_stat(id,delta)
+
+static func _percent(value: float) -> String:
+	return ("%.2f" % (value*100.0)).rstrip("0").rstrip(".").replace(".",",")+"%"
+
+func _refresh_hero_attributes(p: Node) -> void:
+	var points: int = p.available_stat_points()
+	attribute_points.text = ("1 punto disponible" if points == 1 else "%d puntos disponibles" % points)
+	attribute_note.text = "Gana XP y sube de nivel para conseguir puntos." if points == 0 else "Se guardan al tocar +. Recupera puntos con −."
+	var values := {
+		&"vitalidad":"%d HP" % p.max_health(),
+		&"potencia":"+"+_percent(p.power_bonus(false)),
+		&"magia":"+"+_percent(p.power_bonus(true)),
+		&"defensa":_percent(p.damage_reduction()),
+		&"critico":_percent(p.crit_chance())
+	}
+	for id: StringName in p.STAT_IDS:
+		var rank: int = p.stat_rank(id)
+		var row: Dictionary = attribute_rows[id]
+		row.value.text = "%s  ·  %d/%d" % [values[id],rank,p.STAT_LIMIT]
+		row.add.disabled = points == 0 or rank >= p.STAT_LIMIT
+		row.remove.disabled = rank == 0
 
 func _display(value: String, font_size: int, ink: Color) -> Label:
 	var l := _label(value,font_size,ink)
@@ -399,7 +523,7 @@ func _empty(parent: Control) -> void:
 
 func show_home() -> void:
 	in_roster = false
-	_select_nav(false)
+	_apply_page(false)
 	_empty(actions)
 	_empty(roster)
 	hero_status.text = "PISTOLERA    /    CRIMSON BURST"
@@ -411,7 +535,7 @@ func show_home() -> void:
 
 func show_roster() -> void:
 	in_roster = true
-	_select_nav(true)
+	_apply_page(true)
 	_empty(actions)
 	_empty(roster)
 	hero_status.text = "PLANTEL   /   1 PERSONAJE JUGABLE"
@@ -460,6 +584,7 @@ func refresh_loadout() -> void:
 	profile_xp.tooltip_text = "%d / %d XP" % [int(profile_xp.value),int(profile_xp.max_value)]
 	build_level.text = "%d HP" % p.max_health()
 	_refresh_featured(p)
+	_refresh_hero_attributes(p)
 	weapon_image.texture = WEAPON_ART.TEXTURES[p.equipped_weapon]
 	weapon_button.text = "%s  ›" % p.WEAPON_NAMES[p.equipped_weapon]
 	team_status.text = "COMPAÑERO   /   LANCERO" if p.lancer_support_enabled else "COMPAÑERO   /   SIN EQUIPAR"
@@ -479,3 +604,9 @@ func refresh_loadout() -> void:
 		art.filter_clip = true
 		skill_cards[i].texture = art
 		skill_labels[i].text = SKILL_ART.NAMES[slot]
+		hero_skill_icons[i].texture = art
+		hero_skill_names[i].text = "%d  ·  %s" % [i+1,SKILL_ART.NAMES[slot]]
+		hero_skill_names[i].tooltip_text = SKILL_ART.DETAILS[slot]
+		var summaries := ["Marca al enemigo.", "Deja fuego en el suelo.", "Refuerza tus disparos.",
+			"Tres barridos cercanos.", "Remata con poca vida.", "Bloquea y contraataca."]
+		hero_skill_details[i].text = summaries[slot]
