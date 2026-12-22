@@ -75,6 +75,7 @@ var practice_start_button: Button
 var arena: Node2D
 var alise: CharacterBody2D
 var boss: Node
+var shown_patrol_hud: Node2D
 var picked := 0
 var defeated := 0
 var clear_wait := 0.0
@@ -858,8 +859,8 @@ func _update_roaming_patrol(dt: float) -> void:
 				progression.gain_xp(progression.dungeon_foe_xp(current_map))
 				recount = true
 			continue
-		actor.hud.hide()
-		actor.boss_label.hide()
+		# Keep the currently selected HUD visible; hide/show every physics
+		# tick was invalidating font and canvas batches unnecessarily.
 		var warning: bool = actor.forecast_progress()>=0.0
 		var dx := absf(actor.position.x-alise.position.x)
 		if (warning and not danger) or (warning==danger and dx<near):
@@ -882,9 +883,15 @@ func _update_roaming_patrol(dt: float) -> void:
 		refresh_goal()
 	patrol_engaged = not live_foes.is_empty()
 	boss = hud_owner if is_instance_valid(hud_owner) else primary_foe
-	if is_instance_valid(hud_owner):
-		hud_owner.hud.show()
-		hud_owner.boss_label.show()
+	if not is_instance_valid(shown_patrol_hud) or shown_patrol_hud != hud_owner:
+		if is_instance_valid(shown_patrol_hud):
+			shown_patrol_hud.hud.hide()
+			shown_patrol_hud.boss_label.hide()
+		shown_patrol_hud = hud_owner
+		if is_instance_valid(shown_patrol_hud):
+			shown_patrol_hud.hud.show()
+			shown_patrol_hud.boss_label.show()
+			shown_patrol_hud._update_hud()
 	if recount:
 		refresh_goal()
 

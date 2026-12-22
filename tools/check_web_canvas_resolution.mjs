@@ -12,6 +12,7 @@ for (const [input, expected] of [
 	[[1280, 720, 2, false], [2560, 1440]],
 	[[844, 390, 3, true], [1266, 585]],
 	[[844, 390, 3, true, 'fast'], [1024, 473]],
+	[[844, 390, 3, true, 'lite'], [800, 370]],
 	[[844, 390, 3, true, 'hd'], [1688, 780]],
 ]) assert.deepEqual(Array.from(buffer(...input)), expected);
 const [w, h] = buffer(3840, 2160, 2, false);
@@ -23,7 +24,7 @@ const [hw,hh] = buffer(915,412,3,true,'hd');
 assert.ok(fw <= 1024 && fw*fh <= 652000 && fw*fh < mw*mh);
 assert.ok(hw <= 1920 && hw*hh <= 2452000 && hw*hh > mw*mh);
 assert.ok(mw*mh <= 0.55*hw*hh, 'balanced mobile cuts at least 45% of this phone buffer');
-console.log('PASS: PC resolution unchanged; mobile Auto, Fluid and HD have distinct bounded buffers.');
+console.log('PASS: PC resolution unchanged; mobile Auto, Fluid, Lite and HD have distinct bounded buffers.');
 
 const slowSource = shell.match(/function nextSlowWindow\([\s\S]*?\n\t\}/)?.[0];
 assert.ok(slowSource);

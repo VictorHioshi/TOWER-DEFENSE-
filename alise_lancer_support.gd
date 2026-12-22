@@ -27,6 +27,7 @@ var effect_left := 0.0
 var effect_kind := 0
 var linked_count := 0
 var portrait: MeshInstance2D
+var visual_cells := 24
 var material_ref: ShaderMaterial
 @onready var presenter := get_node_or_null("/root/VFXManager")
 
@@ -34,7 +35,8 @@ func _ready() -> void:
 	name = "LanceroAliado"
 	z_index = 5
 	portrait = MeshInstance2D.new()
-	portrait.mesh = ENEMY._skin_mesh()
+	visual_cells = presenter.enemy_mesh_cells() if is_instance_valid(presenter) else 24
+	portrait.mesh = ENEMY._skin_mesh(visual_cells)
 	portrait.texture = ENEMY.PORTRAITS[0]
 	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	# Reuse the original armored rig for this prototype, with allied colors.
@@ -196,6 +198,10 @@ func _bloom(point: Vector2, kind: int) -> void:
 	effect_left = 0.44
 
 func _pose() -> void:
+	var cells: int = presenter.enemy_mesh_cells() if is_instance_valid(presenter) else 24
+	if cells != visual_cells:
+		visual_cells = cells
+		portrait.mesh = ENEMY._skin_mesh(cells)
 	var step := sin(stride)*walking
 	var raise := 0.0
 	if state==WIND:

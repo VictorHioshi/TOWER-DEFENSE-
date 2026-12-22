@@ -19,6 +19,10 @@ const NUMBER_LIFE := 0.62
 var pause_whole_tree := false
 var shake_scale := 1.0
 var distortion_enabled := true
+# Only presentation changes; physics, hit detection, timings and damage stay identical.
+var mobile_render_level := 0
+var _profile_wait := 0.0
+var _web_window: JavaScriptObject
 
 var _stop_left := 0.0
 var _owns_pause := false
@@ -57,6 +61,11 @@ func _ready() -> void:
 	add_child(_world)
 	_make_wave()
 	_make_particles()
+	if OS.has_feature("web"):
+		_web_window = JavaScriptBridge.get_interface("window")
+		_poll_render_profile(1.0)
+	elif OS.has_feature("mobile"):
+		set_visual_profile("auto")
 	for i in range(NUMBER_COUNT):
 		var label := Label.new()
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -71,6 +80,28 @@ func _ready() -> void:
 		var material := ShaderMaterial.new()
 		material.shader = FLASH
 		_flashes.append({"node":null,"mat":material,"old":null,"left":0.0,"strength":1.0})
+
+func set_visual_profile(profile: String) -> void:
+	mobile_render_level = 3 if profile == "lite" else 2 if profile == "fast" else 1 if profile == "auto" else 0
+
+func enemy_mesh_cells() -> int:
+	return 12 if mobile_render_level >= 2 else 18 if mobile_render_level == 1 else 24
+
+func decorative_scale() -> float:
+	return 0.28 if mobile_render_level == 3 else 0.42 if mobile_render_level == 2 else 0.67 if mobile_render_level == 1 else 1.0
+
+func _poll_render_profile(delta: float) -> void:
+	if not is_instance_valid(_web_window):
+		return
+	_profile_wait -= delta
+	if _profile_wait > 0.0:
+		return
+	_profile_wait = 0.35
+	var value: Variant = _web_window.dreariaMobileProfile
+	if value is String and value in ["auto","fast","lite","hd"]:
+		set_visual_profile(value)
+	_web_window.dreariaGameFps = Engine.get_frames_per_second()
+
 
 func hitstop(duracion: float) -> void:
 	if not is_finite(duracion) or duracion <= 0.0:
@@ -331,14 +362,19 @@ func play_vfx(nombre: StringName, pos: Vector2, flip: bool = false) -> bool:
 			if active.left > 0.0:
 				emitters += 1
 				amount += active.node.amount
-	if emitters >= MAX_EMITTERS:
+	var max_emitters := 2 if mobile_render_level >= 2 else MAX_EMITTERS
+	if emitters >= max_emitters:
 		return false
 	for s in _presets[nombre]:
 		if s.left > 0.0:
 			continue
 		var p: GPUParticles2D = s.node
-		if amount + p.amount > MAX_LIVE_PARTICLES:
+		var desired_amount := maxi(8,roundi(float(48 if nombre == &"fire" else 64)*decorative_scale()))
+		var budget := roundi(float(MAX_LIVE_PARTICLES)*decorative_scale())
+		if amount + desired_amount > budget:
 			return false
+		if p.amount != desired_amount:
+			p.amount = desired_amount
 		s.left = p.lifetime * 1.12
 		p.position = pos
 		p.scale = Vector2(-1.0 if flip else 1.0, 1.0)
@@ -369,6 +405,7 @@ func _make_wave() -> void:
 	_screen_wave.hide()
 
 func _process(delta: float) -> void:
+	_poll_render_profile(delta)
 	# Godot 4.4 no tiene la señal scene_changed de las versiones nuevas.
 	var scene := get_tree().current_scene
 	var id := scene.get_instance_id() if is_instance_valid(scene) else 0

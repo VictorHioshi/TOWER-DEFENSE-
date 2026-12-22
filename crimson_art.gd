@@ -81,6 +81,7 @@ const CANNON_KICK := 0.115
 @onready var skills: Node = $"../Alise/CrimsonSkills"
 @onready var rig: Node2D = $"../Alise/Rig"
 @onready var golem: Node2D = $"../Golem"
+@onready var render_profile: Node = get_node_or_null("/root/VFXManager")
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -393,10 +394,17 @@ func _variation(i: int, seed: int) -> float:
 	return fposmod(sin(float(i * 73 + seed * 19) * 0.33371) * 345.936, 1.0)
 
 func _emit(at: Vector2, count: int, seed: int, ink: int, tint: Color, axis: Vector2, spread: float, speed: float, life: float) -> void:
+	if count <= 0:
+		return
+	var detail: float = render_profile.decorative_scale() if is_instance_valid(render_profile) else 1.0
+	count = maxi(1,roundi(float(count)*detail))
+	var cap := maxi(24,roundi(float(MAX_PARTICLES)*detail))
+	while particles.size() > cap:
+		particle_pool.append(particles.pop_front())
 	var aim := axis.angle()
 	for i in range(count):
 		var particle: Particle
-		if particles.size() >= MAX_PARTICLES:
+		if particles.size() >= cap:
 			particle = particles.pop_front()
 		elif not particle_pool.is_empty():
 			particle = particle_pool.pop_back()
@@ -516,7 +524,8 @@ func burst_at(at: Vector2,d: float) -> void:
 		arc(Vector2.ZERO,50,ticks*5,ticks*5+1.9,GOLD,floor_gain*0.76,2.8)
 		arc(Vector2.ZERO,56,ticks*5+PI,ticks*5+PI+1.2,ORANGE,floor_gain*0.57,2.2)
 		draw_set_transform(Vector2.ZERO)
-	for i in range(11):
+	var motes := 6 if is_instance_valid(render_profile) and render_profile.mobile_render_level >= 2 else 11
+	for i in range(motes):
 		var u := fposmod(ticks * (0.75+float(i%4)*0.1) + float(i)*0.147,1.0)
 		var px := feet + Vector2(sin(float(i)*3.1+ticks*2.0)*46.0 - speed*u*26.0*body_dir,-u*118.0)
 		draw_circle(px,1.3+float(i%3)*0.42,Color(GOLD,entry*sin(u*PI)*0.82),true,-1,true)

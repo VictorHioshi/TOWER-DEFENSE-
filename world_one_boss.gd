@@ -61,6 +61,12 @@ var attack_style := STAB
 var resolved_swings := 0
 var air_press := false
 static var shared_skin: ArrayMesh
+static var shared_skin_lods: Dictionary = {}
+var visual_cells := 24
+var _visual_redraw_tick := 0
+var _visual_previous_mode := -1
+var _visual_previous_hp := -1
+@onready var render_profile: Node = get_node_or_null("/root/VFXManager")
 var picture: MeshInstance2D
 var key_material: ShaderMaterial
 var flight_height := 0.0
@@ -229,7 +235,8 @@ func _ready() -> void:
 	health_bar.hide() # Esbirros use an unobtrusive world-space health pip.
 	_update_hud()
 	picture = MeshInstance2D.new()
-	picture.mesh = _skin_mesh()
+	visual_cells = render_profile.enemy_mesh_cells() if is_instance_valid(render_profile) else 24
+	picture.mesh = _skin_mesh(visual_cells)
 	picture.name = "BossIllustration"
 	picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	key_material = ShaderMaterial.new()
@@ -239,32 +246,47 @@ func _ready() -> void:
 	_install_portrait()
 	_update_visual(0.0)
 
-static func _skin_mesh() -> ArrayMesh:
-	if shared_skin != null:
+static func _skin_mesh(cells: int = 24) -> ArrayMesh:
+	cells = clampi(cells,12,24)
+	if cells == 24 and shared_skin != null:
 		return shared_skin
-	# 24×24 reusable quads give the vertex rig enough control near
-	# knees, shoulders and wing joints; all opponents share one mesh.
-	const CELLS := 24
+	if shared_skin_lods.has(cells):
+		return shared_skin_lods[cells]
+	# Shared topology; lower detail keeps the same shader and UVs, the
+	# articulation parameters and hitboxes are not tied to this grid.
 	var verts := PackedVector2Array()
 	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
-	for y in range(CELLS+1):
-		for x in range(CELLS+1):
-			var uv := Vector2(x,y)/float(CELLS)
+	for y in range(cells+1):
+		for x in range(cells+1):
+			var uv := Vector2(x,y)/float(cells)
 			uvs.append(uv)
 			verts.append((uv-Vector2.ONE*0.5)*1024.0)
-	for y in CELLS:
-		for x in CELLS:
-			var base := y*(CELLS+1)+x
-			indices.append_array(PackedInt32Array([base,base+1,base+CELLS+1,base+1,base+CELLS+2,base+CELLS+1]))
+	for y in cells:
+		for x in cells:
+			var base := y*(cells+1)+x
+			indices.append_array(PackedInt32Array([base,base+1,base+cells+1,base+1,base+cells+2,base+cells+1]))
 	var data := []
 	data.resize(Mesh.ARRAY_MAX)
 	data[Mesh.ARRAY_VERTEX] = verts
 	data[Mesh.ARRAY_TEX_UV] = uvs
 	data[Mesh.ARRAY_INDEX] = indices
-	shared_skin = ArrayMesh.new()
-	shared_skin.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
-	return shared_skin
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
+	shared_skin_lods[cells] = mesh
+	if cells == 24:
+		shared_skin = mesh
+	return mesh
+
+func _request_visual_redraw() -> void:
+	_visual_redraw_tick += 1
+	var light: bool = is_instance_valid(render_profile) and render_profile.mobile_render_level > 0
+	var critical := mode != PURSUE or team_lift_left > 0.0 or guard_glint > 0.0 or mastery_guard_break > 0.0 or _power_remaining > 0.0 or _power_impact_left > 0.0
+	if not light or critical or mode != _visual_previous_mode or hp != _visual_previous_hp or _visual_redraw_tick % 2 == 0:
+		queue_redraw()
+		_visual_previous_mode = mode
+		_visual_previous_hp = hp
+
 
 func _install_portrait() -> void:
 	var art_index := GRYPHON if world_variant==GRYPHON else KNIGHT
@@ -303,7 +325,7 @@ func _physics_process(dt: float) -> void:
 		flash = maxf(0.0,flash-dt)
 		_update_hud()
 		_update_visual(dt)
-		queue_redraw()
+		_request_visual_redraw()
 		return
 	if not is_instance_valid(combat_fx):
 		combat_fx = get_tree().get_first_node_in_group(&"aod_combat_fx")
@@ -326,12 +348,12 @@ func _physics_process(dt: float) -> void:
 			clock = 0.0
 		_update_visual(dt)
 		_update_hud()
-		queue_redraw()
+		_request_visual_redraw()
 		return
 	if arrival_left > 0.0:
 		arrival_left = maxf(0.0,arrival_left-dt)
 		_update_visual(dt)
-		queue_redraw()
+		_request_visual_redraw()
 		return
 	var dx: float = player.global_position.x-global_position.x
 	if world_variant != GRYPHON:
@@ -340,7 +362,7 @@ func _physics_process(dt: float) -> void:
 		_gryphon_step(dt,dx)
 	_update_hud()
 	_update_visual(dt)
-	queue_redraw()
+	_request_visual_redraw()
 
 func aim_point() -> Vector2:
 	var body := projectile_hitbox()
@@ -749,10 +771,13 @@ func _place_hud() -> void:
 	boss_label.position.y = 71.0
 
 func _update_hud() -> void:
-	if not is_instance_valid(hud):
+	if not is_instance_valid(hud) or (not hud.visible and not boss_label.visible):
 		return
-	hud.text = "%s · %s\nALISE %d/%d" % ["ESPECIAL" if elite else "ESBIRRO",variant_name(),player.health, player.max_hp]
-	health_bar.value = hp
+	var line := "%s · %s\nALISE %d/%d" % ["ESPECIAL" if elite else "ESBIRRO",variant_name(),player.health,player.max_hp]
+	if hud.text != line:
+		hud.text = line
+	if health_bar.value != hp:
+		health_bar.value = hp
 	var cue := ""
 	var color := Color("#ffd8a9")
 	if hp <= 0:
@@ -779,12 +804,17 @@ func _update_hud() -> void:
 	elif (mode == SLAM_RECOVER and clock>0.18) or mode == CHARGE_RECOVER:
 		cue = "ABERTURA  ·  ATACA"
 		color = OPEN_COLOR
-	boss_label.text = cue
-	boss_label.add_theme_color_override("font_color",color)
+	if boss_label.text != cue:
+		boss_label.text = cue
+		boss_label.add_theme_color_override("font_color",color)
 
 func _update_visual(dt: float) -> void:
 	if not is_instance_valid(picture):
 		return
+	var cells: int = render_profile.enemy_mesh_cells() if is_instance_valid(render_profile) else 24
+	if cells != visual_cells:
+		visual_cells = cells
+		picture.mesh = _skin_mesh(cells)
 	var air := world_variant == GRYPHON
 	var target := 0.0
 	var lean := 0.0

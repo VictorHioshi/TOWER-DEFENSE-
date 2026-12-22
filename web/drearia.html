@@ -75,10 +75,10 @@
 		(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 	const isMobile = () => touchPhone.matches || mobileDevice;
 	const quality = document.getElementById('quality');
-	const modes = ['auto','fast','hd'];
+	const modes = ['auto','fast','lite','hd'];
 	let mode = 'auto';
 	try { const saved = localStorage.getItem('drearia-mobile-quality-v1'); if (modes.includes(saved)) mode = saved; } catch {}
-	let autoFast = false;
+	let autoLevel = 0;
 	let gameReady = false;
 	let noticeTimer = 0;
 	let resizePending = false;
@@ -86,28 +86,32 @@
 	// during every transparent VFX pass. Profiles never change world logic.
 	function bufferSize(width, height, ratio, touch, profile = 'auto') {
 		const budget = touch ? (profile === 'hd' ? [2450000,1920,2] :
-			(profile === 'fast' ? [650000,1024,1.25] : [1000000,1280,1.5])) :
+			(profile === 'lite' ? [430000,800,1] : (profile === 'fast' ? [650000,1024,1.25] : [1000000,1280,1.5]))) :
 			[5750000,3200,2];
 		const scale = Math.min(budget[2], Math.max(1, ratio || 1),
 			Math.sqrt(budget[0] / (width * height)), budget[1] / Math.max(width, height));
 		return [Math.max(2, Math.round(width * scale)), Math.max(2, Math.round(height * scale))];
 	}
-	function actualProfile() { return mode === 'auto' && autoFast ? 'fast' : mode; }
+	function actualProfile() { return mode === 'auto' ? ['auto','fast','lite'][autoLevel] : mode; }
 	function updateQuality() {
+		window.dreariaMobileProfile = isMobile() ? actualProfile() : 'hd';
 		quality.hidden = !gameReady || !isMobile();
-		quality.textContent = mode === 'hd' ? 'HD' : mode === 'fast' ? 'Fluido' :
-			(autoFast ? 'Auto · Fluido' : 'Auto');
-		quality.title = 'Calidad gráfica móvil: ' + quality.textContent;
+		const label = mode === 'hd' ? 'HD' : mode === 'fast' ? 'Fluido' : mode === 'lite' ? 'Ligero' :
+			(['Auto','Auto · Fluido','Auto · Ligero'][autoLevel]);
+		const fps = Number(window.dreariaGameFps);
+		quality.textContent = label + (fps > 0 ? ' · ' + Math.round(fps) + ' FPS' : '');
+		quality.title = 'Calidad gráfica móvil: ' + label;
 		quality.setAttribute('aria-label',quality.title + '. Toca para cambiar.');
 	}
 	quality.addEventListener('click', () => {
 		mode = modes[(modes.indexOf(mode)+1) % modes.length];
-		autoFast = false;
+		autoLevel = 0;
 		try { localStorage.setItem('drearia-mobile-quality-v1',mode); } catch {}
 		resetSample();
 		updateQuality(); scheduleResize(); canvas.focus({preventScroll:true});
 		hint(mode === 'hd' ? 'HD: mayor nitidez, más carga.' : mode === 'fast' ?
-			'Fluido: menos píxeles, mismos efectos y controles.' : 'Auto: ajusta la resolución si baja la fluidez.');
+			'Fluido: menos píxeles y chispas decorativas; mismo combate.' : mode === 'lite' ?
+			'Ligero: máxima fluidez, menos detalle visual.' : 'Auto: ajusta resolución y carga decorativa.');
 	});
 	// Observe frame delivery only while visible; lower once, never oscillate.
 	let lastFrame = 0, sampled = 0, elapsed = 0, slowWindows = 0, warmUntil = 0;
@@ -119,7 +123,7 @@
 		return milliseconds > 0 && frames*1000/milliseconds < 42 ? previous+1 : 0;
 	}
 	function observeFrame(now) {
-		if (!gameReady || !isMobile() || mode !== 'auto' || autoFast || document.hidden || now < warmUntil) {
+		if (!gameReady || !isMobile() || mode !== 'auto' || autoLevel >= 2 || document.hidden || now < warmUntil) {
 			lastFrame = 0; sampled = 0; elapsed = 0; slowWindows = 0;
 		} else {
 			if (lastFrame > 0) {
@@ -128,7 +132,7 @@
 				if (elapsed >= 2500) {
 					slowWindows = nextSlowWindow(slowWindows,sampled,elapsed);
 					sampled = 0; elapsed = 0;
-					if (slowWindows >= 3) { autoFast = true; updateQuality(); scheduleResize(); }
+					if (slowWindows >= 3) { autoLevel++; resetSample(); updateQuality(); scheduleResize(); }
 				}
 			}
 			lastFrame = now;
@@ -148,6 +152,7 @@
 		resizePending = true;
 		requestAnimationFrame(() => { resizePending = false; resizeCanvas(); });
 	}
+	updateQuality();
 	resizeCanvas();
 	if (typeof ResizeObserver === 'function') new ResizeObserver(scheduleResize).observe(stage);
 	window.addEventListener('resize', scheduleResize);
@@ -217,6 +222,7 @@
 			resetSample();
 			updateQuality();
 			requestAnimationFrame(observeFrame);
+			setInterval(() => { if (isMobile() && !document.hidden) updateQuality(); },1000);
 			document.getElementById('rotate').hidden = false;
 			updateFullscreen();
 		}).catch(fail);
