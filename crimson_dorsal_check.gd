@@ -74,11 +74,11 @@ func verify() -> void:
 	var source_arm: Array[Vector3] = rig.COMMAND_SOURCE
 	var fitted_arm: Array[Vector3] = rig.COMMAND_PROFILE
 	expect(source_arm.size() == fitted_arm.size() and source_arm.size() >= 10 and
-		fitted_arm[1].z > fitted_arm[3].z and fitted_arm[3].z > 4.5 and
+		fitted_arm[1].z > fitted_arm[3].z and fitted_arm[3].z > 4.2 and
 		fitted_arm[6].z > fitted_arm[5].z and fitted_arm[6].z > 4.0 and
-		fitted_arm[9].z < fitted_arm[6].z * 0.66 and fitted_arm.back().z < 1.2,
+		fitted_arm[9].z < fitted_arm[6].z * 0.68 and fitted_arm.back().z < fitted_arm[9].z,
 		"A full sleeve and plated forearm taper at a distinct elbow and wrist, using the original atlas.")
-	expect(idle_hand.x - shoulder.x > 35.0 and absf(idle_hand.y-shoulder.y) < 7.0,
+	expect(idle_hand.x - shoulder.x > 30.0 and absf(idle_hand.y-shoulder.y) < 7.0,
 		"A continuous shoulder-to-hand layer projects forward at shoulder height.")
 	var idle_index: float = rig.command_finger_angle(kit.dorsal_shot_age)
 	var phases := [0.10, 0.82]
@@ -89,18 +89,18 @@ func verify() -> void:
 		"The arm follows the shoulder while the hair and cape move on independent phases.")
 	var high := (1.01+PI*0.5)/3.2
 	var low := (1.01+PI*1.5)/3.2
-	expect(rig.command_arm_center(5,high).distance_to(rig.command_arm_center(5,low)) > 4.0,
+	expect(rig.command_arm_center(5,high).distance_to(rig.command_arm_center(5,low)) > 1.15,
 		"The elbow flexes relative to the torso while Alise holds the command pose.")
 	expect(rig.command_arm_outline(0,0.13,high).is_equal_approx(rig.command_arm_outline(0,0.13,low)) and
 		rig.command_arm_outline(11,0.86,high).is_equal_approx(rig.command_arm_outline(11,0.86,low)),
 		"The shoulder seam and pointing palm remain registered through the whole idle loop.")
-	expect(rig.command_arm_outline(3,0.13,high).distance_to(rig.command_arm_outline(3,0.86,high)) > 7.0 and
+	expect(rig.command_arm_outline(3,0.13,high).distance_to(rig.command_arm_outline(3,0.86,high)) > 6.25 and
 		rig.command_arm_outline(6,0.13,high).x != rig.command_arm_outline(6,0.86,high).x,
 		"Armor keeps its painted width and rolls with the bracer instead of sliding as a strip.")
 	var resting_hand: Vector2 = rig.command_rest_hand_offset(Vector2(71.0,95.0))
 	expect(resting_hand.x < -4.0 and rig.command_rest_hand_offset(Vector2(85.0,61.0)).is_zero_approx(),
 		"The other hand opens away from the cape without moving its shoulder.")
-	expect(idle_hand.y < -12.0 and idle_index < 0.0 and rig.dorsal_gesture_strength() == 1.0,"Alise holds her empty hand up before the shot.")
+	expect(idle_hand.y < -12.0 and absf(idle_index) < 0.10 and rig.dorsal_gesture_strength() == 1.0,"Alise holds her empty hand up before the shot.")
 	enemy.global_position.x = player.global_position.x + 235.0
 	var hp: int = enemy.hp
 	player.facing = 1.0
@@ -124,6 +124,10 @@ func verify() -> void:
 		"The resting hand never reacts to the shot.")
 	expect(rig.command_finger_angle(kit.dorsal_shot_age) < idle_index - 0.05,
 		"Only the index joints give the firing cue.")
+	var firing_index: float = rig.command_finger_angle(kit.dorsal_shot_age)
+	expect(rig.command_glove_point(Vector2(0.0,-1.1),firing_index).is_equal_approx(rig.command_glove_point(Vector2(0.0,-1.1),idle_index))
+		and rig.command_glove_point(Vector2(5.62,-0.95),firing_index).distance_to(rig.command_glove_point(Vector2(5.62,-0.95),idle_index)) < 0.6,
+		"The attached index moves by less than a sprite pixel and the palm stays put.")
 	await frames(42)
 	expect(enemy.hp < hp,"Visible ray and escorts still deliver real damage.")
 	expect(rig.command_hand_anchor(local_body).is_equal_approx(idle_hand) and is_equal_approx(rig.command_finger_angle(kit.dorsal_shot_age),idle_index),

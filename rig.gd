@@ -17,29 +17,26 @@ const COMMAND_SOURCE: Array[Vector3] = [
 # Rest pose (X, Y, half-width) in the pointing sleeve. The elbow and
 # its adjoining segments flex independently of the world-facing gesture.
 const COMMAND_PROFILE: Array[Vector3] = [
-	Vector3(87.7,61.2,4.35), Vector3(90.7,61.2,5.82),
-	Vector3(94.1,61.95,5.54), Vector3(98.0,63.0,4.93),
-	Vector3(102.1,63.9,4.22), Vector3(106.4,64.04,3.68),
-	Vector3(110.5,63.7,4.38), Vector3(114.4,62.95,4.03),
-	Vector3(118.0,61.55,3.27), Vector3(121.0,60.45,2.46),
-	Vector3(124.1,59.98,2.63), Vector3(126.5,59.65,1.10)
+	Vector3(94.3,62.3,4.8), Vector3(97.4,62.80,5.15),
+	Vector3(100.2,63.15,4.91), Vector3(103.3,63.42,4.42),
+	Vector3(106.1,63.77,3.94), Vector3(109.0,63.70,3.47),
+	Vector3(112.2,63.02,4.08), Vector3(115.0,62.40,3.72),
+	Vector3(117.6,61.82,3.08), Vector3(120.25,61.4,2.52),
+	Vector3(122.9,60.9,2.48), Vector3(125.25,60.8,2.03)
 ]
-const COMMAND_SHOULDER := Vector2(87.7,61.2)
-const COMMAND_KNUCKLE := Vector2(125.0,58.75)
+const COMMAND_SHOULDER := Vector2(94.3,62.3)
+const COMMAND_KNUCKLE := Vector2(126.0,60.1)
 const COMMAND_COLUMNS: Array[float] = [0.0, 0.13, 0.86, 1.0]
 const COMMAND_EDGE: Array[float] = [0.0, 1.0, 1.0, 0.0]
-const COMMAND_FINGER: Array[Vector2] = [
-	Vector2(-1.1, 1.7), Vector2(-1.3, -0.1), Vector2(1.0, -0.92),
-	Vector2(3.9, -0.72), Vector2(6.0, -0.18), Vector2(7.15, 0.37),
-	Vector2(6.6, 0.81), Vector2(4.4, 0.76), Vector2(2.2, 1.21), Vector2(0.6, 1.81)
-]
-# Palm down: index leads, the other two visible fingers curve underneath
-# rather than turning the knuckles into a rectangular extension.
-const COMMAND_LOWER_FINGERS: Array = [
-	[Vector2(-0.8,1.0),Vector2(1.3,0.9),Vector2(3.0,1.85),
-		Vector2(4.0,3.0),Vector2(3.35,4.25),Vector2(2.6,3.3),Vector2(0.8,2.55),Vector2(-0.8,2.7)],
-	[Vector2(-1.7,1.5),Vector2(-0.5,1.3),Vector2(1.0,2.25),
-		Vector2(1.95,3.8),Vector2(1.4,4.85),Vector2(0.62,3.8),Vector2(-0.47,3.15),Vector2(-1.7,3.15)]
+# One gauntlet silhouette: cuff, palm, index and the tucked fingers.
+# Animating the end of the index leaves its root part of the glove.
+const COMMAND_GLOVE: Array[Vector2] = [
+	Vector2(-3.15,-1.20), Vector2(-0.85,-1.96), Vector2(1.05,-1.76),
+	Vector2(3.25,-1.60), Vector2(4.92,-1.31), Vector2(5.62,-0.95),
+	Vector2(5.43,-0.43), Vector2(4.83,-0.25), Vector2(2.95,-0.58),
+	Vector2(2.14,-0.44), Vector2(2.82,0.20), Vector2(3.05,0.96),
+	Vector2(2.71,1.56), Vector2(2.03,1.68), Vector2(1.54,1.31),
+	Vector2(0.76,1.66), Vector2(-0.50,1.95), Vector2(-1.60,1.62), Vector2(-2.85,1.43)
 ]
 const COMMAND_REST_CUTS: Array[Rect2] = [
 	Rect2(57.0,76.0,12.0,16.0), Rect2(75.0,81.0,7.0,20.0), Rect2(68.0,92.0,7.0,15.0)
@@ -852,7 +849,7 @@ func dorsal_gesture_strength() -> float:
 func command_finger_angle(age: float) -> float:
 	# One subtle knuckle flick; the wrist, forearm and palm never recoil.
 	var flick := smoothstep(0.0,0.030,age)*(1.0-smoothstep(0.046,0.117,age))
-	return -0.045 - flick * 0.20
+	return 0.035 - flick * 0.095
 
 func command_hand_anchor(dest: Rect2) -> Vector2:
 	return dest.position + COMMAND_KNUCKLE * dest.size / Vector2(176.0,168.0)
@@ -883,7 +880,7 @@ func hover_life_warp(local: Vector2, phase_time: float) -> Vector2:
 
 func hover_command_shift(phase_time: float) -> Vector2:
 	# The sleeve root follows exactly the same deformation as the body.
-	return hover_life_warp(COMMAND_SHOULDER,phase_time)+travel_deform_at(COMMAND_SHOULDER)
+	return hover_life_warp(COMMAND_SHOULDER,phase_time)+travel_deform_at(COMMAND_SHOULDER)+silk_deform_at(COMMAND_SHOULDER)
 
 func command_arm_center(row: int, phase_time: float) -> Vector2:
 	var profile := COMMAND_PROFILE[row]
@@ -891,10 +888,10 @@ func command_arm_center(row: int, phase_time: float) -> Vector2:
 	# Ease to the elbow and back out before the wrist. The upper arm and
 	# bracer take opposite slopes, while the pauldron root and palm never
 	# change position. This is an idle breath, not weapon recoil.
-	var upper := smoothstep(90.7,106.4,profile.x)
-	var lower := 1.0-smoothstep(106.4,121.0,profile.x)
+	var upper := smoothstep(97.4,109.0,profile.x)
+	var lower := 1.0-smoothstep(109.0,119.5,profile.x)
 	var breath := 0.5+0.5*sin(phase_time*3.2-1.01)
-	return center + Vector2(-0.85,4.15)*breath*upper*lower
+	return center + Vector2(-0.33,1.22)*breath*upper*lower
 
 func command_arm_outline(row: int, fraction: float, phase_time: float) -> Vector2:
 	var profile := COMMAND_PROFILE[row]
@@ -910,37 +907,35 @@ func command_arm_outline(row: int, fraction: float, phase_time: float) -> Vector
 	var edge := Vector2(0.0,(fraction*2.0-1.0)*profile.z)
 	return center + edge.rotated(rest.angle_to(posed))
 
+func command_glove_point(point: Vector2, angle: float) -> Vector2:
+	var joint := Vector2(1.05,-1.10)
+	var tip_blend := smoothstep(1.10,5.60,point.x) if point.y <= -0.30 else 0.0
+	return point.lerp(joint + (point-joint).rotated(angle),tip_blend)
+
 func _draw_dorsal_command(dest: Rect2) -> void:
 	var px := dest.size / Vector2(176.0,168.0)
 	dest.position += hover_command_shift(hover_clock)*px
-	var age: float = burst_skills.dorsal_shot_age
-	# Mirroring happens on the Rig, so both gestures (and armor glints)
-	# follow facing without reading velocity or the animation frame.
-	var knuckle := command_hand_anchor(dest)
-	var angle := command_finger_angle(age)
-	for outline in COMMAND_LOWER_FINGERS:
-		var curl := PackedVector2Array()
-		for point: Vector2 in outline:
-			curl.append(knuckle+point*px)
-		draw_colored_polygon(curl, Color("#402632"))
-		var rim_down := curl.duplicate()
-		rim_down.append(curl[0])
-		draw_polyline(rim_down, Color("#2f1d29"), 0.63, true)
-	var finger := PackedVector2Array()
-	for point in COMMAND_FINGER:
-		finger.append(knuckle + point.rotated(angle)*px)
-	draw_colored_polygon(finger, Color("#533039"))
-	var rim := finger.duplicate()
-	rim.append(finger[0])
-	draw_polyline(rim, Color("#321e2c"), 0.68, true)
-	draw_line(knuckle + Vector2(2.0,-0.23).rotated(angle)*px,
-		knuckle + Vector2(5.6,0.05).rotated(angle)*px, Color("#a77460"), 0.74, true)
 	_draw_command_arm_atlas(dest,px)
-	if age < 0.105:
-		var tip := knuckle + Vector2(7.65,0.35).rotated(angle)*px
-		var glow := 1.0-smoothstep(0.025,0.105,age)
-		draw_circle(tip,3.5*px.x,Color(1,0.43,0.21,0.19*glow),true,-1,true)
-		draw_circle(tip,1.15*px.x,Color(1,0.86,0.53,0.82*glow),true,-1,true)
+	var knuckle := command_hand_anchor(dest)
+	var angle := command_finger_angle(burst_skills.dorsal_shot_age)
+	var glove := PackedVector2Array()
+	for point in COMMAND_GLOVE:
+		glove.append(knuckle + command_glove_point(point,angle)*px)
+	draw_colored_polygon(glove, Color("#51333a"))
+	var rim := glove.duplicate()
+	rim.append(glove[0])
+	draw_polyline(rim, Color("#2b1d29"), 0.54*px.x, true)
+	draw_polyline(PackedVector2Array([
+		knuckle + Vector2(-2.3,-0.58)*px,
+		knuckle + Vector2(-0.60,-1.18)*px,
+		knuckle + command_glove_point(Vector2(1.50,-1.20),angle)*px,
+		knuckle + command_glove_point(Vector2(4.38,-0.94),angle)*px,
+	]), Color("#b68978"), 0.48*px.x, true)
+	draw_polyline(PackedVector2Array([
+		knuckle + Vector2(0.33,0.53)*px,
+		knuckle + Vector2(1.55,0.42)*px,
+		knuckle + Vector2(2.06,0.98)*px,
+	]), Color("#2e2029"), 0.46*px.x, true)
 
 func _draw_command_arm_atlas(dest: Rect2, px: Vector2) -> void:
 	var vertices := PackedVector2Array()
@@ -1180,8 +1175,10 @@ func _draw() -> void:
 		var phase_cel := _hover_frame(walk_active)
 		# First four frames are the unarmed hover. The second half of the
 		# atlas has a painted pistol; Burst no longer presents those cels.
-		_draw_recoil_pose(tex,dest,atlas_cel_rect(tex,phase_cel),Vector2.ZERO,94.0,false)
+		# The pointing arm replaces the far arm. Draw it behind the torso:
+		# the chest occludes its root and the painted near hand stays free.
 		_draw_dorsal_command(dest)
+		_draw_recoil_pose(tex,dest,atlas_cel_rect(tex,phase_cel),Vector2.ZERO,94.0,false)
 		return
 	if is_burst_form and sprite_state.ends_with("_ataque"):
 		# Do not show the painted weapons in airborne/crouched aim cels.
