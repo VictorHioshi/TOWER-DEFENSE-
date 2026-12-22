@@ -25,11 +25,6 @@ var phantom_cannon := false
 var burst_support := false
 var dorsal_beam := false
 var dorsal_origin := Vector2.ZERO
-var dorsal_retiring := false
-var dorsal_fade := 0.0
-var _dorsal_head := Vector2.ZERO
-const DORSAL_PULSE := 0.16
-const DORSAL_AFTERIMAGE := 0.075
 var cannon_converge_distance := 128.0
 var cannon_start := Vector2.ZERO
 var cannon_lane_y := 0.0
@@ -96,15 +91,6 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(fx) and fx.is_hitstopped():
 		return
 	visual_age += delta
-	if dorsal_retiring:
-		dorsal_fade = maxf(0.0,dorsal_fade-delta)
-		if dorsal_fade <= 0.0:
-			queue_free()
-		else:
-			queue_redraw()
-		return
-	if dorsal_beam:
-		queue_redraw()
 	if visual_age <= 0.095 and not visual_launch_offset.is_zero_approx():
 		queue_redraw()
 	var previous := global_position
@@ -126,8 +112,6 @@ func _physics_process(delta: float) -> void:
 		if infernal_round:
 			infernal_distance += global_position.distance_to(previous)
 			queue_redraw()
-	if dorsal_beam:
-		_dorsal_head = global_position
 	var opponents := get_tree().get_nodes_in_group(&"training_boss")
 	# Traversal order within a group isn't how a swept shot meets actors.
 	# Rank only when needed; the hit method remains the authority on damage.
@@ -192,7 +176,7 @@ func _physics_process(delta: float) -> void:
 			if rupture and boss.hp > 0:
 				boss.break_armor_from_opening()
 			if is_instance_valid(fx) and not second:
-				fx.impact(impact_at,direction,kind)
+				fx.impact(impact_at,direction,kind,false,dorsal_beam)
 			if is_instance_valid(presenter):
 				presenter.flash_enemy(boss,0.45 if second else 1.0)
 				presenter.damage_number(impact_at+Vector2(0,-31),dealt,(kind == 2 or _critical) and not second,_critical,damage_kind == &"fire")
@@ -201,13 +185,7 @@ func _physics_process(delta: float) -> void:
 		if piercing and not second and dealt > 0:
 			pierced_foe_id = boss.get_instance_id()
 			continue
-		if dorsal_beam and visual_age < DORSAL_PULSE:
-			_dorsal_head = impact_at
-			dorsal_retiring = true
-			dorsal_fade = DORSAL_AFTERIMAGE
-			queue_redraw()
-		else:
-			queue_free()
+		queue_free()
 		return
 	life -= delta
 	if life <= 0.0:
@@ -234,10 +212,9 @@ static func _segment_entry(actor: Node, a: Vector2, b: Vector2) -> float:
 	return distance_on_ray * distance_on_ray
 
 func _draw() -> void:
-	if dorsal_beam:
-		_draw_dorsal_beam()
-		return
-	if burst_support and visual_age < 0.032:
+	# These retain the existing damage, collision and pulse cadence. A
+	# single sustained presentation in CrimsonArt draws the beams.
+	if dorsal_beam or burst_support:
 		return
 	var visual_rotation := 0.0
 	if shot_pitch > 0.0:
@@ -262,59 +239,6 @@ func _draw() -> void:
 		return
 	draw_line(Vector2.ZERO,Vector2(-direction*(28.0 if kind == 2 else 16.0),0),tint,5.0 if kind == 2 else 2.5,true)
 	draw_circle(Vector2.ZERO,3.0,tint)
-
-
-func _draw_dorsal_beam() -> void:
-	if visual_age <= 0.0:
-		return
-	# The visible leading edge is the live swept projectile, not a decorative
-	# full-screen hit ray. On a real hit it ends there while the light fades.
-	var tip := to_local(_dorsal_head)
-	var origin := to_local(dorsal_origin)
-	var separation := tip-origin
-	var axis := separation.normalized() if separation.length_squared() > 1.0 else Vector2(direction,0)
-	var launch := smoothstep(0.012,0.042,visual_age)
-	var glow := (1.0-smoothstep(0.091,DORSAL_PULSE,visual_age))*launch
-	if dorsal_retiring:
-		glow = maxf(glow*0.70, dorsal_fade/DORSAL_AFTERIMAGE*0.90)
-	if glow < 0.015:
-		var ember := Color("#ff9a52")
-		draw_line(tip-axis*28.0,tip,Color(ember,0.65),3.4,true)
-		draw_line(tip-axis*12.0,tip,Color("#fff3c5"),1.35,true)
-		return
-	var n := axis.orthogonal()
-	var energy := 1.0-smoothstep(0.04,0.14,visual_age)
-	var width: float = [14.0,12.0,16.0][kind] + energy*5.0 + (2.4 if infernal_round else 0.0)
-	var span := separation.length()
-	var body := smoothstep(0.0,24.0,span)
-	var middle := origin.lerp(tip,0.36)
-	# White-gold core, layered molten mantle, and contracting side filaments.
-	draw_colored_polygon(PackedVector2Array([origin+n*width*0.84,middle+n*width*0.96,tip+axis*2.0,
-		middle-n*width*0.96,origin-n*width*0.84]),Color(1.0,0.13,0.16,glow*0.54*body))
-	draw_line(origin,tip,Color(1.0,0.28,0.11,glow*0.44),width*1.10,true)
-	draw_line(origin,tip,Color(1.0,0.62,0.23,glow*0.92),width*0.60,true)
-	draw_line(origin,tip,Color(1.0,0.98,0.78,glow),width*0.27,true)
-	if span > 38.0:
-		for side in [-1.0,1.0]:
-			var filament := PackedVector2Array([origin])
-			for i in range(1,8):
-				var u := float(i)/8.0
-				var strike := (0.84 if i%2 == 0 else 1.26) + sin(visual_age*105.0+float(i)*2.2)*0.25
-				filament.append(origin.lerp(tip,u)+n*side*sin(u*PI)*strike*width)
-			filament.append(tip)
-			draw_polyline(filament,Color(1.0,0.33,0.11,glow*0.41),3.6,true)
-			draw_polyline(filament,Color(1.0,0.89,0.55,glow*0.82),1.35,true)
-	draw_circle(origin,width*0.74,Color(1.0,0.38,0.15,glow*0.38),true,-1,true)
-	draw_circle(origin,width*0.35,Color(1.0,0.94,0.70,glow*0.91),true,-1,true)
-	draw_circle(tip,width*0.19,Color(1.0,0.94,0.70,glow),true,-1,true)
-	# Decorative ripple only on contact. It never follows a guessed target.
-	if dorsal_retiring and dorsal_fade > 0.0:
-		var ripple := 1.0 - dorsal_fade/DORSAL_AFTERIMAGE
-		var strength := (1.0-ripple) * glow
-		draw_set_transform(tip,axis.angle(),Vector2(0.56,1.0))
-		draw_arc(Vector2.ZERO,12.0+ripple*26.0,0.0,TAU,23,Color(1.0,0.51,0.19,strength*0.55),4.0,true)
-		draw_arc(Vector2.ZERO,12.0+ripple*26.0,0.0,TAU,23,Color(1.0,0.91,0.64,strength*0.88),1.6,true)
-		draw_set_transform(Vector2.ZERO)
 
 
 func _draw_crimson_comet() -> void:

@@ -1,6 +1,9 @@
 extends Node
 ## Small original fantasy effects. Prebaked once, no files or voices to load.
 var _channels: Array[AudioStreamPlayer] = []
+var _ray_loop: AudioStreamPlayer
+var _ray_gain := 0.0
+
 
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless":
@@ -12,6 +15,43 @@ func _ready() -> void:
 		channel.stream = _make(kind)
 		add_child(channel)
 		_channels.append(channel)
+
+	_ray_loop = AudioStreamPlayer.new()
+	_ray_loop.stream = _make_ray_loop()
+	_ray_loop.volume_db = -60.0
+	add_child(_ray_loop)
+
+func dorsal_channel(active: bool, delta: float) -> void:
+	if not is_instance_valid(_ray_loop):
+		return
+	_ray_gain = move_toward(_ray_gain,1.0 if active else 0.0,delta*(18.0 if active else 11.0))
+	if _ray_gain > 0.005:
+		_ray_loop.volume_db = -24.0 + linear_to_db(_ray_gain)
+		if not _ray_loop.playing:
+			_ray_loop.play()
+	elif _ray_loop.playing:
+		_ray_loop.stop()
+
+static func _make_ray_loop() -> AudioStreamWAV:
+	const RATE := 22050
+	var bytes := PackedByteArray()
+	bytes.resize(RATE*2)
+	# Whole cycles over one second; the engine sees no click at the loop seam.
+	for i in RATE:
+		var t := float(i)/RATE
+		var drive := 0.86+0.14*sin(TAU*7.0*t)
+		var tone := sin(TAU*113.0*t)*0.49+sin(TAU*229.0*t)*0.23
+		tone += sin(TAU*389.0*t+sin(TAU*6.0*t)*0.53)*0.13
+		bytes.encode_s16(i*2,roundi(tone*drive*32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = RATE
+	stream.data = bytes
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = RATE
+	return stream
+
 
 func cue(kind: int) -> void:
 	if kind >= 0 and kind < _channels.size():

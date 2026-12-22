@@ -67,8 +67,18 @@ func verify() -> void:
 		await frames(4)
 		v_min = minf(v_min,rig.burst_hover_offset)
 		v_max = maxf(v_max,rig.burst_hover_offset)
-	expect(v_max-v_min > 9.0 and player.is_on_floor(),"The hover has a visible lift cycle but the collision body stays grounded.")
+	expect(v_max-v_min > 1.25 and v_max-v_min < 5.0 and player.is_on_floor(),"The hover has a visible lift cycle but the collision body stays grounded.")
 	var command_arm := preload("res://alise_command_arm.gd")
+	var peak_time := (0.63+PI*0.5)/command_arm.HOVER_RATE
+	var low_time := (0.63+PI*1.5)/command_arm.HOVER_RATE
+	var shoulder_up: Vector2 = rig.hover_life_warp(command_arm.SHOULDER,peak_time)
+	var shoulder_down: Vector2 = rig.hover_life_warp(command_arm.SHOULDER,low_time)
+	var raised: PackedVector2Array = command_arm.solve(peak_time,100.0)
+	var relaxed: PackedVector2Array = command_arm.solve(low_time,100.0)
+	expect(shoulder_up.y < shoulder_down.y and raised[0].y < relaxed[0].y
+		and raised[2].distance_to(relaxed[2]) < 0.3,
+		"Shoulder and body use the same calm breathing cycle while the pointing hand stays quiet.")
+
 	var stretch := command_arm.solve(0.0,100.0)
 	var charge := command_arm.solve(0.0,0.080)
 	var recovered := command_arm.solve(0.0,0.36)
@@ -89,7 +99,7 @@ func verify() -> void:
 		and rig.burst_command_atlas_cel(phase,0.68,100.0) == 4
 		and rig.burst_command_atlas_cel(phase,0.88,100.0) == 7,
 		"The original lowered pose transitions through four full-body articulated cels.")
-	expect(rig.burst_command_atlas_cel(phase,1.5,100.0) == phase and rig.dorsal_gesture_strength() == 1.0,
+	expect(rig.burst_command_atlas_cel(phase,1.5,100.0) == 0 and rig.dorsal_gesture_strength() == 1.0,
 		"The settled pose uses the corresponding full-body cel regardless of shooting cadence.")
 	expect(rig.atlas_cel_rect(rig.BURST_COMMAND,15).end == rig.BURST_COMMAND.get_size()
 		and rig.BURST_COMMAND.get_size() == Vector2(1408,1344),
@@ -115,24 +125,46 @@ func verify() -> void:
 	var main: Node2D = beams[0]
 	var muzzle: Vector2 = kit.dorsal_cannon_pose(1.0) * DORSAL.BARREL
 	expect(main.dorsal_origin.distance_to(muzzle) < 0.01,"Primary ray begins at the dorsal barrel pivot.")
+	expect(kit.dorsal_channel_active(),"A single accepted tap opens a short real ray.")
+	var bounded_end: Vector2 = kit.dorsal_aim_end(1.0,0.0)
+	expect(bounded_end.x < enemy.global_position.x and bounded_end.x > player.global_position.x+100.0,
+		"The bright line ends at the first target, instead of punching through it visually.")
 	expect(main.global_position.is_equal_approx(player.global_position+Vector2(40,-25)),"Original flat collision lane unchanged.")
 	expect(int(main._resolved_damage) >= base and main.damage_override == 0 and main.damage_kind == &"physical" and is_equal_approx(player.attack_duration,player.WEAPON_INTERVALS[0]),"Existing damage profile and cadence are used.")
 	await frames(3)
-	expect(rig.burst_command_atlas_cel(phase,kit.burn_elapsed,kit.dorsal_shot_age) >= 8 and not rig.uses_cast_sprite(),
+	expect(rig.burst_command_atlas_cel(phase,kit.burn_elapsed,kit.dorsal_gesture_age()) >= 8 and not rig.uses_cast_sprite(),
 		"The original Burst shot selects a firing cel without yanking the wrist.")
 	expect(rig.command_rest_hand_offset(Vector2(71.0,95.0)).is_equal_approx(resting_hand),
 		"The resting hand never reacts to the shot.")
 	await frames(42)
 	expect(enemy.hp < hp,"Visible ray and escorts still deliver real damage.")
-	expect(rig.burst_command_atlas_cel(phase,kit.burn_elapsed,kit.dorsal_shot_age) == phase,
+	expect(rig.burst_command_atlas_cel(phase,kit.burn_elapsed,kit.dorsal_shot_age) == 0,
 		"The raised hand stays held between shots and after recoil.")
+	# Hold a slow weapon long enough to bridge two cadence boundaries.
+	player.weapon = 2
+	enemy.global_position.x = player.global_position.x+1400.0
+	var shots_before: int = player.shot_count
+	Input.action_press(&"attack_pc")
+	await frames(4)
+	var continuous := true
+	var oldest: float = kit.dorsal_gesture_age()
+	for i in 65:
+		await frames(1)
+		continuous = continuous and kit.dorsal_channel_active() and kit.dorsal_gesture_age() >= oldest
+		oldest = kit.dorsal_gesture_age()
+	Input.action_release(&"attack_pc")
+	expect(continuous and player.shot_count >= shots_before+2,
+		"Held fire never drops or restarts the arm cue between damage ticks, even on Magnum cadence.")
+	await frames(14)
+	expect(not kit.dorsal_channel_active(),"Releasing extinguishes the beam rather than leaving it latched.")
+	player.weapon = 0
 	enemy.global_position.x = 1700
 	player.facing = -1.0
 	player.touch_jump = true
 	await frames(7)
 	player.touch_aim_high = true
 	player.fire()
-	var aerial := projectiles().filter(func(shot: Node) -> bool: return shot.dorsal_beam)
+	var aerial := projectiles().filter(func(shot: Node) -> bool: return shot.dorsal_beam and shot.direction < 0.0)
 	expect(aerial.size() == 1 and aerial[0].direction < 0.0 and aerial[0].shot_pitch > 0.0 and not player.is_on_floor(),"Left aerial aiming still fires the beam.")
 	player.touch_aim_high = false
 	kit.burst_left = 0.0

@@ -42,13 +42,21 @@ func shot_shake(direction: float, amount: float) -> void:
 	shake_strength = maxf(shake_strength, amount * 3.4)
 	shake_direction = direction
 
-func impact(world_at: Vector2, direction: float, kind: int, damage_to_player: bool = false) -> void:
+func impact(world_at: Vector2, direction: float, kind: int, damage_to_player: bool = false, steady_ray: bool = false) -> void:
 	confirmed_hits += 1
 	var heavy := kind == 2
 	hitstop_left = maxf(hitstop_left, 0.059 if heavy else (0.038 if kind == 0 else 0.025))
-	shake_left = SHAKE_TIME if heavy else 0.13
-	shake_strength = maxf(shake_strength, 7.0 if heavy else (3.4 if kind == 0 else 2.2))
-	shake_direction = direction
+	if steady_ray:
+		# Keep hitstop and impacts intact. Repeated ray ticks should not
+		# knock the entire screen sideways like individual Magnum shots.
+		shake_left = maxf(shake_left,0.065)
+		if shake_strength < 1.50:
+			shake_strength = 1.50
+			shake_direction = direction
+	else:
+		shake_left = SHAKE_TIME if heavy else 0.13
+		shake_strength = maxf(shake_strength, 7.0 if heavy else (3.4 if kind == 0 else 2.2))
+		shake_direction = direction
 	var color := Color("#ffa6ab") if damage_to_player else (Color("#ffb561") if heavy else Color("#e8c2ff"))
 	var velocities := PackedVector2Array()
 	for i in SPARK_COUNT:

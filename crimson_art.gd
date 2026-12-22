@@ -59,6 +59,10 @@ var previous_shield := 0.0
 var infernal_active := false
 var infernal_embers := 0.0
 var hover_lift := 0.0
+var dorsal_ink := 0.0
+var dorsal_tip := Vector2.INF
+var dorsal_facing := 1.0
+
 var air_flame := 0.0
 var cast_serial := 0
 var ambient_age := 0.0
@@ -100,7 +104,7 @@ func _ready() -> void:
 
 func _cannon_volley(first: Vector2, second: Vector2, direction: float) -> void:
 	cannon_beat = ticks
-	_effect(&"canon_tiro", first, second, direction)
+	_effect(&"canon_tiro",first,second,direction)
 
 func _cannon_contact(at: Vector2, direction: float) -> void:
 	cast_serial += 1
@@ -240,6 +244,18 @@ func _process(dt: float) -> void:
 	var shield: float = skills.shield_left
 	previous_shield = shield
 	var active: bool = skills.burst_left > 0.0
+	var channel: bool = skills.dorsal_channel_active()
+	if channel:
+		var end: Vector2 = skills.dorsal_contact
+		if end.is_finite():
+			var next_dir: float = skills.dorsal_direction
+			if not dorsal_tip.is_finite() or dorsal_ink < 0.01 or next_dir != dorsal_facing:
+				dorsal_tip = end
+			else:
+				dorsal_tip = dorsal_tip.lerp(end,1.0-exp(-dt*31.0))
+			dorsal_facing = next_dir
+	dorsal_ink = move_toward(dorsal_ink,1.0 if channel and dorsal_tip.is_finite() else 0.0,dt*(24.0 if channel else 19.0))
+
 	# Preserve one continuous air effect through both jumps and aerial
 	# fire; only the drawn feet/ring care about the ground.
 	var in_air: bool = active and rig.burst_airborne()
@@ -843,12 +859,39 @@ func _draw() -> void:
 	if infernal_active:
 		_infernal_aura(at,facing)
 	burst_at(at, facing)
+	_draw_dorsal_channel()
 	var center := at + Vector2(0,-15-hover_lift)
 	if skills.shield_left > 0.0:
 		_guard_shell(center, skills.shield_left)
 	for fx in motifs:
 		draw_effect(fx,at)
 	_particle_ink()
+
+func _draw_dorsal_channel() -> void:
+	if dorsal_ink < 0.01 or not dorsal_tip.is_finite() or dorsal_facing != player.facing:
+		return
+	var end := to_local(dorsal_tip)
+	var pose: Transform2D = skills.dorsal_cannon_pose(dorsal_facing)
+	var nozzle := to_local(pose * skills.DORSAL_ART.BARREL)
+	var strength := dorsal_ink
+	# Two sustained thin branches and the broader central ray. The channel
+	# is drawn once per frame; it can never blink on the damage cadence.
+	for i in range(2):
+		var side := -1.0 if i == 0 else 1.0
+		var tip := end + Vector2(dorsal_facing*(-3.0-i*7.0),side*2.0)
+		var support := to_local(skills.cannon_nozzle(i,dorsal_facing))
+		_channel_strand(support,tip,3.8,strength*0.60)
+	_channel_strand(nozzle,end,12.0,strength)
+
+func _channel_strand(a: Vector2,b: Vector2,width: float,gain: float) -> void:
+	if a.distance_squared_to(b) < 28.0:
+		return
+	var w := width*(0.94+0.06*sin(ticks*17.0))
+	draw_line(a,b,Color(EMBER,gain*0.28),w*1.75,true)
+	draw_line(a,b,Color(ORANGE,gain*0.83),w,true)
+	draw_line(a,b,Color(GOLD,gain*0.96),w*0.50,true)
+	draw_line(a,b,Color(CORE,gain*0.96),w*0.22,true)
+	draw_circle(a,w*0.57,Color(CORE,gain*0.84),true,-1,true)
 
 func _draw_skill_status() -> void:
 	if skills.scorch_left > 0.0:
@@ -1017,11 +1060,7 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 					arc(Vector2.ZERO,18.0+110.0*t,-1.75,0.66,EMBER,shell*0.73,4.6)
 					draw_set_transform(Vector2.ZERO)
 		&"canon_tiro":
-			var form: int = int(fx.get("form",0))
-			for i in range(2):
-				var age := t - (0.030 if i == 0 else 0.054)
-				if age >= 0.0:
-					_draw_cannon_shot(a if i==0 else b,d,form,age,false)
+			pass # Channel rays replace the round-by-round muzzle flare.
 		&"embestida_contact":
 			var crescent := PackedVector2Array([b+Vector2(-15.0*d,-28),b+Vector2(15.0*d,-12),b+Vector2(19.0*d,0),b+Vector2(9.0*d,18)])
 			draw_polyline(crescent,Color(EMBER,fade*0.76),6.0,true)

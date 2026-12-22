@@ -31,7 +31,7 @@ func _draw() -> void:
 		return
 	var elapsed: float = maxf(0.0, kit.BURST_DURATION - kit.burst_left)
 	var reveal := smoothstep(0.045, 0.24, elapsed) * smoothstep(0.0,0.17,kit.burst_left)
-	var age: float = kit.dorsal_shot_age
+	var age: float = kit.dorsal_gesture_age()
 	var charge := smoothstep(0.0,0.026,age)*(1.0-smoothstep(0.031,0.071,age))
 	var kick := smoothstep(0.02,0.056,age)*(1.0-smoothstep(0.060,0.14,age))
 	var pose: Transform2D = kit.dorsal_cannon_pose(actor.facing)

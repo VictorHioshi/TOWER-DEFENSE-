@@ -39,6 +39,11 @@ var dorsal_clock := 0.0
 var dorsal_shot_age := 100.0
 var dorsal_pitch := 0.0
 var dorsal_direction := 1.0
+var dorsal_held := false
+var dorsal_stream_age := 100.0
+var dorsal_contact := Vector2.INF
+const DORSAL_TAP_VISIBLE := 0.13
+
 const CANNON_PASSIVE_DAMAGE := 3
 const CANNON_LIFETIME := 0.52
 const CANNON_CONVERGENCE := 128.0
@@ -136,6 +141,55 @@ func base_shot_started(interval: float) -> void:
 	if reload_left > 0.0:
 		_base_fire_lock = maxf(_base_fire_lock, interval)
 
+func dorsal_channel_active() -> bool:
+	if burst_left <= 0.0 or motor.health <= 0 or motor.dash_left > 0.0 or motor.facing != dorsal_direction:
+		return false
+	return dorsal_shot_age < DORSAL_TAP_VISIBLE or (dorsal_held and dorsal_shot_age < motor.attack_duration+0.065)
+
+func dorsal_gesture_age() -> float:
+	# One command per channel opening, not the cadence of damage ticks.
+	return dorsal_stream_age if dorsal_channel_active() else 100.0
+
+func dorsal_aim_end(direction: float, pitch: float) -> Vector2:
+	var origin: Vector2 = motor.global_position + Vector2(40.0*direction,-25.0+(motor.CROUCH_MUZZLE_DROP if motor.is_crouching else 0.0))
+	var speed := 1500.0 if motor.weapon == 1 else 1150.0
+	var gravity: float = [190.0,0.0,300.0][motor.weapon] if pitch > 0.0 else 0.0
+	var heading := Vector2(direction*cos(pitch),-sin(pitch))*speed
+	var foes := get_tree().get_nodes_in_group(&"training_boss")
+	var previous := origin
+	var steps := 6 if pitch > 0.0 else 1
+	for i in range(1,steps+1):
+		var t := 0.65*float(i)/steps
+		var next := origin+heading*t+Vector2(0,gravity*0.5*t*t)
+		var nearest := INF
+		for actor in foes:
+			if actor.hp <= 0:
+				continue
+			var bounds: Rect2 = actor.projectile_hitbox() if actor.has_method("projectile_hitbox") else Rect2(actor.global_position+Vector2(-52,-148),Vector2(104,148))
+			var entry := _dorsal_segment_entry(previous,next,bounds)
+			nearest = minf(nearest,entry)
+		if nearest != INF:
+			return previous.lerp(next,nearest)
+		previous = next
+	return previous
+
+static func _dorsal_segment_entry(a: Vector2,b: Vector2,rect: Rect2) -> float:
+	var low := 0.0
+	var high := 1.0
+	var delta := b-a
+	for axis in range(2):
+		if absf(delta[axis]) < 0.0001:
+			if a[axis] < rect.position[axis] or a[axis] > rect.end[axis]:
+				return INF
+			continue
+		var from := (rect.position[axis]-a[axis])/delta[axis]
+		var until := (rect.end[axis]-a[axis])/delta[axis]
+		low = maxf(low,minf(from,until))
+		high = minf(high,maxf(from,until))
+		if low > high:
+			return INF
+	return low
+
 func dorsal_cannon_pose(direction: float) -> Transform2D:
 	var rig := motor.get_node_or_null("Rig") as Node2D
 	var lift := 0.0 if rig == null else float(rig.get("burst_hover_offset"))
@@ -143,17 +197,22 @@ func dorsal_cannon_pose(direction: float) -> Transform2D:
 	var body: Vector2 = motor.global_position + Vector2(-35.0 * direction,
 		-62.0-lift*0.72+upright+sin(dorsal_clock*5.0)*3.5)
 	var pose := Transform2D(-0.045*direction,Vector2(direction,1.0),0.0,body)
-	var live := direction == dorsal_direction and dorsal_shot_age < 0.20
+	var live := direction == dorsal_direction and dorsal_channel_active()
 	if live:
 		var nozzle := pose * DORSAL_ART.BARREL
-		var cue := 1.0-smoothstep(0.090,0.20,dorsal_shot_age)
-		var aim := (0.24-dorsal_pitch*0.91)*cue*direction
+		var cue := smoothstep(0.0,0.06,dorsal_stream_age)
+		var aim := (0.16-dorsal_pitch*0.91)*cue*direction
+		if dorsal_contact.is_finite():
+			var goal := (dorsal_contact-nozzle)*Vector2(direction,1.0)
+			aim = clampf(goal.angle()+0.045,-0.83,0.74)*cue*direction
 		pose.x = pose.x.rotated(aim)
 		pose.y = pose.y.rotated(aim)
 		pose.origin = nozzle - pose.basis_xform(DORSAL_ART.BARREL)
 	return pose
 
 func trigger_dorsal_shot(direction: float, pitch: float) -> Vector2:
+	if not dorsal_channel_active():
+		dorsal_stream_age = 0.0
 	dorsal_shot_age = 0.0
 	dorsal_pitch = pitch
 	dorsal_direction = direction
@@ -425,6 +484,8 @@ func try_cast(id: StringName, input_assist := false) -> bool:
 			meter = 0.0
 			burst_left = BURST_DURATION
 			dorsal_shot_age = 100.0
+			dorsal_stream_age = 100.0
+			dorsal_contact = Vector2.INF
 			dorsal_pitch = 0.0
 			_burst_volley_used = false
 			_volley_followup_left = 0.0
@@ -681,8 +742,13 @@ func _physics_process(delta: float) -> void:
 	# Tick nine must land before the existing Burst timer is decremented to zero.
 	dorsal_clock = fposmod(dorsal_clock+delta,100.0)
 	dorsal_shot_age = minf(100.0,dorsal_shot_age+delta)
+	dorsal_stream_age = minf(100.0,dorsal_stream_age+delta)
+	if dorsal_channel_active():
+		dorsal_contact = dorsal_aim_end(dorsal_direction,dorsal_pitch)
 	_update_burn(delta)
 	burst_left = maxf(0.0, burst_left - delta)
+	if is_instance_valid(motor.combat_sound):
+		motor.combat_sound.dorsal_channel(dorsal_channel_active(),delta)
 	_volley_followup_left = maxf(0.0, _volley_followup_left - delta)
 	shield_left = maxf(0.0, shield_left - delta)
 	if shield_left <= 0.0:

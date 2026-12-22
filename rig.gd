@@ -471,7 +471,7 @@ func _update_burst_attire(dt: float) -> void:
 	var countersteer: bool = absf(motor.intent_axis) > 0.15 and motor.intent_axis * visual_facing < 0.0
 	var bank_target := (hover_speed * (0.92 if not countersteer else -0.64)) if needs_hover else 0.0
 	hover_bank = lerpf(hover_bank, bank_target, 1.0 - exp(-dt * 14.0))
-	var target := 23.5 + hover_speed * 3.5 + sin(hover_clock*3.2)*6.2 if needs_hover else 0.0
+	var target := 23.5 + hover_speed * 1.8 + CommandArm.breathing(hover_clock)*2.35 if needs_hover else 0.0
 	if is_burst_form and sprite_state == "dash":
 		# The colliding body still follows the original dash path. This air
 		# arc is solely presentation, shared verbatim with the afterimage.
@@ -773,7 +773,7 @@ func travel_deform_at(local: Vector2, pelvis_y: float = 94.0) -> Vector2:
 	if _has_hover_deform():
 		var shoulder := smoothstep(0.0, 50.0, pelvis_y - local.y)
 		var trailing := 1.0 - smoothstep(32.0, 87.0, local.x)
-		return Vector2(hover_bank * (7.2 * shoulder - trailing * 2.1), hover_bank * (2.2 * shoulder - trailing * 4.0))
+		return Vector2(hover_bank * (4.7 * shoulder - trailing * 1.65), hover_bank * (1.35 * shoulder - trailing * 2.55))
 	if not _has_travel_deform():
 		return Vector2.ZERO
 	var upper := smoothstep(0.0, 48.0, pelvis_y - local.y)
@@ -839,24 +839,25 @@ func hover_life_warp(local: Vector2, phase_time: float) -> Vector2:
 		return Vector2.ZERO
 	# Slow torso/neck sway and a soft ankle read beneath the skirt. Never
 	# scale the outline or key the pose to the fire button.
-	var slow := phase_time*3.2
-	var breath := sin(slow-0.63)
+	var slow := phase_time*CommandArm.HOVER_RATE
+	var breath := CommandArm.breathing(phase_time)
 	var torso := 1.0-smoothstep(70.0,117.0,local.y)
 	var head := (1.0-smoothstep(40.0,60.0,local.y))*smoothstep(53.0,75.0,local.x)
 	var ankle := smoothstep(115.0,151.0,local.y)*smoothstep(70.0,82.0,local.x)
-	var legs := Vector2(sin(slow-1.22)*3.2,cos(slow-1.17)*1.5)*ankle
-	var shape := Vector2(2.15*cos(slow-0.35),-breath*1.9)*torso
-	shape += Vector2(sin(slow-1.45)*1.25,cos(slow-1.12)*0.82)*head
+	var legs := Vector2(sin(slow-1.22)*1.15,cos(slow-1.17)*0.55)*ankle
+	var shape := Vector2(0.85*cos(slow-0.35),-breath*0.92)*torso
+	shape += Vector2(sin(slow-1.45)*0.61,cos(slow-1.12)*0.39)*head
 	# The fibers higher on the head lag less than the loose hem. Travel
 	# deformation and the original four cels still provide the directional flow.
 	var hair := (1.0-smoothstep(22.0,68.0,local.x))*smoothstep(22.0,44.0,local.y)*(1.0-smoothstep(68.0,104.0,local.y))
 	var hem := (1.0-smoothstep(42.0,79.0,local.x))*smoothstep(98.0,118.0,local.y)*(1.0-smoothstep(139.0,162.0,local.y))
-	var silk := Vector2(sin(slow*1.49-local.y*0.071)*5.8,cos(slow*1.52-local.x*0.068)*3.1)*hair
-	silk += Vector2(sin(slow*1.22-local.y*0.052-0.8)*6.3,cos(slow*1.36-local.x*0.065-0.5)*3.8)*hem
+	var silk := Vector2(sin(slow*1.49-local.y*0.071)*3.0,cos(slow*1.52-local.x*0.068)*1.8)*hair
+	silk += Vector2(sin(slow*1.22-local.y*0.052-0.8)*3.5,cos(slow*1.36-local.x*0.065-0.5)*2.0)*hem
 	return shape + legs + silk
 
-func burst_command_atlas_cel(phase: int, burst_age: float, shot_age: float) -> int:
-	var body := posmod(phase,4)
+func burst_command_atlas_cel(_phase: int, burst_age: float, shot_age: float) -> int:
+	# Switching whole-body art at 5 Hz made the shoulders jump. Use one
+	# registered pose and its matching index cels; mesh motion stays live.
 	if burst_age < COMMAND_RAISE_DELAY:
 		return -1 # Original unarmed pose during the cut-in.
 	if burst_age < COMMAND_RAISE_END:
@@ -864,10 +865,10 @@ func burst_command_atlas_cel(phase: int, burst_age: float, shot_age: float) -> i
 		return 4 + clampi(int(raise_progress*4.0),0,3)
 	# Use complete cels, with only the index phalanges changing on fire.
 	if shot_age >= 0.018 and shot_age < 0.057:
-		return 8 + body
+		return 8
 	if shot_age < 0.11:
-		return 12 + body
-	return body
+		return 12
+	return 0
 
 func command_rest_hand_offset(local: Vector2) -> Vector2:
 	if not is_hover_clip(sprite_state):
@@ -949,7 +950,7 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 			columns = HandWeapon.cut_axis(columns,COMMAND_JOINTS_MESH,0)
 			rows = HandWeapon.cut_axis(rows,COMMAND_JOINTS_MESH,1)
 			arm_strength = smoothstep(COMMAND_RAISE_END,COMMAND_RAISE_END+0.12,burst_skills.burn_elapsed)
-			joints = CommandArm.solve(hover_clock,burst_skills.dorsal_shot_age)
+			joints = CommandArm.solve(hover_clock,burst_skills.dorsal_gesture_age())
 
 		if compact:
 			columns = HandWeapon.cut_axis(columns,HandWeapon.RUN_RIFLE_MASK,0)
@@ -1095,7 +1096,7 @@ func _draw() -> void:
 	var tex: Texture2D = body_atlas_for(sprite_state)
 	if hovered:
 		var phase_cel := _hover_frame(walk_active)
-		var gesture_cel := burst_command_atlas_cel(phase_cel, burst_skills.burn_elapsed, burst_skills.dorsal_shot_age)
+		var gesture_cel := burst_command_atlas_cel(phase_cel, burst_skills.burn_elapsed, burst_skills.dorsal_gesture_age())
 		var command_tex := BURST_COMMAND if gesture_cel >= 0 else HOVER_CELS
 		var cel := gesture_cel if gesture_cel >= 0 else phase_cel
 		# The far pauldron, sleeve, wrist and glove are baked into the same

@@ -161,10 +161,12 @@ func fire() -> void:
 		bullet.global_position = muzzle
 		bullet.visual_launch_offset = visual_muzzle - muzzle
 	if bullet.dorsal_beam:
-		# Its visible beam starts at the new floating cannon. Collision keeps
+		var opening: bool = not crimson_skills.dorsal_channel_active()
+		# Its visible beam starts at the floating cannon. Collision keeps
 		# the original shot lane, damage, weapon mastery and travel time.
 		bullet.dorsal_origin = crimson_skills.trigger_dorsal_shot(facing,shot_pitch)
-		combat_sound.cue(9)
+		if opening:
+			combat_sound.cue(9)
 	bullet.reset_physics_interpolation()
 	if is_instance_valid(crimson_skills):
 		crimson_skills.normal_shot_fired(visual_muzzle if shot_pitch > 0.0 else muzzle, facing, shot_pitch)
@@ -323,6 +325,8 @@ func _physics_process(delta: float) -> void:
 			facing = signf(axis)
 	attack_left = maxf(0.0, attack_left - delta)
 	var kit_allows_fire: bool = not is_instance_valid(crimson_skills) or crimson_skills.allows_base_fire()
+	if is_instance_valid(crimson_skills):
+		crimson_skills.dorsal_held = attack_pressed and dash_left <= 0.0
 	if attack_pressed and attack_left <= 0.0 and dash_left <= 0.0 and kit_allows_fire:
 		fire()
 	touch_attack = false
