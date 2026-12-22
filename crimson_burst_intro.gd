@@ -81,9 +81,9 @@ func portrait_alpha(at: float) -> float:
 	if at < 0.0 or at >= DURATION:
 		return 0.0
 	# First beat is bright, then the 12-frame portrait naturally lets the
-	# player read the fight before the final dissolve. Same total duration.
+	# player read the fight before the hand rises. The warning and aftermath retain their full duration.
 	var peak := lerpf(0.74, 0.48, smoothstep(0.16, 0.48, at))
-	return smoothstep(0.0, 0.075, at) * (1.0-smoothstep(0.51, DURATION, at)) * peak
+	return smoothstep(0.0, 0.075, at) * (1.0-smoothstep(0.49, 0.82, at)) * peak
 
 func cover_rect(frame: int, screen: Vector2) -> Rect2:
 	var ratio := screen.x / maxf(screen.y, 1.0)
@@ -161,11 +161,11 @@ func _draw() -> void:
 	var reveal := smoothstep(0.045,0.19,age)*(1.0-smoothstep(0.38,0.68,age))
 	draw_texture_rect(EVOLUTION_PORTRAIT,Rect2((screen-expanded)*0.5,expanded),false,Color(1,1,1,reveal*0.55))
 	_draw_activation(screen)
-	var title_alpha := smoothstep(0.19,0.27,age) * (1.0-smoothstep(0.59,1.10,age))
+	var title_alpha := smoothstep(0.19,0.27,age) * (1.0-smoothstep(0.52,0.84,age))
 	var font := ThemeDB.fallback_font
 	var title := "ENCARNACIÓN CARMESÍ"
 	var text_size := 29
 	var width := font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,text_size).x
-	var at := Vector2((screen.x-width)*0.5,screen.y*0.66)
+	var at := Vector2((screen.x-width)*0.5,screen.y*0.61-14.0*smoothstep(0.52,0.84,age))
 	draw_string_outline(font,at,title,HORIZONTAL_ALIGNMENT_LEFT,-1,text_size,6,Color("#24121e",title_alpha*0.74))
 	draw_string(font,at,title,HORIZONTAL_ALIGNMENT_LEFT,-1,text_size,Color(GOLD,title_alpha))

@@ -702,6 +702,20 @@ func gait_mesh_offset(local: Vector2) -> Vector2:
 	return Vector2(((_torso_shift - _stance_shift) / RUN_ART_SCALE + step_weight) * upper,
 		-_torso_bob * upper + _walk_sole_lift * ankle)
 
+func gait_counterbalance(local: Vector2) -> Vector2:
+	var walking := _is_walk_clip()
+	if not walking and not _is_run_clip():
+		return Vector2.ZERO
+	var cycle: float = (_walk_phase if walking else gait.phase)*TAU
+	var torso := 1.0-smoothstep(75.0,141.0,local.y)
+	var shoulders := smoothstep(18.0,49.0,local.y)*(1.0-smoothstep(79.0,110.0,local.y))
+	var stride := sin(cycle*2.0-0.48)
+	var arm := smoothstep(84.0,126.0,local.x)*shoulders
+	var strength := 0.59 if walking else 1.0
+	# One signal shared by torso/arms and the mounted muzzle. No leg
+	# changes below the knee: planted contact stays authoritative.
+	return Vector2(stride*(1.65*torso+0.93*arm),cos(cycle*2.0-0.34)*(1.06*torso+0.31*arm))*strength
+
 func attack_pose_cel() -> int:
 	# Keep a calm, consistently aimed silhouette. The kick and return are
 	# continuous on the upper rig, rather than switching to an extreme drawing.
@@ -833,7 +847,10 @@ func hover_life_warp(local: Vector2, phase_time: float) -> Vector2:
 	var hem := (1.0-smoothstep(42.0,79.0,local.x))*smoothstep(98.0,118.0,local.y)*(1.0-smoothstep(139.0,162.0,local.y))
 	var silk := Vector2(sin(slow*1.49-local.y*0.071)*5.8,cos(slow*1.52-local.x*0.068)*3.1)*hair
 	silk += Vector2(sin(slow*1.22-local.y*0.052-0.8)*6.3,cos(slow*1.36-local.x*0.065-0.5)*3.8)*hem
-	return shape + legs + silk
+	var elbow := smoothstep(98.0,108.0,local.x)*(1.0-smoothstep(109.0,123.0,local.x)) \
+		*smoothstep(53.0,59.0,local.y)*(1.0-smoothstep(66.0,72.0,local.y))
+	var bend := sin(slow-1.02)*1.05*elbow
+	return shape + legs + silk + Vector2(0.0,bend)
 
 func burst_command_atlas_cel(phase: int, burst_age: float, shot_age: float) -> int:
 	var body := posmod(phase,4)
@@ -868,7 +885,7 @@ func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2
 		var arm := smoothstep(88.0, 151.0, local.x)
 		# The texture below the pelvis is unchanged, including planted feet.
 		result += Vector2(action.x + action.z * arm, action.y * (0.82 + 0.18 * arm)) * shoulder
-	return result + travel_deform_at(local, pelvis_y) + gait_mesh_offset(local) + silk_deform_at(local) + command_rest_hand_offset(local) + hover_life_warp(local,hover_clock)
+	return result + travel_deform_at(local, pelvis_y) + gait_mesh_offset(local) + gait_counterbalance(local) + silk_deform_at(local) + command_rest_hand_offset(local) + hover_life_warp(local,hover_clock)
 
 func hand_weapon_pair(clip: String, frame: int, muzzle_pin: Vector2) -> Vector4:
 	match clip:
@@ -923,6 +940,9 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 			rows = HandWeapon.cut_axis(rows,COMMAND_REST_CUTS,1)
 			columns = HandWeapon.cut_axis(columns,HOVER_MOTION_CUTS,0)
 			rows = HandWeapon.cut_axis(rows,HOVER_MOTION_CUTS,1)
+			columns = HandWeapon.cut_axis(columns,[Rect2(98.0,53.0,11.0,13.0),Rect2(109.0,59.0,14.0,13.0)],0)
+			rows = HandWeapon.cut_axis(rows,[Rect2(98.0,53.0,11.0,13.0),Rect2(109.0,59.0,14.0,13.0)],1)
+
 		if compact:
 			columns = HandWeapon.cut_axis(columns,HandWeapon.RUN_RIFLE_MASK,0)
 			rows = HandWeapon.cut_axis(rows,HandWeapon.RUN_RIFLE_MASK,1)

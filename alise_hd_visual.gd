@@ -10,9 +10,9 @@ const PROVISIONAL := {
 	Pose.IDLE: [&"ataque_pistola", 0],
 }
 const SKILLS := {
-	&"reticula": Vector2(1, 0.69), &"ascuas": Vector2(2, 0.24),
-	&"recarga": Vector2(4, 0.24), &"danza": Vector2(0, 0.13),
-	&"ejecucion": Vector2(5, 0.36), &"escudo": Vector2(3, 0.13),
+	&"reticula": Vector2(1, 0.69), &"ascuas": Vector2(2, 0.55),
+	&"recarga": Vector2(4, 0.32), &"danza": Vector2(0, 0.50),
+	&"ejecucion": Vector2(5, 0.46), &"escudo": Vector2(3, 0.24),
 	&"burst": Vector2(7, 0.22), &"rafaga": Vector2(0, 0.12),
 }
 const HURT_CLIP := &"golpe_recibido"
@@ -36,6 +36,19 @@ const STANDING_RETURN := [0.137,0.103,0.193]
 const SHOT_LANDING_SETTLE := 0.10
 const SHOT_MESH_X := [0.0,0.28,0.46,0.62,0.76,0.89,1.0]
 const SHOT_MESH_Y := [0.0,0.23,0.35,0.49,0.62,0.76,0.88,1.0]
+# Rehearsed body beats in world pixels. A wind-up loads the hips,
+# release shifts the lead shoulder, and the torso settles last.
+const SKILL_BODY_BEATS := {
+	&"reticula": [Vector2(-1.8,1.7),Vector2(3.0,-0.8),Vector2(-1.1,0.7)],
+	&"ascuas": [Vector2(-2.1,2.6),Vector2(1.2,-5.0),Vector2(1.6,-1.5)],
+	&"recarga": [Vector2(0.6,2.9),Vector2(-3.3,-2.7),Vector2(0.4,0.9)],
+	&"danza": [Vector2(-3.4,1.1),Vector2(4.1,-1.6),Vector2(-1.9,-0.4)],
+	&"ejecucion": [Vector2(-2.7,-2.1),Vector2(5.3,3.0),Vector2(2.1,1.3)],
+	&"escudo": [Vector2(-2.0,2.4),Vector2(1.4,-1.5),Vector2(-0.6,0.6)],
+	&"burst": [Vector2(-1.2,3.4),Vector2(0.4,-4.4),Vector2(0.2,-1.0)],
+	&"rafaga": [Vector2(-3.1,1.4),Vector2(4.0,-1.4),Vector2(-0.8,0.8)],
+}
+
 
 class RifleIdleCanvas extends Node2D:
 	var presenter: Node2D
@@ -288,14 +301,75 @@ func standing_shot_point(local: Vector2, dimensions: Vector2) -> Vector2:
 	var cloth: Vector2 = legacy.silk_deform_at(Vector2(side*176.0, (1.0-height)*168.0))
 	var pixel := dimensions * body.scale / Vector2(176,168)
 	var compression := smoothstep(0.0,SHOT_LANDING_SETTLE,land_left)
+	# A braced transfer through the hips and knees. The authored boot
+	# anchors remain intact; the stock and muzzle use the same upper solve.
+	var knee := smoothstep(0.09,0.27,height)*(1.0-smoothstep(0.42,0.61,height))
+	var hip := smoothstep(0.26,0.43,height)*(1.0-smoothstep(0.56,0.66,height))
+	var brace := Vector2(-shooting_dir*(0.54*knee+1.20*hip),0.64*knee+1.52*hip)*shot_pose_kick
+
 	# Continue the airborne follow-through from a lightly compressed shoulder.
 	# Both recoil and landing compression go to zero below the pelvis.
-	return base + shot_pose_kick * Vector2(-shooting_dir * (force.x*chest + force.y*reach), -force.z*reach) \
+	return base + brace + shot_pose_kick * Vector2(-shooting_dir * (force.x*chest + force.y*reach), -force.z*reach) \
 		+ Vector2(shooting_dir * 1.8, 3.2) * compression * chest \
 		+ cloth * pixel * Vector2(shooting_dir,1.0)
 
+func idle_motion(uv: Vector2, clock: float) -> Vector2:
+	# The chest expands by a small amount; the pelvis/soles never breathe.
+	# The face translates as a unit, while the hair roots remain attached.
+	var breath := 0.58*sin(clock*2.55) + 0.42*sin(clock*2.55-0.43)
+	var upper := 1.0-smoothstep(0.45,0.68,uv.y)
+	var ribs := smoothstep(0.24,0.39,uv.y)*(1.0-smoothstep(0.53,0.64,uv.y))
+	var free_hair := (1.0-smoothstep(0.19,0.40,uv.x))*smoothstep(0.15,0.31,uv.y) \
+		*(1.0-smoothstep(0.46,0.60,uv.y))
+	var free_cape := (1.0-smoothstep(0.27,0.55,uv.x))*smoothstep(0.51,0.66,uv.y) \
+		*(1.0-smoothstep(0.85,0.96,uv.y))
+	var hair := Vector2(sin(clock*4.1-uv.y*9.3),0.75*cos(clock*3.7-uv.x*6.1))*2.1*free_hair
+	var cape := Vector2(sin(clock*2.6-uv.y*8.4-0.85),cos(clock*3.0-uv.x*6.4-0.62))*1.7*free_cape
+	var attend := Vector2((uv.x-0.48)*3.2*ribs, -1.28*upper)*breath
+	return attend+hair+cape
+
+func skill_body_beat(id: StringName, fraction: float) -> Vector2:
+	if not SKILL_BODY_BEATS.has(id):
+		return Vector2.ZERO
+	var keys: Array = SKILL_BODY_BEATS[id]
+	var u := clampf(fraction,0.0,1.0)
+	# Anticipation ends just ahead of the already-authoritative hit.
+	var release: float = {&"ascuas":0.50,&"ejecucion":0.41,&"reticula":0.27,&"escudo":0.19}.get(id,0.31)
+	if u < release:
+		return keys[0] * sin(PI*0.5*u/release)
+	if u < release + 0.20:
+		return keys[0].lerp(keys[1],smoothstep(release,release+0.12,u))
+	if u < 0.78:
+		return keys[1].lerp(keys[2],smoothstep(release+0.20,0.78,u))
+	return keys[2]*(1.0-smoothstep(0.78,1.0,u))
+
+func stationary_point(local: Vector2, dimensions: Vector2) -> Vector2:
+	if pose == Pose.ATTACK:
+		return standing_shot_point(local,dimensions)
+	var f := -1.0 if body.flip_h else 1.0
+	var uv := Vector2(local.x*f/dimensions.x+0.5,local.y/dimensions.y+1.0)
+	var base := body.transform*local
+	if pose == Pose.IDLE:
+		var settle: float = legacy.travel_lean*(1.0-smoothstep(0.02,0.17,age))
+		return base+(idle_motion(uv,seconds)+Vector2(-2.3*settle,0.9*absf(settle)) \
+			*(1.0-smoothstep(0.39,0.71,uv.y)))*Vector2(f,1.0)
+	if pose == Pose.SKILL:
+		var duration: float = SKILLS[skill_id].y
+		var elapsed := duration-skill_left
+		var beat := skill_body_beat(skill_id,elapsed/duration)
+		if skill_id == &"reticula":
+			beat += Vector2(-1.7,-0.75)*smoothstep(0.0,0.055,reticle_pose_pulse)
+		if skill_id == &"danza":
+			for hit in [0.0,0.20,0.43]:
+				if elapsed >= hit:
+					beat += Vector2(2.18,-1.07)*(1.0-smoothstep(hit,hit+0.072,elapsed))
+		var grounded := 1.0-smoothstep(0.55,0.97,uv.y)
+		var lead := smoothstep(0.55,0.87,uv.x)*(1.0-smoothstep(0.50,0.66,uv.y))
+		return base+beat*Vector2(f,1.0)*grounded*(0.78+lead*0.39)
+	return base
+
 func draw_standing_shot(canvas: Node2D) -> void:
-	if pose != Pose.ATTACK or not body.visible:
+	if pose not in [Pose.ATTACK,Pose.IDLE,Pose.SKILL] or not body.visible:
 		return
 	var tex := frames.get_frame_texture(body.animation, body.frame)
 	var atlas := tex as AtlasTexture
@@ -306,7 +380,7 @@ func draw_standing_shot(canvas: Node2D) -> void:
 	var uv := PackedVector2Array()
 	var indices := PackedInt32Array()
 	var facing := -1.0 if body.flip_h else 1.0
-	var compact := shot_weapon == 1 and body.animation == ATTACKS[1] and body.frame == UPRIGHT_AIM[1]
+	var compact := pose == Pose.ATTACK and shot_weapon == 1 and body.animation == ATTACKS[1] and body.frame == UPRIGHT_AIM[1]
 	var columns := PackedFloat32Array(SHOT_MESH_X)
 	var rows := PackedFloat32Array(SHOT_MESH_Y)
 	if compact:
@@ -315,7 +389,7 @@ func draw_standing_shot(canvas: Node2D) -> void:
 	for y: float in rows:
 		for x: float in columns:
 			var local := Vector2((x - 0.5)*dimensions.x*facing,(y - 1.0)*dimensions.y)
-			verts.append(standing_shot_point(local,dimensions))
+			verts.append(stationary_point(local,dimensions))
 			uv.append((region.position + Vector2(0.5,0.5) + Vector2(x,y)*(region.size-Vector2.ONE)) / base_tex.get_size())
 	var row := columns.size()
 	for y in range(rows.size()-1):
@@ -327,11 +401,12 @@ func draw_standing_shot(canvas: Node2D) -> void:
 			indices.append_array(PackedInt32Array([a,a+1,a+row+1,a,a+row+1,a+row]))
 	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(),indices,verts,
 		PackedColorArray([body.modulate]),uv,PackedInt32Array(),PackedFloat32Array(),base_tex.get_rid())
-	if shot_weapon > 0:
+	var drawn_weapon: int = shot_weapon if pose == Pose.ATTACK else (motor.weapon if pose == Pose.IDLE else 0)
+	if drawn_weapon > 0:
 		# Draw the hand attachment in the same space as the mesh; the regular
 		# Sprite2D inheritance/interpolation can lag a new firing cel by a tick.
 		canvas.draw_set_transform_matrix(body.transform * _hd_weapon_pose(body.animation,body.frame))
-		canvas.draw_texture_rect(HandWeapon.TEXTURES[shot_weapon],HandWeapon.BOXES[shot_weapon],false,body.modulate)
+		canvas.draw_texture_rect(HandWeapon.TEXTURES[drawn_weapon],HandWeapon.BOXES[drawn_weapon],false,body.modulate)
 		canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
 		if compact:
 			var receiver := body.transform * _hd_weapon_pose(body.animation,body.frame)
@@ -340,7 +415,7 @@ func draw_standing_shot(canvas: Node2D) -> void:
 				point.x *= facing
 				return standing_shot_point(point,dimensions)
 			HandWeapon.draw_compact_brace(canvas,map_source,receiver,receiver.x.length(),true)
-		elif shot_weapon == 1:
+		elif pose == Pose.ATTACK and drawn_weapon == 1:
 			draw_hd_rifle_support(canvas, true)
 
 
@@ -355,7 +430,7 @@ func hd_rifle_support_points(aimed: bool) -> PackedVector2Array:
 	var shoulder_uv := Vector2(111,41) if aimed else Vector2(107,57)
 	var shoulder_local := shoulder_uv * unit - Vector2(dimensions.x * 0.5,dimensions.y)
 	shoulder_local.x *= facing
-	var shoulder := standing_shot_point(shoulder_local,dimensions) if aimed else body.transform * shoulder_local
+	var shoulder := stationary_point(shoulder_local,dimensions)
 	var held := body.transform * _hd_weapon_pose(clip,cell)
 	return HandWeapon.rifle_support(shoulder,held * HandWeapon.RIFLE_FOREGRIP,held.x.length(),facing)
 
@@ -416,6 +491,12 @@ func _hd_weapon_pose(clip: StringName, cell: int) -> Transform2D:
 		var magnum_lift := 0.075 * shot_pose_kick if shot_weapon == 2 else 0.0
 		var twist: float = (tip-anchor).angle() - held.x.angle() - (motor.shot_pitch+magnum_lift)*facing
 		return Transform2D(held.x.rotated(twist),held.y.rotated(twist),anchor)
+	if pose == Pose.IDLE:
+		var inverse := body.transform.affine_inverse()
+		var grip_at := inverse * stationary_point(held.origin,dimensions)
+		var ahead := inverse * stationary_point(held * Vector2(20.0,0.0),dimensions)
+		var arc_amount := (ahead-grip_at).angle()-held.x.angle()
+		return Transform2D(held.x.rotated(arc_amount),held.y.rotated(arc_amount),grip_at)
 	return held
 
 func _present_held_weapon() -> void:
@@ -573,12 +654,7 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 				_play_frame(ATTACKS[1], 1, left)
 			else:
 				_play_frame(PROVISIONAL[Pose.IDLE][0], 0, left)
-			var breath := sin(seconds * TAU / 1.2)
-			body.scale.y *= 1.0 + 0.015 * breath
-			# Finish the visual weight transfer in the planted idle pose.
-			# Small upper-body settling only; FOOT and collision stay still.
-			var settle: float = legacy.travel_lean * (1.0 - smoothstep(0.06, 0.15, age))
-			body.skew = breath * 0.008 - settle * (0.026 if not left else -0.026)
+
 		Pose.RISE, Pose.APEX, Pose.FALL, Pose.DOUBLE_JUMP:
 			if body.visible:
 				var clip := &"doble_salto" if pose == Pose.DOUBLE_JUMP else &"salto"
@@ -609,7 +685,7 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 		_:
 			pass
 	_present_held_weapon()
-	var mesh_active := pose == Pose.ATTACK and body.visible
+	var mesh_active := pose in [Pose.ATTACK,Pose.IDLE,Pose.SKILL] and body.visible
 	body.self_modulate.a = 0.0 if mesh_active else 1.0
 	held_weapon.self_modulate.a = 0.0 if mesh_active else 1.0
 	stationary_canvas.visible = mesh_active

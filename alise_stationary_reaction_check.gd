@@ -24,6 +24,21 @@ func verify() -> void:
 	boss.position.x = 2600.0
 	await ticks(40)
 	expect(hd.get_node_or_null("AttackPoseBlend") == null, "no duplicate silhouette when entering the shot")
+	var sole_uv := Vector2(0.32,0.98)
+	var hair_uv := Vector2(0.21,0.37)
+	var cloak_uv := Vector2(0.29,0.76)
+	var chest_uv := Vector2(0.54,0.42)
+	expect(hd.idle_motion(sole_uv,0.0).is_zero_approx() and hd.idle_motion(sole_uv,1.1).is_zero_approx(),
+		"Idle motion does not lift a planted sole.")
+	var hair: Vector2 = hd.idle_motion(hair_uv,1.1)-hd.idle_motion(hair_uv,0.0)
+	var cape: Vector2 = hd.idle_motion(cloak_uv,1.1)-hd.idle_motion(cloak_uv,0.0)
+	var breath: Vector2 = hd.idle_motion(chest_uv,1.1)-hd.idle_motion(chest_uv,0.0)
+	expect(hair.length()>0.45 and cape.length()>0.45 and (hair-cape).length()>0.5 and breath.y < -0.35,
+		"Idle chest, hair, and cape have separately readable motion.")
+	expect(hd.skill_body_beat(&"ascuas",0.63).y < -2.0
+		and hd.skill_body_beat(&"ejecucion",0.55).y > 2.0
+		and hd.skill_body_beat(&"escudo",1.0).is_zero_approx(),
+		"Ascuas rises, Ejecución drops, and Escudo settles without holding a displaced pose.")
 	var first_rifle_peak := 0.0
 	for facing: float in [1.0,-1.0]:
 		for weapon: int in [0,1,2]:
@@ -51,7 +66,7 @@ func verify() -> void:
 			if weapon == 2:
 				expect(kick.length() > first_rifle_peak*1.4, "Magnum reacts more than a braced rifle")
 			await ticks(37)
-			expect(not hd.stationary_canvas.visible and is_equal_approx(hd.body.self_modulate.a,1.0), "animation returns to the original idle presenter")
+			expect(hd.stationary_canvas.visible and is_equal_approx(hd.body.self_modulate.a,0.0), "animation returns to the planted idle mesh")
 	player.facing = 1.0
 	player.weapon = 1
 	var shots: int = player.shot_count
