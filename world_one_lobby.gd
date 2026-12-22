@@ -39,37 +39,42 @@ class AliseDisplay extends Control:
 		preload("res://assets/characters/alise/sprites/idle/alise_idle_02.png"),
 		preload("res://assets/characters/alise/sprites/idle/alise_idle_03.png")
 	]
+	# All idle frames share this crop and baseline, so the boots never drift.
+	const BODY_RECT := Rect2(70,64,186,270)
 	const ORDER := [0,1,2,3,2,1]
 	var clock := 0.0
-	var refresh := 0.0
 
 	func _process(dt: float) -> void:
 		if not is_visible_in_tree():
 			return
-		clock = fposmod(clock+dt,12.0)
-		refresh += dt
-		if refresh > 0.04:
-			refresh = 0.0
-			queue_redraw()
+		clock = fposmod(clock+dt,30.0)
+		queue_redraw()
 
 	func _draw() -> void:
-		var base := Vector2(size.x*0.5,size.y-26)
-		var rune := Color("#e6ae73")
-		draw_set_transform(base,0.0,Vector2(1.0,0.29))
-		draw_circle(Vector2.ZERO,146.0,Color("#251827b5"),true)
-		draw_arc(Vector2.ZERO,146.0,0.0,TAU,64,Color(rune,0.72),3.0,true)
-		SEAL.paint(self,Vector2.ZERO,126.0,Color(rune,0.72),clock*0.12)
-		draw_arc(Vector2.ZERO,119.0,clock*0.7,clock*0.7+1.65,25,Color("#ffdb9c"),2.2,true)
-		draw_arc(Vector2.ZERO,119.0,clock*0.7+PI,clock*0.7+PI+1.65,25,Color("#ffdb9c"),2.2,true)
+		var base := Vector2(size.x*0.5,size.y-23)
+		var scale_factor := minf(1.30,minf((size.y-25.0)/270.0,(size.x-36.0)/186.0))
+		var body_size := BODY_RECT.size*scale_factor
+		var center := base-Vector2(0.0,body_size.y*0.55)
+		var amber := Color("#e6ae73")
+		# Warm light behind the silhouette, not over the face or armor.
+		draw_set_transform(center,0.0,Vector2(0.76,1.18))
+		for band in range(14,0,-1):
+			draw_circle(Vector2.ZERO,float(band)*12.0,Color("#f8bd8310") if band < 7 else Color("#ffc78b07"),true)
+		draw_set_transform(base,0.0,Vector2(1.0,0.23))
+		draw_circle(Vector2.ZERO,136.0,Color("#211526d6"),true)
+		draw_arc(Vector2.ZERO,136.0,0.0,TAU,64,Color(amber,0.66),2.1,true)
+		SEAL.paint(self,Vector2.ZERO,118.0,Color(amber,0.53),clock*TAU/30.0)
+		draw_set_transform(base,0.0,Vector2(1.0,0.19))
+		draw_circle(Vector2(34.0,-10.0),57.0,Color("#1b102db2"),true)
+		draw_circle(Vector2(34.0,-10.0),41.0,Color("#150c20b8"),true)
 		draw_set_transform(Vector2.ZERO)
-		var portrait := FRAMES[ORDER[int(clock*5.0)%ORDER.size()]]
-		var height := minf(386.0,size.y-15.0)*(1.0+0.012*sin(clock*TAU/2.4))
-		var width := height*float(portrait.get_width())/float(portrait.get_height())
-		draw_texture_rect(portrait,Rect2(Vector2(base.x-width*0.49,base.y-height*0.94),Vector2(width,height)),false)
-		for index in 6:
-			var offset := fposmod(clock*20.0+float(index)*19.4,120.0)
-			var pos := base + Vector2(cos(float(index)*1.89+clock)*139.0,-offset-3.0)
-			draw_circle(pos,1.8,Color(rune,0.65*sin(offset/120.0*PI)),true)
+		var pose := FRAMES[ORDER[int(clock*4.0)%ORDER.size()]]
+		var anchor := Vector2(body_size.x*0.51,body_size.y*0.96)
+		draw_texture_rect_region(pose,Rect2(base-anchor,body_size),BODY_RECT,Color.WHITE,false,true)
+		for index in 5:
+			var rise := fposmod(clock*13.0+float(index)*25.0,130.0)/130.0
+			var pos := base+Vector2(cos(float(index)*2.39+clock*TAU/15.0)*128.0,-rise*126.0)
+			draw_circle(pos,1.5,Color(amber,0.43*sin(rise*PI)),true)
 
 var director: Node
 var content: CenterContainer
@@ -265,6 +270,7 @@ func _build_hero_stage(layout: HBoxContainer) -> void:
 	var hero := AliseDisplay.new()
 	hero.name = "AnimatedAlise"
 	hero.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hero.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	hero.custom_minimum_size = Vector2(410,360)
 	hero.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	middle.add_child(hero)
