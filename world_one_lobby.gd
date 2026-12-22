@@ -1,5 +1,8 @@
 extends Control
 ## Academy-style lobby, using the same character, saved loadout and game actions.
+const HERO_HALL := preload("res://assets/ui/alise_hall_portrait.webp")
+const LANCER_HALL := preload("res://assets/ui/lancero_hall.webp")
+const HALL_TRIM := preload("res://assets/world1/terrain_14.png")
 const LANDSCAPE := preload("res://assets/world1/map_14.jpg")
 const SEAL := preload("res://sun_seal.gd")
 const SKILL_ART := preload("res://crimson_skills_hud.gd")
@@ -76,6 +79,54 @@ class AliseDisplay extends Control:
 			var pos := base+Vector2(cos(float(index)*2.39+clock*TAU/15.0)*128.0,-rise*126.0)
 			draw_circle(pos,1.5,Color(amber,0.43*sin(rise*PI)),true)
 
+class HallPortrait extends Control:
+	func _draw() -> void:
+		var portrait := HERO_HALL
+		var h := size.y*1.46
+		var w := h*float(portrait.get_width())/float(portrait.get_height())
+		var center := Vector2(size.x*0.46,size.y*0.51)
+		for band in range(15,0,-1):
+			draw_circle(center,float(band)*13.0,Color("#f7ba7410"),true)
+		draw_texture_rect(portrait,Rect2(Vector2((size.x-w)*0.48,3),Vector2(w,h)),false)
+
+class HallParty extends Control:
+	var companion := false
+	func _draw() -> void:
+		var y := size.y*0.87
+		# A shared marble balcony grounds both party members.
+		var edge := y+22.0
+		var floor := PackedVector2Array([Vector2(8,y-35),Vector2(size.x-8,y-35),
+			Vector2(size.x,edge),Vector2(0,edge)])
+		draw_colored_polygon(floor,Color("#8c7766d9"))
+		draw_polyline(PackedVector2Array([Vector2(8,y-35),Vector2(size.x-8,y-35),Vector2(size.x,edge),Vector2(0,edge),Vector2(8,y-35)]),Color("#d1b48d"),1.5,true)
+		for f in [0.25,0.5,0.75]:
+			draw_line(Vector2(size.x*f,y-35),Vector2(size.x*f,edge),Color("#4c3d47aa"),1,true)
+		draw_line(Vector2(0,y-8),Vector2(size.x,y-8),Color("#53424d9a"),1,true)
+		draw_rect(Rect2(0,edge,size.x,maxf(3,size.y-edge)),Color("#332b35c9"))
+		var trim_height := minf(43.0,maxf(3.0,size.y-edge))
+		draw_texture_rect_region(HALL_TRIM,Rect2(Vector2(0,edge),Vector2(size.x,trim_height)),
+			Rect2(81,414,617,95),Color.WHITE,false,true)
+		var base := Vector2(size.x*(0.33 if companion else 0.5),y)
+		var ally := Vector2(size.x*0.74,y-8.0)
+		_circle_floor(base,92.0,Color("#e9b47d"))
+		if companion:
+			_circle_floor(ally,82.0,Color("#76bcb1"))
+			var h := 196.0
+			var w := h*float(LANCER_HALL.get_width())/float(LANCER_HALL.get_height())
+			draw_texture_rect(LANCER_HALL,Rect2(ally-Vector2(w/2.0,h),Vector2(w,h)),false,Color("#92ddd0"))
+		var hero := AliseDisplay.FRAMES[0]
+		var h := 238.0
+		var rect := AliseDisplay.BODY_RECT
+		var body := rect.size * (h/rect.size.y)
+		draw_texture_rect_region(hero,Rect2(base-Vector2(body.x*0.51,body.y*0.96),body),rect,Color.WHITE,false,true)
+	func _circle_floor(center: Vector2, radius: float, ink: Color) -> void:
+		draw_set_transform(center,0.0,Vector2(1.0,0.22))
+		draw_circle(Vector2.ZERO,radius,Color("#211526a8"),true)
+		draw_arc(Vector2.ZERO,radius,0,TAU,60,Color(ink,0.64),2,true)
+		SEAL.paint(self,Vector2.ZERO,radius-10.0,Color(ink,0.55))
+		draw_set_transform(Vector2.ZERO)
+
+
 var director: Node
 var content: CenterContainer
 var actions: VBoxContainer
@@ -115,7 +166,13 @@ var attribute_rows: Dictionary = {}
 var hero_skill_icons: Array[TextureRect] = []
 var hero_skill_names: Array[Label] = []
 var hero_skill_details: Array[Label] = []
+var hall_glass: Control
 var team_status: Label
+var home_page: VBoxContainer
+var sheet_layout: HBoxContainer
+var group_display: HallParty
+var home_team_caption: Label
+var home_mission_box: VBoxContainer
 
 func setup(owner_node: Node) -> void:
 	director = owner_node
@@ -140,6 +197,7 @@ func setup(owner_node: Node) -> void:
 	tint.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_fill(tint)
 	var glass := HallGlass.new()
+	hall_glass = glass
 	glass.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fill(glass)
 	glass.resized.connect(glass.queue_redraw)
@@ -152,12 +210,14 @@ func setup(owner_node: Node) -> void:
 	_build_lobby_header(root)
 	_rule(root)
 	var layout := HBoxContainer.new()
+	sheet_layout = layout
 	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_theme_constant_override("separation",24)
 	root.add_child(layout)
 	_build_expedition_card(layout)
 	_build_hero_stage(layout)
 	_build_gear_card(layout)
+	_build_home_page(root)
 	_rule(root)
 	var footer := HBoxContainer.new()
 	root.add_child(footer)
@@ -352,6 +412,114 @@ func _build_gear_card(layout: HBoxContainer) -> void:
 	solar_prize = _action(right,"LobbyFinalePrize","Reclamar premio solar",director._show_finale_reward,true)
 	_build_hero_attributes(side)
 
+func _build_home_page(root: VBoxContainer) -> void:
+	home_page = VBoxContainer.new()
+	home_page.name = "HallHome"
+	home_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	home_page.add_theme_constant_override("separation",9)
+	root.add_child(home_page)
+	var vista := HBoxContainer.new()
+	vista.name = "HallVista"
+	vista.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vista.add_theme_constant_override("separation",13)
+	home_page.add_child(vista)
+	var left := Control.new()
+	left.custom_minimum_size.x = 372
+	left.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.clip_contents = true
+	vista.add_child(left)
+	var portrait := HallPortrait.new()
+	portrait.name = "HallAlisePortrait"
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left.add_child(portrait)
+	portrait.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	portrait.resized.connect(portrait.queue_redraw)
+	var name_plate := VBoxContainer.new()
+	name_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left.add_child(name_plate)
+	name_plate.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	name_plate.offset_top = -88
+	name_plate.offset_left = 15
+	name_plate.offset_right = -6
+	name_plate.add_child(_display("ALISE",36,PAPER))
+	name_plate.add_child(_label("CAZADORA CARMESÍ  ·  PISTOLERA",13,GOLD))
+	var mid := VBoxContainer.new()
+	mid.name = "HallTeam"
+	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid.custom_minimum_size.x = 360
+	mid.add_theme_constant_override("separation",5)
+	vista.add_child(mid)
+	var hall_title := _display("Guardia del Alba",23,PAPER)
+	hall_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mid.add_child(hall_title)
+	home_team_caption = _label("",13,AQUA_TEXT)
+	home_team_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mid.add_child(home_team_caption)
+	group_display = HallParty.new()
+	group_display.name = "HallPartyDisplay"
+	group_display.custom_minimum_size.y = 259
+	group_display.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	group_display.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mid.add_child(group_display)
+	group_display.resized.connect(group_display.queue_redraw)
+	var subline := _label("SANTUARIO DE DREARIA",13,GOLD)
+	subline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mid.add_child(subline)
+	var right := _panel(vista,278)
+	right.add_child(_display("Próxima expedición",18,PAPER))
+	# The original mission nodes are retained and updated from the same save.
+	mission_content.reparent(right,false)
+	home_mission_box = right
+	mission_name.custom_minimum_size.y = 0
+	mission_goal.custom_minimum_size.y = 32
+	next_button = _action(right,"LobbyFeaturedMission","Empezar misión",_depart_featured,true)
+	_action(right,"LobbyAllMissions","Mapa de expediciones",_maps)
+	solar_prize.reparent(right,false)
+	var tray := PanelContainer.new()
+	var back: StyleBoxFlat = director.box(Color("#211624e6"),Color("#b1845b"),1,11)
+	back.set_content_margin_all(8)
+	tray.add_theme_stylebox_override("panel",back)
+	home_page.add_child(tray)
+	var dock := HBoxContainer.new()
+	dock.name = "HallCommandDock"
+	dock.add_theme_constant_override("separation",7)
+	tray.add_child(dock)
+	var roster_access := _action(dock,"OpenRoster","Personaje",func(): show_roster.call_deferred())
+	_style_dock(roster_access,"hero")
+	for spec in [[weapon_button,"weapon"],[find_child("LobbyEditPowers",true,false),"power"],
+		[find_child("LobbyAbilityTree",true,false),"tree"],[stats_button,"stats"],[team_toggle,"party"]]:
+		var button: Button = spec[0]
+		button.reparent(dock,false)
+		_style_dock(button,spec[1])
+
+func _style_dock(button: Button, emblem: String) -> void:
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size = Vector2(145,72)
+	button.add_theme_font_size_override("font_size",15)
+	button.add_theme_stylebox_override("normal",director.box(Color("#322132"),Color("#795c61"),1,7))
+	button.add_theme_stylebox_override("hover",director.box(Color("#613340"),GOLD,1,7))
+	button.icon = _dock_icon(emblem)
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	button.add_theme_constant_override("icon_max_width",35)
+	button.expand_icon = false
+
+func _dock_icon(emblem: String) -> ImageTexture:
+	var shapes := {
+		"hero": '<path d="M16 4l9 6v9l-9 9-9-9v-9zM12 14a4 4 0 0 1 8 0M10 21q6-6 12 0"/>',
+		"weapon": '<path d="M6 22l15-15 5 5L11 27H6zM15 13l4 4M22 7l3-3 3 3-3 3"/>',
+		"power": '<path d="M16 3l4 9 9 4-9 4-4 9-4-9-9-4 9-4z"/><circle cx="16" cy="16" r="4"/>',
+		"tree": '<path d="M16 27V11M16 18l-8-5M16 18l8-5"/><circle cx="16" cy="7" r="4"/><circle cx="7" cy="11" r="4"/><circle cx="25" cy="11" r="4"/>',
+		"stats": '<path d="M5 27h22M8 23V15h4v8m4 0V10h4v13m4 0V5h4v18"/>',
+		"party": '<path d="M16 8a4 4 0 1 1 0 8a4 4 0 1 1 0-8M10 25v-3q6-7 12 0v3M6 11a3 3 0 1 1 0 6m20-6a3 3 0 1 0 0 6M2 25v-4l5-3m23 7v-4l-5-3"/>'
+	}
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 32 32"><g stroke="#f5cb91" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" fill="none">'+str(shapes[emblem])+'</g></svg>'
+	var image := Image.new()
+	image.load_svg_from_string(svg)
+	return ImageTexture.create_from_image(image)
+
+
 func _build_hero_powers(parent: Control) -> void:
 	hero_powers = VBoxContainer.new()
 	hero_powers.name = "InlineHeroPowers"
@@ -427,8 +595,11 @@ func _build_hero_attributes(parent: Control) -> void:
 
 func _apply_page(hero_page: bool) -> void:
 	_select_nav(hero_page)
+	hall_glass.visible = hero_page
+	sheet_layout.visible = hero_page
+	home_page.visible = not hero_page
 	mission_content.visible = not hero_page
-	gear_content.visible = not hero_page
+	gear_content.visible = false
 	hero_powers.visible = hero_page
 	hero_attributes.visible = hero_page
 
@@ -533,10 +704,8 @@ func show_home() -> void:
 	_empty(actions)
 	_empty(roster)
 	hero_status.text = "PISTOLERA    /    CRIMSON BURST"
-	next_button = _action(actions,"LobbyFeaturedMission","Empezar misión",_depart_featured,true)
-	_action(actions,"LobbyAllMissions","Ver expediciones",_maps)
-	var roster_access := _action(roster,"OpenRoster","Ver personaje",func(): show_roster.call_deferred())
-	roster_access.custom_minimum_size.x = 164
+	# Home actions are stable nodes in the scene and dock; the character
+	# sheet keeps its own selection actions.
 	refresh_loadout()
 
 func show_roster() -> void:
@@ -594,7 +763,10 @@ func refresh_loadout() -> void:
 	weapon_image.texture = WEAPON_ART.TEXTURES[p.equipped_weapon]
 	weapon_button.text = "%s  ›" % p.WEAPON_NAMES[p.equipped_weapon]
 	team_status.text = "COMPAÑERO   /   LANCERO" if p.lancer_support_enabled else "COMPAÑERO   /   SIN EQUIPAR"
-	team_toggle.text = "Quitar al Lancero" if p.lancer_support_enabled else "Equipar al Lancero"
+	team_toggle.text = "Retirar Lancero" if p.lancer_support_enabled else "Equipar Lancero"
+	group_display.companion = p.lancer_support_enabled
+	group_display.queue_redraw()
+	home_team_caption.text = "ALISE  ·  LANCERO ALIADO" if p.lancer_support_enabled else "ALISE  ·  1/2 PUESTOS OCUPADOS"
 	team_note.text = "Dispara cuando levante a un esbirro." if p.lancer_support_enabled else "Puede acompañarte en las expediciones."
 	team_note.add_theme_color_override("font_color",AQUA_TEXT if p.lancer_support_enabled else SOFT)
 	stats_button.text = "Stats  ·  %d pts." % p.available_stat_points()

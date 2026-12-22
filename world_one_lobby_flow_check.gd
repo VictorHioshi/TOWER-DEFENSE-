@@ -41,6 +41,15 @@ func verify() -> void:
 	check(world.lobby.find_child("AnimatedAlise",true,false) != null and world.lobby.skill_labels[0].text=="Retícula","new lobby starts with real Alise and persisted build")
 	check(world.lobby.mission_stage == 1 and "Puerta del Alba" in world.lobby.mission_name.text
 		and world.lobby.profile_xp.value == 0, "home discovers the next mission from real saved progression")
+	check(world.lobby.home_page.visible and not world.lobby.sheet_layout.visible
+		and world.lobby.find_child("HallAlisePortrait",true,false).is_visible_in_tree(),
+		"home has a distinct illustrated hall and separate character page")
+	var was_enabled: bool = p.lancer_support_enabled
+	await tap(world.lobby,"LobbyLancerSupport")
+	check(world.lobby.group_display.companion == not was_enabled and p.lancer_support_enabled == not was_enabled,
+		"the visible party follows the real equipped companion")
+	await tap(world.lobby,"LobbyLancerSupport")
+	check(world.lobby.group_display.companion == was_enabled,"removing the companion updates the hall")
 	await tap(world.lobby,"LobbyNavMaps")
 	check(world.menu.visible and world.current_map == -1, "expeditions opens directly without starting a run")
 	world.toggle_menu()
@@ -82,7 +91,8 @@ func verify() -> void:
 	check(world.lobby.mission_stage == 2 and "1-2" in world.lobby.next_button.text,
 		"featured mission advances to the first unfinished stage after returning")
 	await tap(world.lobby,"LobbyNavHero")
-	check(world.lobby.hero_powers.visible and world.lobby.hero_attributes.visible
+	check(not world.lobby.home_page.visible and world.lobby.sheet_layout.visible
+		and world.lobby.hero_powers.visible and world.lobby.hero_attributes.visible
 		and not world.lobby.mission_content.visible and world.lobby.hero_skill_names[0].text.ends_with("Recarga"),
 		"character page displays equipped powers next to the inline attributes")
 	await tap(world.lobby,"HeroStatAdd_vitalidad")
