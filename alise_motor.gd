@@ -22,7 +22,8 @@ var touch_axis := 0.0
 var intent_axis := 0.0
 var touch_jump := false
 var touch_dash := false
-var touch_attack := false
+var touch_attack := false # latched tap; consumed once
+var touch_attack_held := false # persistent finger ownership, independent of FPS
 var touch_crouch := false
 var touch_aim_high := false
 var shot_pitch := 0.0
@@ -304,7 +305,7 @@ func _physics_process(delta: float) -> void:
 	var fresh_touch_jump := touch_jump
 	var jump_pressed := fresh_touch_jump or (not _drop_key_latched and Input.is_action_just_pressed(&"jump_pc"))
 	var dash_pressed := touch_dash or Input.is_action_just_pressed(&"dash_pc")
-	var attack_pressed := touch_attack or Input.is_action_pressed(&"attack_pc")
+	var attack_pressed := touch_attack or touch_attack_held or Input.is_action_pressed(&"attack_pc")
 	touch_jump = false
 	touch_dash = false
 	var wants_crouch := touch_crouch or Input.is_physical_key_pressed(KEY_S) or Input.is_action_pressed("ui_down")
@@ -326,7 +327,8 @@ func _physics_process(delta: float) -> void:
 	attack_left = maxf(0.0, attack_left - delta)
 	var kit_allows_fire: bool = not is_instance_valid(crimson_skills) or crimson_skills.allows_base_fire()
 	if is_instance_valid(crimson_skills):
-		crimson_skills.dorsal_held = attack_pressed and dash_left <= 0.0
+		var live_pitch := HIGH_SHOT_ANGLE if not is_crouching and (touch_aim_high or Input.is_physical_key_pressed(KEY_SHIFT)) else 0.0
+		crimson_skills.sync_dorsal_intent(attack_pressed and dash_left <= 0.0,facing,live_pitch)
 	if attack_pressed and attack_left <= 0.0 and dash_left <= 0.0 and kit_allows_fire:
 		fire()
 	touch_attack = false

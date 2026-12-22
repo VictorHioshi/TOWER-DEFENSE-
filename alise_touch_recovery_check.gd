@@ -77,7 +77,7 @@ func verify() -> void:
 	require(hud.finger == 3 and hud.attack_finger == 4,"two real mobile touches registered")
 	world.toggle_menu()
 	await ticks(2)
-	require(hud.finger == -1 and hud.attack_finger == -1 and is_zero_approx(motor.touch_axis),
+	require(hud.finger == -1 and hud.attack_finger == -1 and not motor.touch_attack_held and is_zero_approx(motor.touch_axis),
 		"opening map menu releases touches even when the arena is disabled")
 	tap(3,origin,false)
 	tap(4,attack,false)

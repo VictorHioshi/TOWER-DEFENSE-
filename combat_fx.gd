@@ -20,6 +20,7 @@ var trail: Array[Dictionary] = []
 var impacts: Array[Dictionary] = []
 var rng := RandomNumberGenerator.new()
 var previous_dash_at := Vector2.INF
+@onready var render_profile: Node = get_node_or_null("/root/VFXManager")
 
 func _ready() -> void:
 	add_to_group(FX_GROUP)
@@ -59,13 +60,23 @@ func impact(world_at: Vector2, direction: float, kind: int, damage_to_player: bo
 		shake_direction = direction
 	var color := Color("#ffa6ab") if damage_to_player else (Color("#ffb561") if heavy else Color("#e8c2ff"))
 	var velocities := PackedVector2Array()
-	for i in SPARK_COUNT:
-		var angle := -PI + TAU * float(i) / float(SPARK_COUNT) + rng.randf_range(-0.23, 0.23)
+	var budget: int = 4 if is_instance_valid(render_profile) and render_profile.mobile_render_level >= 2 else SPARK_COUNT
+	var limit: int = 2 if budget < SPARK_COUNT else MAX_IMPACTS
+	var local_at := to_local(world_at)
+	if steady_ray and budget < SPARK_COUNT and not impacts.is_empty():
+		var old: Dictionary = impacts.back()
+		if old.get("steady",false) and local_at.distance_squared_to(old.at) < 32.0*32.0:
+			old.at = local_at
+			old.life = maxf(float(old.life),0.15)
+			queue_redraw()
+			return
+	for i in budget:
+		var angle := -PI + TAU * float(i) / float(budget) + rng.randf_range(-0.23, 0.23)
 		var velocity := Vector2.from_angle(angle) * rng.randf_range(75.0, 215.0)
 		velocities.append(velocity + Vector2(direction * 95.0, -30.0))
-	if impacts.size() >= MAX_IMPACTS:
+	while impacts.size() >= limit:
 		impacts.pop_front()
-	impacts.append({"at": to_local(world_at), "life": 0.27, "color": color, "rays": velocities, "radius": 42.0 if heavy else 30.0})
+	impacts.append({"at": local_at, "life": 0.27, "color": color, "rays": velocities, "radius": 42.0 if heavy else 30.0, "steady":steady_ray})
 	queue_redraw()
 
 func precision_contact(enemy: CanvasItem, at: Vector2, direction: float, amount: int, index: int, final: bool, critical: bool = false) -> void:

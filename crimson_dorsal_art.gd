@@ -15,6 +15,7 @@ const GOLD := Color("#ffd481")
 const CORE := Color("#fff6d7")
 var kit: Node
 var actor: Node2D
+@onready var render_profile: Node = get_node_or_null("/root/VFXManager")
 
 func setup(p: Node2D, k: Node) -> void:
 	actor = p
@@ -56,7 +57,8 @@ func _draw() -> void:
 	var left := BARREL.x-WIDTH*stretch*(476.0/480.0)
 	var y := 0.0
 	var span := WIDTH*stretch
-	for i in 2:
+	var mobile: bool = is_instance_valid(render_profile) and render_profile.mobile_render_level > 0
+	for i in (1 if mobile else 2):
 		var hoop := Vector2(-31.0+float(i)*47.0,-1.0+y)
 		var start: float = kit.dorsal_clock*1.85+float(i)*2.5
 		draw_arc(hoop,18.0+float(i)*2.0,start,start+2.0,15,Color(FIRE,reveal*0.48),2.0,true)
@@ -76,7 +78,7 @@ func _draw() -> void:
 	draw_circle(BARREL,7.0+7.0*charge,Color(FIRE,reveal*(0.26+charge*0.33)),true,-1,true)
 	draw_circle(BARREL,2.6+3.0*charge,Color(CORE,reveal*(0.59+charge*0.38)),true,-1,true)
 	var discharge := reveal*(1.0-smoothstep(0.032,0.12,age))
-	if discharge > 0.03:
+	if discharge > 0.03 and not mobile and not kit.dorsal_held:
 		# A hot chamber and two short branching arcs; the reticle and boss
 		# telegraphs are not tinted. Offsets end at the real nozzle.
 		for side in [-1.0,1.0]:

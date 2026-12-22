@@ -125,8 +125,6 @@ func _process(dt: float) -> void:
 	if next_overlap != overlap_mask:
 		overlap_mask = next_overlap
 		queue_redraw()
-	if attack_finger >= 0:
-		motor.touch_attack = true
 	if highlight_left > 0.0:
 		highlight_left = maxf(0.0, highlight_left - dt)
 		if highlight_left <= 0.0:
@@ -161,6 +159,7 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		elif event.index == attack_finger:
 			attack_finger = -1
+			motor.touch_attack_held = false
 			if event.canceled:
 				motor.touch_attack = false
 			get_viewport().set_input_as_handled()
@@ -194,7 +193,8 @@ func _press_action(action: StringName, index: int) -> void:
 		&"ataque":
 			if attack_finger < 0:
 				attack_finger = index
-			motor.touch_attack = true
+				motor.touch_attack_held = true
+				motor.touch_attack = true
 		&"salto":
 			motor.touch_jump = true
 		&"dash":
@@ -214,6 +214,7 @@ func _clear_joystick() -> void:
 func _clear_touches() -> void:
 	_clear_joystick()
 	attack_finger = -1
+	motor.touch_attack_held = false
 	motor.touch_attack = false
 	motor.touch_jump = false
 	motor.touch_dash = false

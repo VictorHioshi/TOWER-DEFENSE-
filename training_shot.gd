@@ -51,6 +51,8 @@ func _ready() -> void:
 		_critical = progression.is_critical(roll)
 		_resolved_damage = progression.outgoing_damage(_resolved_damage, damage_kind, in_burst, true, roll)
 	# Keep the chosen visual even if Burst starts before this round lands.
+	if dorsal_beam or burst_support:
+		hide() # Collision-only pulses; the single sustained beam owns all drawing.
 	_base_rifle_look = kind == 1 and not (is_instance_valid(skill_source) and skill_source.burst_left > 0.0)
 	if shot_pitch > 0.0:
 		_elevated_velocity = Vector2(direction*cos(shot_pitch),-sin(shot_pitch)) * (1500.0 if kind == 1 else 1150.0)
@@ -91,7 +93,8 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(fx) and fx.is_hitstopped():
 		return
 	visual_age += delta
-	if visual_age <= 0.095 and not visual_launch_offset.is_zero_approx():
+	var drawing := not (dorsal_beam or burst_support)
+	if drawing and visual_age <= 0.095 and not visual_launch_offset.is_zero_approx():
 		queue_redraw()
 	var previous := global_position
 	if _follows_nozzle:
@@ -100,18 +103,21 @@ func _physics_process(delta: float) -> void:
 		var x := cannon_start.x + direction * cannon_travel
 		global_position = Vector2(x, lerpf(cannon_start.y, _cannon_height_at(x), bend))
 		_cannon_tangent = (global_position - previous).normalized()
-		queue_redraw()
+		if drawing:
+			queue_redraw()
 	else:
 		if shot_pitch > 0.0:
 			global_position += _elevated_velocity * delta
 			# A slight fantastical arc by class, never target seeking.
 			_elevated_velocity.y += [190.0,0.0,300.0][kind] * delta
-			queue_redraw()
+			if drawing:
+				queue_redraw()
 		else:
 			position.x += direction * (1500.0 if kind == 1 else 1150.0) * delta
 		if infernal_round:
 			infernal_distance += global_position.distance_to(previous)
-			queue_redraw()
+			if drawing:
+				queue_redraw()
 	var opponents := get_tree().get_nodes_in_group(&"training_boss")
 	# Traversal order within a group isn't how a swept shot meets actors.
 	# Rank only when needed; the hit method remains the authority on damage.
@@ -198,15 +204,22 @@ static func _segment_entry(actor: Node, a: Vector2, b: Vector2) -> float:
 		var rect: Rect2 = actor.projectile_hitbox()
 		if rect.has_point(a):
 			return 0.0
-		var hit := INF
-		var p := rect.position
-		var q := rect.end
-		var corners := PackedVector2Array([p,Vector2(q.x,p.y),q,Vector2(p.x,q.y),p])
-		for i in 4:
-			var entry = Geometry2D.segment_intersects_segment(a,b,corners[i],corners[i+1])
-			if entry != null:
-				hit = minf(hit, a.distance_squared_to(entry))
-		return hit
+		# One slab intersection instead of four edge allocations/tests.
+		var low := 0.0
+		var high := 1.0
+		for axis in 2:
+			if absf(ray[axis]) < 0.00001:
+				if a[axis] < rect.position[axis] or a[axis] > rect.end[axis]:
+					return INF
+				continue
+			var t0 := (rect.position[axis]-a[axis])/ray[axis]
+			var t1 := (rect.end[axis]-a[axis])/ray[axis]
+			low = maxf(low,minf(t0,t1))
+			high = minf(high,maxf(t0,t1))
+			if low > high:
+				return INF
+		return ray.length_squared()*low*low
+
 	var center: Vector2 = actor.aim_point() if actor.has_method("aim_point") else actor.global_position
 	var distance_on_ray := maxf(0.0,(center-a).dot(ray.normalized()))
 	return distance_on_ray * distance_on_ray

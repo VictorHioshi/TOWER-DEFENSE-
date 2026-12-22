@@ -101,6 +101,10 @@ var contact_shadow: Sprite2D
 var held_weapon: Sprite2D
 var rifle_idle_support: RifleIdleCanvas
 var stationary_canvas: StandingShotCanvas
+var _standing_cache: Dictionary = {}
+var _standing_redraw_counter := 0
+var _standing_signature := 0
+var _had_muzzle_draw := false
 
 func _ready() -> void:
 	if not ResourceLoader.exists(FRAMES_PATH):
@@ -231,8 +235,11 @@ func _source_density(clip: StringName) -> Vector2:
 func _play_frame(clip: StringName, cell: int, left: bool) -> void:
 	if body.animation != clip:
 		body.animation = clip
-	body.set_frame_and_progress(clampi(cell, 0, frames.get_frame_count(clip)-1), 0.0)
-	body.flip_h = left
+	var target := clampi(cell,0,frames.get_frame_count(clip)-1)
+	if body.frame != target or not is_zero_approx(body.frame_progress):
+		body.set_frame_and_progress(target,0.0)
+	if body.flip_h != left:
+		body.flip_h = left
 	var tex := frames.get_frame_texture(clip, body.frame)
 	body.offset = Vector2(0.0, -tex.get_height() * 0.5)
 	body.scale = Vector2(_source_density(clip).y / _source_density(clip).x, 1.0) * _clip_scale(clip)
@@ -384,6 +391,44 @@ func _magitech_pistol_pose(dimensions: Vector2, facing: float, alternate: bool) 
 	var y_axis := -x_axis.orthogonal()*facing
 	return Transform2D(x_axis,y_axis,grip)
 
+func _standing_layout(region: Rect2, texture_size: Vector2, masks: Array[Rect2], lite: bool) -> Dictionary:
+	var key := str([region,texture_size,masks,lite])
+	if _standing_cache.has(key):
+		return _standing_cache[key]
+	var columns := PackedFloat32Array([0.0,0.28,0.46,0.62,0.80,1.0] if lite else SHOT_MESH_X)
+	var rows := PackedFloat32Array([0.0,0.23,0.35,0.49,0.68,0.88,1.0] if lite else SHOT_MESH_Y)
+	if not masks.is_empty():
+		columns = HandWeapon.cut_axis(columns,masks,0,176.0)
+		rows = HandWeapon.cut_axis(rows,masks,1,168.0)
+	var points := PackedVector2Array()
+	var uv := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var weights: Array[Vector4] = []
+	for y in rows:
+		for x in columns:
+			var point := Vector2(x,y)
+			points.append(point)
+			var h := 1.0-y
+			weights.append(Vector4(smoothstep(0.36,0.69,h)*lerpf(1.0,0.64,smoothstep(0.82,0.99,h)),
+				smoothstep(0.56,0.90,x)*smoothstep(0.42,0.63,h),
+				smoothstep(0.09,0.27,h)*(1.0-smoothstep(0.42,0.61,h)),
+				smoothstep(0.26,0.43,h)*(1.0-smoothstep(0.56,0.66,h))))
+			uv.append((region.position+Vector2(0.5,0.5)+point*(region.size-Vector2.ONE))/texture_size)
+	var row := columns.size()
+	for y in range(rows.size()-1):
+		for x in range(row-1):
+			var center := Vector2((columns[x]+columns[x+1])*88.0,(rows[y]+rows[y+1])*84.0)
+			if not masks.is_empty() and HandWeapon.is_masked(center,masks):
+				continue
+			var index := y*row+x
+			indices.append_array(PackedInt32Array([index,index+1,index+row+1,index,index+row+1,index+row]))
+	if _standing_cache.size() >= 64:
+		_standing_cache.clear()
+	var layout := {"points":points,"uv":uv,"indices":indices,"weights":weights}
+	_standing_cache[key] = layout
+	return layout
+
+
 func draw_standing_shot(canvas: Node2D) -> void:
 	if pose not in [Pose.ATTACK,Pose.IDLE,Pose.SKILL] or not body.visible:
 		return
@@ -393,8 +438,6 @@ func draw_standing_shot(canvas: Node2D) -> void:
 	var base_tex := atlas.atlas if atlas else tex
 	var dimensions := tex.get_size()
 	var verts := PackedVector2Array()
-	var uv := PackedVector2Array()
-	var indices := PackedInt32Array()
 	var facing := -1.0 if body.flip_h else 1.0
 	var compact := pose == Pose.ATTACK and shot_weapon == 1 and body.animation == ATTACKS[1] and body.frame == UPRIGHT_AIM[1]
 	var alternate := body.animation == ATTACKS[1]
@@ -402,30 +445,36 @@ func draw_standing_shot(canvas: Node2D) -> void:
 	var pistol_cuts := HandWeapon.pistol_cuts(alternate,body.frame) if pose in [Pose.ATTACK,Pose.IDLE] and body.animation in ATTACKS else []
 	var masks: Array[Rect2] = []
 	masks.assign(HandWeapon.HD_RIFLE_MASK if compact else pistol_cuts)
-	var columns := PackedFloat32Array(SHOT_MESH_X)
-	var rows := PackedFloat32Array(SHOT_MESH_Y)
-	if not masks.is_empty():
-		columns = HandWeapon.cut_axis(columns,masks,0,176.0)
-		rows = HandWeapon.cut_axis(rows,masks,1,168.0)
+	var layout := _standing_layout(region,base_tex.get_size(),masks,legacy.mobile_art_level() >= 2)
 	if use_pistol and not pistol_cuts.is_empty():
 		canvas.draw_set_transform_matrix(_magitech_pistol_pose(dimensions,facing,alternate))
 		canvas.draw_texture_rect(HandWeapon.pistol_texture(alternate),HandWeapon.BOXES[0],false,body.modulate)
 		canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
-	for y: float in rows:
-		for x: float in columns:
-			var local := Vector2((x - 0.5)*dimensions.x*facing,(y - 1.0)*dimensions.y)
-			verts.append(stationary_point(local,dimensions))
-			uv.append((region.position + Vector2(0.5,0.5) + Vector2(x,y)*(region.size-Vector2.ONE)) / base_tex.get_size())
-	var row := columns.size()
-	for y in range(rows.size()-1):
-		for x in range(row-1):
-			var center := Vector2((columns[x]+columns[x+1])*88.0,(rows[y]+rows[y+1])*84.0)
-			if not masks.is_empty() and HandWeapon.is_masked(center,masks):
-				continue
-			var a := y * row + x
-			indices.append_array(PackedInt32Array([a,a+1,a+row+1,a,a+row+1,a+row]))
-	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(),indices,verts,
-		PackedColorArray([body.modulate]),uv,PackedInt32Array(),PackedFloat32Array(),base_tex.get_rid())
+	var points: PackedVector2Array = layout.points
+	verts.resize(points.size())
+	var transform := body.transform
+	var pixel := dimensions*body.scale/Vector2(176,168)
+	var compression := smoothstep(0.0,SHOT_LANDING_SETTLE,land_left)
+	var force: Vector3 = STANDING_KICK[shot_weapon]
+	var weights: Array = layout.weights
+	var fast_attack := pose == Pose.ATTACK and facing == shooting_dir
+	for i in points.size():
+		var point := points[i]
+		var local := Vector2((point.x-0.5)*dimensions.x*facing,(point.y-1.0)*dimensions.y)
+		if fast_attack:
+			# Identical standing-shot formula, but static chest/arm/knee
+			# weights and engine properties are fetched only once per grid/draw.
+			var w: Vector4 = weights[i]
+			var cloth: Vector2 = legacy.silk_deform_at(point*Vector2(176,168))
+			var brace := Vector2(-shooting_dir*(0.54*w.z+1.20*w.w),0.64*w.z+1.52*w.w)*shot_pose_kick
+			verts[i] = transform*local+brace+shot_pose_kick*Vector2(-shooting_dir*(force.x*w.x+force.y*w.y),-force.z*w.y) \
+				+Vector2(shooting_dir*1.8,3.2)*compression*w.x+cloth*pixel*Vector2(shooting_dir,1.0)
+		else:
+			verts[i] = stationary_point(local,dimensions)
+
+	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(),layout.indices,verts,
+		PackedColorArray([body.modulate]),layout.uv,PackedInt32Array(),PackedFloat32Array(),base_tex.get_rid())
+
 	var drawn_weapon: int = shot_weapon if pose == Pose.ATTACK else (motor.weapon if pose == Pose.IDLE else 0)
 	if drawn_weapon > 0:
 		# Draw the hand attachment in the same space as the mesh; the regular
@@ -718,11 +767,21 @@ func step(dt: float, vx: float, vy: float, grounded: bool, dashing: bool, jump_a
 	held_weapon.self_modulate.a = 0.0 if mesh_active else 1.0
 	stationary_canvas.visible = mesh_active
 	rifle_idle_support.visible = pose == Pose.IDLE and motor.weapon == 1 and body.visible
-	if rifle_idle_support.visible:
-		rifle_idle_support.queue_redraw()
-	if mesh_active:
-		stationary_canvas.queue_redraw()
-	queue_redraw()
+	_standing_redraw_counter += 1
+	var signature := hash([pose,body.animation,body.frame,body.flip_h,motor.shot_count,motor.weapon])
+	# Lite only: 30 Hz subpixel body warp, immediate for real new attack
+	# cels and all arm/weapon transitions. The motor remains at 60 Hz.
+	var refresh_mesh: bool = legacy.mobile_art_level() < 3 or signature != _standing_signature or _standing_redraw_counter%2==0
+	if refresh_mesh:
+		_standing_signature = signature
+		if rifle_idle_support.visible:
+			rifle_idle_support.queue_redraw()
+		if mesh_active:
+			stationary_canvas.queue_redraw()
+	var muzzle_now := pose == Pose.ATTACK
+	if muzzle_now or _had_muzzle_draw:
+		queue_redraw()
+	_had_muzzle_draw = muzzle_now
 	if is_finite(shot_age):
 		shot_age += dt
 

@@ -144,7 +144,19 @@ func base_shot_started(interval: float) -> void:
 func dorsal_channel_active() -> bool:
 	if burst_left <= 0.0 or motor.health <= 0 or motor.dash_left > 0.0 or motor.facing != dorsal_direction:
 		return false
-	return dorsal_shot_age < DORSAL_TAP_VISIBLE or (dorsal_held and dorsal_shot_age < motor.attack_duration+0.065)
+	# A held channel stays open across damage pulses, even if the next
+	# scheduled tick is delayed by recoil, hitstop or a slow render frame.
+	return dorsal_shot_age < DORSAL_TAP_VISIBLE or (dorsal_held and dorsal_shot_age < 100.0)
+
+func sync_dorsal_intent(held: bool, direction: float, pitch: float) -> void:
+	if held and not dorsal_held and dorsal_shot_age >= DORSAL_TAP_VISIBLE:
+		# A genuinely new press must wait for its first accepted shot.
+		dorsal_shot_age = 100.0
+		dorsal_stream_age = 100.0
+	dorsal_held = held
+	if held and burst_left > 0.0 and dorsal_shot_age < 100.0:
+		dorsal_direction = direction
+		dorsal_pitch = pitch
 
 func dorsal_gesture_age() -> float:
 	# One command per channel opening, not the cadence of damage ticks.
@@ -263,8 +275,13 @@ func cannon_draw_pose(index: int, direction: float) -> Transform2D:
 	var pinned := pose * muzzle_local
 	var familiar := float(clampi(index, 0, CANNON_COUNT - 1))
 	var drift := sin(2.0 * _cannon_clock * 5.3 + familiar * 2.13) * 0.017
-	var kick := cannon_recoil(index) * (0.10 if index == 0 else 0.072)
+	var held_ray := dorsal_held and dorsal_channel_active()
+	var kick := 0.0 if held_ray else cannon_recoil(index) * (0.10 if index == 0 else 0.072)
 	var roll := (drift - kick) * direction
+	if held_ray and dorsal_contact.is_finite() and pinned.distance_squared_to(dorsal_contact)>25.0:
+		# Track the same contact as the visible beam; retain the actual
+		# nozzle pivot and all existing projectile collision paths.
+		roll = clampf(pose.x.angle_to(dorsal_contact-pinned),-1.02,1.02)+drift*0.20
 	pose.x = pose.x.rotated(roll)
 	pose.y = pose.y.rotated(roll)
 	pose.origin = pinned - pose.basis_xform(muzzle_local)

@@ -104,6 +104,8 @@ func _ready() -> void:
 
 func _cannon_volley(first: Vector2, second: Vector2, direction: float) -> void:
 	cannon_beat = ticks
+	if skills.dorsal_held and skills.dorsal_channel_active() and skills.dorsal_gesture_age() > 0.10:
+		return # One unbroken visual ray, not discrete muzzle-flash pulses.
 	_effect(&"canon_tiro",first,second,direction)
 
 func _cannon_contact(at: Vector2, direction: float) -> void:
@@ -562,7 +564,8 @@ func _draw_burst_orbit(center: Vector2, d: float, ink: float, pulse: float) -> v
 	var pts := PackedVector2Array()
 	var cols := PackedColorArray()
 	var tris := PackedInt32Array()
-	for layer in range(3):
+	var ribbons := 2 if is_instance_valid(render_profile) and render_profile.mobile_render_level>=2 else 3
+	for layer in range(ribbons):
 		var start := pts.size()
 		var stride := ticks*(3.8+float(layer)*0.36)*d + float(layer)*TAU/3.0
 		for i in range(10):
@@ -645,13 +648,15 @@ func _draw_cannons(d: float) -> void:
 	var kick := cannon_kick()
 	var reveal := maxf(entry,kick * 0.90)
 	var inverse := global_transform.affine_inverse()
+	var held_ray: bool = skills.dorsal_held and skills.dorsal_channel_active()
+	var mobile: bool = is_instance_valid(render_profile) and render_profile.mobile_render_level > 0
 	var form: int = skills.cannon_form()
 	var mount: Vector2 = SUPPORT_MUZZLE_FRACTIONS[form]
 	var ignition := 1.0 - smoothstep(0.0, MORPH_TIME, morph_age)
 	for i in range(2):
 		var f := float(i)
 		var pose: Transform2D = inverse * skills.cannon_draw_pose(i,d)
-		var local_kick: float = skills.cannon_recoil(i)
+		var local_kick: float = 0.0 if held_ray else skills.cannon_recoil(i)
 		var w: float = skills.cannon_width(i)
 		var h: float = skills.cannon_height(i)
 		# The muzzle pivot is invariant while the body compresses behind it.
@@ -659,12 +664,21 @@ func _draw_cannons(d: float) -> void:
 		var pivot := w * 0.48
 		var x := pivot + (-w*0.5-pivot) * squeeze
 		draw_set_transform_matrix(pose)
-		burn_trailing_body(w, h, form, i, reveal, ignition)
+		if mobile:
+			var tail := Vector2(-w*0.47 - 18.0 - sin(ticks*8.0+i)*4.0,-h*0.17)
+			draw_colored_polygon(PackedVector2Array([Vector2(-w*0.26,-h*0.19),
+				Vector2(-w*0.43,-h*0.32),tail,Vector2(-w*0.39,h*0.08)]),Color(EMBER,reveal*0.61))
+			draw_line(tail.lerp(Vector2(-w*0.26,-h*0.19),0.3),Vector2(-w*0.26,-h*0.19),Color(GOLD,reveal*0.74),2.3,true)
+		else:
+			burn_trailing_body(w,h,form,i,reveal,ignition)
 		var image: Texture2D = Magitech.pistol_texture(i == 1) if form == 0 else CANNONS[form]
 		var skin_h := minf(47.0,w*float(image.get_height())/maxf(1.0,image.get_width())*0.88)
 		draw_texture_rect(image,Rect2(pivot-w*squeeze*mount.x,-skin_h*mount.y,w*squeeze,skin_h),false,
 			Color(1, 1, 1, reveal * (0.85 + 0.15 * f)))
-		_cannon_energy(form,x,w*squeeze,h,i,reveal,local_kick,ignition)
+		if mobile:
+			draw_line(Vector2(x+w*squeeze*0.45,-h*0.10),Vector2(pivot,-h*0.10),Color(ORANGE,reveal*0.49),1.8,true)
+		else:
+			_cannon_energy(form,x,w*squeeze,h,i,reveal,local_kick,ignition)
 		draw_circle(Vector2(pivot-1.0, 0), 2.25 + local_kick * 2.0 + ignition * 1.4,
 			Color(CORE, reveal * (0.31 + 0.52 * local_kick)), true, -1, true)
 		if infernal_active:
@@ -884,24 +898,37 @@ func _draw_dorsal_channel() -> void:
 	var pose: Transform2D = skills.dorsal_cannon_pose(dorsal_facing)
 	var nozzle := to_local(pose * skills.DORSAL_ART.BARREL)
 	var strength := dorsal_ink
-	# Two sustained thin branches and the broader central ray. The channel
-	# is drawn once per frame; it can never blink on the damage cadence.
+	# Three soft-edged beam strips in one batched draw. The bright core
+	# remains lit; no projectile pulse recreates the attack presentation.
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
 	for i in range(2):
 		var side := -1.0 if i == 0 else 1.0
-		var tip := end + Vector2(dorsal_facing*(-3.0-i*7.0),side*2.0)
-		var support := to_local(skills.cannon_nozzle(i,dorsal_facing))
-		_channel_strand(support,tip,3.8,strength*0.60)
-	_channel_strand(nozzle,end,12.0,strength)
+		var tip := end+Vector2(dorsal_facing*(-3.0-i*7.0),side*2.0)
+		_append_channel(points,colors,indices,to_local(skills.cannon_nozzle(i,dorsal_facing)),tip,4.8,strength*0.78)
+	_append_channel(points,colors,indices,nozzle,end,12.0,strength)
+	if not indices.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),indices,points,colors)
 
-func _channel_strand(a: Vector2,b: Vector2,width: float,gain: float) -> void:
+func _append_channel(points: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
+		a: Vector2,b: Vector2,width: float,gain: float) -> void:
 	if a.distance_squared_to(b) < 28.0:
 		return
-	var w := width*(0.94+0.06*sin(ticks*17.0))
-	draw_line(a,b,Color(EMBER,gain*0.28),w*1.75,true)
-	draw_line(a,b,Color(ORANGE,gain*0.83),w,true)
-	draw_line(a,b,Color(GOLD,gain*0.96),w*0.50,true)
-	draw_line(a,b,Color(CORE,gain*0.96),w*0.22,true)
-	draw_circle(a,w*0.57,Color(CORE,gain*0.84),true,-1,true)
+	var normal := (b-a).normalized().orthogonal()*width*(0.96+0.04*sin(ticks*8.0))
+	var span := PackedFloat32Array([-0.89,-0.48,-0.22,-0.08,0.08,0.22,0.48,0.89])
+	var palette := PackedColorArray([Color(EMBER,0),Color(EMBER,gain*0.68),Color(ORANGE,gain*0.96),
+		Color(CORE,gain),Color(CORE,gain),Color(ORANGE,gain*0.96),Color(EMBER,gain*0.68),Color(EMBER,0)])
+	var start := points.size()
+	for j in span.size():
+		points.append(a+normal*span[j])
+		points.append(b+normal*span[j])
+		colors.append(palette[j])
+		colors.append(palette[j])
+		if j>0:
+			var k := start+(j-1)*2
+			indices.append_array(PackedInt32Array([k,k+1,k+3,k,k+3,k+2]))
+
 
 func _draw_skill_status() -> void:
 	if skills.scorch_left > 0.0:

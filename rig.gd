@@ -63,6 +63,9 @@ var silk_lag := Vector2.ZERO
 var _last_silk_velocity := Vector2.ZERO
 var is_burst_form := false
 @onready var burst_skills: Node = get_node_or_null("../CrimsonSkills")
+@onready var render_profile: Node = get_node_or_null("/root/VFXManager")
+var _body_lattice_cache: Dictionary = {}
+var last_mesh_vertices := 0
 
 const ART_TORSO = preload("res://assets/characters/alise/torso.svg")
 const ART_HEAD = preload("res://assets/characters/alise/head.svg")
@@ -483,7 +486,9 @@ func _update_burst_attire(dt: float) -> void:
 	var has_redrawn_cel := (needs_hover and not uses_cast_sprite()) or sprite_state == "dash"
 	var desired: Material = burst_material if is_burst_form and not has_redrawn_cel else grade_material
 	if needs_hover:
-		desired = command_grade_material
+		# The four-sample sharpening pass is a desktop detail. The same
+		# authored atlas, palette, and arm deformation remain on mobile.
+		desired = grade_material if mobile_art_level() > 0 else command_grade_material
 	if material is ShaderMaterial and material.shader == SHARED_HIT_FLASH and not is_burst_form:
 		return # The existing VFXManager owns and restores this brief flash.
 	if material != desired:
@@ -788,8 +793,12 @@ func silk_deform_at(point: Vector2) -> Vector2:
 	# Two overlapping fabric regions share the same painted atlas. Their
 	# roots, face, gun muzzle and boot rows are fixed during deformation.
 	var tip := 1.0 - smoothstep(21.0, 66.0, point.x)
+	if tip <= 0.0:
+		return Vector2.ZERO
 	var hair := tip * smoothstep(15.0,44.0,point.y)*(1.0-smoothstep(77.0,104.0,point.y))
 	var hem := tip * smoothstep(92.0,115.0,point.y)*(1.0-smoothstep(131.0,152.0,point.y))
+	if hair <= 0.0 and hem <= 0.0:
+		return Vector2.ZERO
 	var t := cloth_time
 	return Vector2((-silk_lag.x + sin(t*8.0-point.y*0.07)*1.4)*hair
 		+ (-silk_lag.x*1.18+sin(t*6.0-point.y*0.055-1.45)*1.65)*hem,
@@ -880,6 +889,10 @@ func command_rest_hand_offset(local: Vector2) -> Vector2:
 	return Vector2(-5.9,1.15)*only_trailing*below_elbow
 
 func recoil_warp(local: Vector2, kick: float, pelvis_y: float = 94.0) -> Vector2:
+	if is_hover_clip(sprite_state):
+		# Ground gait and cast deformation are identically zero on hover.
+		var recoil := Vector2.ZERO if is_zero_approx(kick) else _weapon_recoil_at(local,kick,pelvis_y)
+		return local+recoil+travel_deform_at(local,pelvis_y)+silk_deform_at(local)+command_rest_hand_offset(local)+hover_life_warp(local,hover_clock)
 	var above_hip := clampf((pelvis_y - local.y) / 35.0, 0.0, 1.0)
 	var shoulder := above_hip * lerpf(1.0, 0.55, smoothstep(36.0, 58.0, pelvis_y - local.y))
 	var result := local + _weapon_recoil_at(local, kick, pelvis_y) + _fit_gait_head(local)
@@ -916,6 +929,47 @@ func _hand_weapon_index() -> int:
 	# switches into low ready never show the old receiver on the new grip.
 	return shot_visual_weapon if motor.attack_left > 0.0 and shot_visual_age < 0.055 else motor.weapon
 
+func mobile_art_level() -> int:
+	return int(render_profile.mobile_render_level) if is_instance_valid(render_profile) else 0
+
+func mobile_hover_axes() -> Array:
+	# Explicit shoulder, wrist, elbow, cape and boot boundaries. Unlike
+	# the full cutting grid this never multiplies every tiny joint cut
+	# through every unrelated row and column of the body.
+	return [PackedFloat32Array([0,27,46,57,67,75,91,98,109.8,119.25,125.5,142,176]),
+		PackedFloat32Array([0,35,50,56,62.7,72,78,94,104,120,137,151,168])]
+
+func _cached_lattice(rows: PackedFloat32Array, columns: PackedFloat32Array, source: Rect2, tex_size: Vector2,
+		compact: bool, pistol_aim: bool, away_cut: Array[Rect2]) -> Dictionary:
+	var key := str([rows,columns,source,tex_size,compact,pistol_aim,away_cut])
+	if _body_lattice_cache.has(key):
+		return _body_lattice_cache[key]
+	var points := PackedVector2Array()
+	var uv := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for row in rows:
+		for col in columns:
+			var p := Vector2(col,maxf(0.0,row))
+			points.append(p)
+			uv.append((source.position+Vector2(0.5,0.5)+p/Vector2(176,168)*(source.size-Vector2.ONE))/tex_size)
+	var stride_count := columns.size()
+	for i in range(rows.size()-1):
+		if rows[i+1] <= maxf(0.0,rows[i]):
+			continue
+		for j in range(stride_count-1):
+			var center := Vector2((columns[j]+columns[j+1])*0.5,(rows[i]+rows[i+1])*0.5)
+			if (compact and HandWeapon.is_masked(center,HandWeapon.RUN_RIFLE_MASK)) or (pistol_aim and HandWeapon.is_masked(center,away_cut)):
+				continue
+			var tl := i*stride_count+j
+			var below := tl+stride_count
+			indices.append_array(PackedInt32Array([tl,tl+1,below+1,tl,below+1,below]))
+	if _body_lattice_cache.size()>=96:
+		_body_lattice_cache.clear()
+	var layout := {"points":points,"uv":uv,"indices":indices}
+	_body_lattice_cache[key]=layout
+	return layout
+
+
 func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vector2, pelvis_y: float = 94.0, use_shot: bool = true, hand_pair := Vector4.ZERO) -> void:
 	var kick := recoil_strength() if use_shot else 0.0
 	var weapon := _hand_weapon_index()
@@ -940,7 +994,12 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		# in the same regions as the sampled flash anchor.
 		var columns := PackedFloat32Array([0.0, 67.0, 106.0, 142.0, 176.0]
 			if follows_travel or kick > 0.0001 else [0.0, 176.0])
-		if is_hover_clip(sprite_state):
+		var compact_hover := is_hover_clip(sprite_state) and mobile_art_level() > 0
+		if compact_hover:
+			var axes := mobile_hover_axes()
+			columns = axes[0]
+			rows = axes[1]
+		elif is_hover_clip(sprite_state):
 			columns = HandWeapon.cut_axis(columns,COMMAND_REST_CUTS,0)
 			rows = HandWeapon.cut_axis(rows,COMMAND_REST_CUTS,1)
 			columns = HandWeapon.cut_axis(columns,HOVER_MOTION_CUTS,0)
@@ -948,8 +1007,9 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		var arm_strength := 0.0
 		var joints := PackedVector2Array()
 		if tex == BURST_COMMAND:
-			columns = HandWeapon.cut_axis(columns,COMMAND_JOINTS_MESH,0)
-			rows = HandWeapon.cut_axis(rows,COMMAND_JOINTS_MESH,1)
+			if not compact_hover:
+				columns = HandWeapon.cut_axis(columns,COMMAND_JOINTS_MESH,0)
+				rows = HandWeapon.cut_axis(rows,COMMAND_JOINTS_MESH,1)
 			arm_strength = smoothstep(COMMAND_RAISE_END,COMMAND_RAISE_END+0.12,burst_skills.burn_elapsed)
 			joints = CommandArm.solve(hover_clock,burst_skills.dorsal_gesture_age())
 
@@ -968,39 +1028,23 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 			draw_set_transform(grip,roll,draw_scale)
 			draw_texture_rect(HandWeapon.pistol_texture(motor.attack_combo == 0),HandWeapon.BOXES[0],false)
 			draw_set_transform(Vector2.ZERO)
-		if cloth_active:
+		if cloth_active and not compact_hover:
 			columns = HandWeapon.cut_axis(columns,[Rect2(27.0,43.0,28.0,88.0)],0)
 			rows = HandWeapon.cut_axis(rows,[Rect2(27.0,43.0,28.0,88.0),Rect2(27.0,96.0,28.0,51.0)],1)
+		var layout := _cached_lattice(rows,columns,source,tex_size,compact,pistol_aim,away_cut)
 		var vertices := PackedVector2Array()
-		var uv := PackedVector2Array()
-		var colors := PackedColorArray()
-		var indices := PackedInt32Array()
-		for row in rows:
-			for col in columns:
-				var p := Vector2(col, maxf(0.0, row))
-				var surface := recoil_warp(p,kick,pelvis_y)
-				if arm_strength > 0.0:
-					surface += CommandArm.bind(p,joints)*arm_strength
-				vertices.append(dest.position + surface / logical_size * dest.size)
-				# Half-texel inset keeps the atlas sampler from pulling color
-				# from the adjacent frame at high zoom or during mirroring.
-				uv.append((source.position + Vector2(0.5,0.5) + p / logical_size * (source.size-Vector2.ONE)) / tex_size)
-				colors.append(Color.WHITE)
-		var stride_count := columns.size()
-		for i in range(rows.size() - 1):
-			if rows[i+1] <= maxf(0.0,rows[i]):
-				continue
-			for j in range(stride_count - 1):
-				var center := Vector2((columns[j]+columns[j+1])*0.5,(rows[i]+rows[i+1])*0.5)
-				if (compact and HandWeapon.is_masked(center,HandWeapon.RUN_RIFLE_MASK)) or (pistol_aim and HandWeapon.is_masked(center,away_cut)):
-					continue
-				var tl := i * stride_count + j
-				var next_row := tl + stride_count
-				indices.append_array(PackedInt32Array([tl, tl+1, next_row+1, tl, next_row+1, next_row]))
-		# Keep the upper-body lattice as a single atlas draw, even while
-		# combining movement, cloth lag and recoil.
-		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),indices,vertices,colors,uv,
-			PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
+		var points: PackedVector2Array = layout.points
+		vertices.resize(points.size())
+		for i in points.size():
+			var p := points[i]
+			var surface := recoil_warp(p,kick,pelvis_y)
+			if arm_strength > 0.0:
+				surface += CommandArm.bind(p,joints)*arm_strength
+			vertices[i] = dest.position + surface / logical_size * dest.size
+		last_mesh_vertices = vertices.size()
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),layout.indices,vertices,
+			PackedColorArray([Color.WHITE]),layout.uv,PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
+
 	var shown_muzzle := dest.position + recoil_warp(muzzle, kick, pelvis_y) / logical_size * dest.size
 	var draw_carried_pistol := weapon == 0 and (sprite_state == "crouch" or (sprite_state == "carrera" and not is_burst_form))
 	if not is_burst_form and hand_pair != Vector4.ZERO and (weapon > 0 or draw_carried_pistol):
