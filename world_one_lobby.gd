@@ -3,6 +3,10 @@ extends Control
 const LANDSCAPE := preload("res://assets/world1/map_14.jpg")
 const SEAL := preload("res://sun_seal.gd")
 const SKILL_ART := preload("res://crimson_skills_hud.gd")
+const WEAPON_ART := preload("res://alise_hand_weapon.gd")
+const DISPLAY_FONT := preload("res://assets/ui/Cinzel.ttf")
+const MAP_PREVIEWS := ["","res://assets/world1/map_11.jpg","res://assets/world1/map_12.jpg",
+	"res://assets/world1/map_13.jpg","res://assets/world1/map_14.jpg"]
 const GOLD := Color("#f3cc92")
 const PAPER := Color("#fff0e4")
 const AQUA_TEXT := Color("#a6eadb")
@@ -85,6 +89,18 @@ var solar_prize: Button
 var selected_hero: StringName = &""
 var in_roster := false
 var select_button: Button
+var nav_home: Button
+var nav_hero: Button
+var mission_number: Label
+var mission_name: Label
+var mission_goal: Label
+var mission_progress: Label
+var mission_image: TextureRect
+var mission_stage := -1
+var next_button: Button
+var profile_xp: ProgressBar
+var weapon_image: TextureRect
+var team_status: Label
 
 func setup(owner_node: Node) -> void:
 	director = owner_node
@@ -97,8 +113,8 @@ func setup(owner_node: Node) -> void:
 	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_fill(backdrop)
 	var shade := Gradient.new()
-	shade.colors = PackedColorArray([Color("#180d21f4"),Color("#512e415c"),Color("#221523ed")])
-	shade.offsets = PackedFloat32Array([0.0,0.49,1.0])
+	shade.colors = PackedColorArray([Color("#14101cf6"),Color("#21132247"),Color("#171019f1")])
+	shade.offsets = PackedFloat32Array([0.0,0.51,1.0])
 	var wash := GradientTexture2D.new()
 	wash.gradient = shade
 	wash.width = 256
@@ -115,99 +131,234 @@ func setup(owner_node: Node) -> void:
 	content = CenterContainer.new()
 	_fill(content)
 	var root := VBoxContainer.new()
-	root.custom_minimum_size = Vector2(1128,566)
-	root.add_theme_constant_override("separation",16)
+	root.custom_minimum_size = Vector2(1170,611)
+	root.add_theme_constant_override("separation",15)
 	content.add_child(root)
-	var top := HBoxContainer.new()
-	root.add_child(top)
-	var brand := _label("AGE OF DEFENDERS   /   DEMON SOULS",24,PAPER)
-	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(brand)
-	title_progress = _label("MUNDO I",16,GOLD)
-	top.add_child(title_progress)
-	var rule := ColorRect.new()
-	rule.custom_minimum_size.y = 2
-	rule.color = Color("#b18160")
-	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(rule)
+	_build_lobby_header(root)
+	_rule(root)
 	var layout := HBoxContainer.new()
 	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	layout.add_theme_constant_override("separation",22)
+	layout.add_theme_constant_override("separation",24)
 	root.add_child(layout)
-	var left := _panel(layout,254)
-	left.add_child(_label("SALÓN DEL ALBA",16,GOLD))
-	left.add_child(_label("La próxima\nexpedición",29,PAPER))
-	var opening := _label("Elige a tu heroína, prepara el equipo y cruza las puertas del Alba.",16,SOFT)
-	opening.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(opening)
+	_build_expedition_card(layout)
+	_build_hero_stage(layout)
+	_build_gear_card(layout)
+	_rule(root)
+	var footer := HBoxContainer.new()
+	root.add_child(footer)
+	var location := _label("SALÓN DEL ALBA   /   DREARIA",13,GOLD)
+	location.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(location)
+	var key_hint := _label("Saltar: arriba   ·   Ataque: Z   ·   Burst: B",13,SOFT)
+	key_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	key_hint.visible = not DisplayServer.is_touchscreen_available()
+	footer.add_child(key_hint)
+	director.progression.changed.connect(refresh_loadout)
+	show_home()
+
+func _build_lobby_header(root: Control) -> void:
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation",13)
+	root.add_child(top)
+	var mast := VBoxContainer.new()
+	mast.custom_minimum_size.x = 296
+	mast.add_theme_constant_override("separation",-2)
+	mast.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(mast)
+	mast.add_child(_display("Age of Defenders",25,PAPER))
+	mast.add_child(_label("D E M O N   S O U L S",12,GOLD))
+	var nav := HBoxContainer.new()
+	nav.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nav.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	nav.alignment = BoxContainer.ALIGNMENT_CENTER
+	nav.add_theme_constant_override("separation",6)
+	top.add_child(nav)
+	nav_home = _nav(nav,"LobbyNavHome","Inicio",func(): show_home.call_deferred())
+	_nav(nav,"LobbyNavMaps","Expediciones",_maps)
+	nav_hero = _nav(nav,"LobbyNavHero","Personaje",func(): show_roster.call_deferred())
+	_nav(nav,"LobbyPractice","Entrenamiento",director._open_practice)
+	var profile := VBoxContainer.new()
+	profile.custom_minimum_size.x = 159
+	profile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	profile.add_theme_constant_override("separation",5)
+	top.add_child(profile)
+	title_progress = _label("",15,PAPER)
+	title_progress.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	profile.add_child(title_progress)
+	profile_xp = ProgressBar.new()
+	profile_xp.custom_minimum_size.y = 6
+	profile_xp.show_percentage = false
+	profile_xp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	profile_xp.add_theme_stylebox_override("background",director.box(Color("#332332"),Color("#534050"),1,3))
+	profile_xp.add_theme_stylebox_override("fill",director.box(Color("#d2a070"),Color.TRANSPARENT,0,3))
+	profile.add_child(profile_xp)
+
+func _nav(parent: Control, id: String, label: String, callback: Callable) -> Button:
+	var btn := _action(parent,id,label,callback)
+	btn.custom_minimum_size = Vector2(105 if label.length() <= 8 else 134,43)
+	btn.add_theme_font_size_override("font_size",15)
+	btn.add_theme_stylebox_override("normal",director.box(Color("#23192780"),Color("#715364"),1,6))
+	btn.add_theme_stylebox_override("hover",director.box(Color("#4b3041"),GOLD,1,6))
+	return btn
+
+func _select_nav(hero_page: bool) -> void:
+	for btn in [nav_home,nav_hero]:
+		if not is_instance_valid(btn):
+			continue
+		var active: bool = (btn == nav_hero) == hero_page
+		btn.add_theme_stylebox_override("normal",director.box(
+			Color("#523246") if active else Color("#23192780"),
+			Color("#e0b17c") if active else Color("#715364"),1,6))
+
+func _build_expedition_card(layout: HBoxContainer) -> void:
+	var left := _panel(layout,297)
+	var kicker := HBoxContainer.new()
+	left.add_child(kicker)
+	mission_number = _label("",14,GOLD)
+	mission_number.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	kicker.add_child(mission_number)
+	mission_progress = _label("",13,SOFT)
+	kicker.add_child(mission_progress)
+	var image_shell := PanelContainer.new()
+	image_shell.custom_minimum_size.y = 116
+	image_shell.clip_contents = true
+	var image_border: StyleBoxFlat = director.box(Color("#211420"),Color("#895c55"),1,7)
+	image_border.set_content_margin_all(3)
+	image_shell.add_theme_stylebox_override("panel",image_border)
+	left.add_child(image_shell)
+	mission_image = TextureRect.new()
+	mission_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	mission_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	mission_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	image_shell.add_child(mission_image)
+	mission_name = _display("",21,PAPER)
+	mission_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mission_name.custom_minimum_size.y = 57
+	left.add_child(mission_name)
+	mission_goal = _label("",15,SOFT)
+	mission_goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mission_goal.custom_minimum_size.y = 44
+	left.add_child(mission_goal)
 	actions = VBoxContainer.new()
-	actions.add_theme_constant_override("separation",9)
+	actions.add_theme_constant_override("separation",8)
 	left.add_child(actions)
+
+func _build_hero_stage(layout: HBoxContainer) -> void:
 	var middle := VBoxContainer.new()
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	middle.add_theme_constant_override("separation",2)
+	middle.add_theme_constant_override("separation",4)
 	layout.add_child(middle)
 	var hero := AliseDisplay.new()
 	hero.name = "AnimatedAlise"
 	hero.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hero.custom_minimum_size = Vector2(390,350)
+	hero.custom_minimum_size = Vector2(410,360)
 	hero.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	middle.add_child(hero)
-	var identity := _label("ALISE  ·  PISTOLERA",26,PAPER)
+	var identity := _display("Alise",37,PAPER)
 	identity.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	middle.add_child(identity)
-	hero_status = _label("",15,GOLD)
+	hero_status = _label("",14,GOLD)
 	hero_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	middle.add_child(hero_status)
 	roster = HBoxContainer.new()
 	roster.alignment = BoxContainer.ALIGNMENT_CENTER
 	middle.add_child(roster)
-	var right := _panel(layout,318)
-	right.add_child(_label("EQUIPO ACTIVO",18,GOLD))
-	build_level = _label("",19,PAPER)
-	right.add_child(build_level)
+
+func _build_gear_card(layout: HBoxContainer) -> void:
+	var right := _panel(layout,306)
+	var equipment := HBoxContainer.new()
+	right.add_child(equipment)
+	var heading := _label("PREPARACIÓN",15,GOLD)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	equipment.add_child(heading)
+	build_level = _label("",13,SOFT)
+	equipment.add_child(build_level)
+	weapon_image = TextureRect.new()
+	weapon_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	weapon_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	weapon_image.custom_minimum_size.y = 42
+	weapon_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	right.add_child(weapon_image)
 	weapon_button = _action(right,"LobbyCurrentWeapon","",director.open_lobby_gear.bind(0))
-	right.add_child(_label("PODERES EQUIPADOS",14,GOLD))
+	var powers := HBoxContainer.new()
+	right.add_child(powers)
+	var label := _label("PODERES",14,GOLD)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	powers.add_child(label)
+	var edit := _action(powers,"LobbyEditPowers","Cambiar poderes",director.open_lobby_gear.bind(1))
+	edit.custom_minimum_size = Vector2(109,36)
+	edit.add_theme_font_size_override("font_size",13)
 	var skill_row := HBoxContainer.new()
-	skill_row.add_theme_constant_override("separation",9)
+	skill_row.add_theme_constant_override("separation",7)
 	right.add_child(skill_row)
 	for i in 3:
 		var slot := VBoxContainer.new()
 		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slot.add_theme_constant_override("separation",5)
+		slot.add_theme_constant_override("separation",3)
 		skill_row.add_child(slot)
 		var icon := TextureRect.new()
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.custom_minimum_size.y = 54
+		icon.custom_minimum_size.y = 43
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot.add_child(icon)
 		skill_cards.append(icon)
-		var caption := _label("",14,PAPER)
+		var caption := _label("",13,PAPER)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		slot.add_child(caption)
 		skill_labels.append(caption)
-	_action(right,"LobbyEditPowers","Cambiar poderes",director.open_lobby_gear.bind(1))
-	stats_button = _action(right,"LobbyStats","Estadísticas",director.open_lobby_stats)
+	_rule(right)
+	team_status = _label("",14,AQUA_TEXT)
+	right.add_child(team_status)
 	team_toggle = _action(right,"LobbyLancerSupport","",_toggle_lancer)
-	team_note = _label("",15,SOFT)
-	team_note.custom_minimum_size.y = 41
+	team_note = _label("",13,SOFT)
 	team_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	right.add_child(team_note)
+	var upgrades := HBoxContainer.new()
+	upgrades.add_theme_constant_override("separation",8)
+	right.add_child(upgrades)
+	var tree := _action(upgrades,"LobbyAbilityTree","Árbol de habilidades",director.toggle_progression)
+	tree.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tree.add_theme_font_size_override("font_size",13)
+	tree.custom_minimum_size.y = 42
+	stats_button = _action(upgrades,"LobbyStats","Estadísticas",director.open_lobby_stats)
+	stats_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stats_button.add_theme_font_size_override("font_size",13)
+	stats_button.custom_minimum_size.y = 42
 	solar_prize = _action(right,"LobbyFinalePrize","Reclamar premio solar",director._show_finale_reward,true)
-	director.progression.changed.connect(refresh_loadout)
-	show_home()
+
+func _display(value: String, font_size: int, ink: Color) -> Label:
+	var l := _label(value,font_size,ink)
+	l.add_theme_font_override("font",DISPLAY_FONT)
+	return l
+
+func _rule(parent: Control) -> void:
+	var line := ColorRect.new()
+	line.color = Color("#a57a61a5")
+	line.custom_minimum_size.y = 1
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(line)
+
+func _maps() -> void:
+	if selected_hero == &"":
+		selected_hero = &"alise"
+	director._open_lobby_maps()
+
+func _depart_featured() -> void:
+	if selected_hero == &"":
+		selected_hero = &"alise"
+	director._depart(mission_stage)
 
 func _panel(parent: Control, width: float) -> VBoxContainer:
 	var plate := PanelContainer.new()
 	plate.custom_minimum_size.x = width
-	var style: StyleBoxFlat = director.box(Color("#211624e9"),Color("#a57862"),1,14)
+	var style: StyleBoxFlat = director.box(Color("#1d1523f3"),Color("#91654f"),1,12)
 	style.set_content_margin_all(16)
 	plate.add_theme_stylebox_override("panel",style)
 	plate.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	parent.add_child(plate)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation",11)
+	box.add_theme_constant_override("separation",8)
 	plate.add_child(box)
 	return box
 
@@ -248,45 +399,74 @@ func _empty(parent: Control) -> void:
 
 func show_home() -> void:
 	in_roster = false
+	_select_nav(false)
 	_empty(actions)
 	_empty(roster)
-	hero_status.text = "CRIMSON BURST  ·  PERSONAJE DISPONIBLE"
-	_action(actions,"OpenRoster","Jugar   ›",func(): show_roster.call_deferred(),true)
-	_action(actions,"LobbyAbilityTree","Árbol de habilidades",director.toggle_progression)
-	_action(actions,"LobbyPractice","Entrenamiento",director._open_practice)
-	_action(roster,"LobbyRosterPeek","Plantel  ·  1 disponible",func(): show_roster.call_deferred())
+	hero_status.text = "PISTOLERA    /    CRIMSON BURST"
+	next_button = _action(actions,"LobbyFeaturedMission","Empezar misión",_depart_featured,true)
+	_action(actions,"LobbyAllMissions","Ver expediciones",_maps)
+	var roster_access := _action(roster,"OpenRoster","Ver personaje",func(): show_roster.call_deferred())
+	roster_access.custom_minimum_size.x = 164
 	refresh_loadout()
 
 func show_roster() -> void:
 	in_roster = true
+	_select_nav(true)
 	_empty(actions)
 	_empty(roster)
-	hero_status.text = "ELIGE A TU PERSONAJE"
-	var choose := _action(roster,"SelectAlise","01   Alise  ·  Pistolera",_select_alise,true)
+	hero_status.text = "PLANTEL   /   1 PERSONAJE JUGABLE"
+	var choose := _action(roster,"SelectAlise","Alise  ·  Pistolera",_select_alise,true)
 	select_button = _action(actions,"ConfirmHero","Elegir misión   ›",director._open_lobby_maps,true)
 	_action(actions,"RosterBack","Volver al inicio",func(): show_home.call_deferred())
 	select_button.disabled = selected_hero != &"alise"
 	if not select_button.disabled:
-		choose.text = "01   Alise  ·  Seleccionada"
+		choose.text = "Alise  ·  Seleccionada"
 
 func _select_alise() -> void:
 	selected_hero = &"alise"
-	(roster.get_node("SelectAlise") as Button).text = "01   Alise  ·  Seleccionada"
+	(roster.get_node("SelectAlise") as Button).text = "Alise  ·  Seleccionada"
 	hero_status.text = "ALISE LISTA PARA PARTIR"
 	select_button.disabled = false
 
 func _toggle_lancer() -> void:
 	director.progression.set_lancer_support(not director.progression.lancer_support_enabled)
 
+func _refresh_featured(p: Node) -> void:
+	var stage := 0
+	var cleared := 0
+	for i in range(1,MAP_PREVIEWS.size()):
+		if p.mission_completed(i):
+			cleared += 1
+		elif stage == 0:
+			stage = i
+	if stage == 0:
+		stage = MAP_PREVIEWS.size()-1
+	var id: String = director.MAPS[stage][0]
+	mission_number.text = "MISIÓN  %s" % id
+	mission_progress.text = "%d/4 superadas" % cleared
+	mission_name.text = director.MAPS[stage][1]
+	mission_goal.text = director.MISSION_GOALS[stage]
+	if stage != mission_stage:
+		mission_stage = stage
+		mission_image.texture = load(MAP_PREVIEWS[stage])
+	if not in_roster and is_instance_valid(next_button):
+		next_button.text = ("Empezar  " if cleared == 0 else ("Repetir  " if cleared == 4 else "Ir a misión  "))+id
+
 func refresh_loadout() -> void:
 	var p: Node = director.progression
-	title_progress.text = "MUNDO I   /   PROGRESO NV. %d" % p.level
-	build_level.text = "Alise Nv. %d  ·  %d HP" % [p.level,p.max_health()]
+	title_progress.text = "ALISE  ·  NV. %d" % p.level
+	profile_xp.max_value = p.xp_for_next(p.level)
+	profile_xp.value = p.level_xp()
+	profile_xp.tooltip_text = "%d / %d XP" % [int(profile_xp.value),int(profile_xp.max_value)]
+	build_level.text = "%d HP" % p.max_health()
+	_refresh_featured(p)
+	weapon_image.texture = WEAPON_ART.TEXTURES[p.equipped_weapon]
 	weapon_button.text = "%s  ›" % p.WEAPON_NAMES[p.equipped_weapon]
-	team_toggle.text = "Compañero: Lancero" if p.lancer_support_enabled else "Compañero: Solo"
-	team_note.text = "Mundo I · Dispara cuando el Lancero levante a un esbirro." if p.lancer_support_enabled else "Los cambios se aplican al entrar a una misión."
+	team_status.text = "COMPAÑERO   /   LANCERO" if p.lancer_support_enabled else "COMPAÑERO   /   SIN EQUIPAR"
+	team_toggle.text = "Quitar al Lancero" if p.lancer_support_enabled else "Equipar al Lancero"
+	team_note.text = "Dispara cuando levante a un esbirro." if p.lancer_support_enabled else "Puede acompañarte en las expediciones."
 	team_note.add_theme_color_override("font_color",AQUA_TEXT if p.lancer_support_enabled else SOFT)
-	stats_button.text = "Estadísticas  ·  %d pts." % p.available_stat_points()
+	stats_button.text = "Stats  ·  %d pts." % p.available_stat_points()
 	solar_prize.visible = p.finale_defeated and p.finale_reward == &""
 	for i in 3:
 		var slot: int = p.active_skills[i]

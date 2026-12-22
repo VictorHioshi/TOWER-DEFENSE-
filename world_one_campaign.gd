@@ -338,7 +338,7 @@ func _sync_lobby() -> void:
 	lobby_hud.visible = not at_title
 	lobby.visible = at_title
 	lobby.set_modal(menu.visible or practice_panel.visible or progression_panel.visible or reward_panel.visible)
-	combat_menu_back.text = "Volver a selección" if at_title else "Volver al juego"
+	combat_menu_back.text = "Volver al lobby" if at_title else "Volver al juego"
 	menu.find_child("ReturnToLobby",true,false).visible = not at_title
 	progression_panel.find_child("CloseProgression",true,false).text = "Volver al inicio" if at_title else "Volver al juego  ·  P"
 
