@@ -214,8 +214,8 @@ func make_hud() -> void:
 	menu.add_theme_stylebox_override("panel",box(Color("#171321"), Color("#b78b67"), 1, 13))
 	frame.add_child(menu)
 	menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	menu.offset_left = -408 if start_in_lobby else -235
-	menu.offset_right = 408 if start_in_lobby else 235
+	menu.offset_left = -590 if start_in_lobby else -235
+	menu.offset_right = 590 if start_in_lobby else 235
 	menu.offset_top = -244
 	menu.offset_bottom = 244
 	var margin := MarginContainer.new()
@@ -229,7 +229,7 @@ func make_hud() -> void:
 	col.add_child(note("Selecciona una misión. La XP de combate se suma a la de salida.",14,PALE) if start_in_lobby else note("Selecciona una etapa  ·  M para volver",14,PALE))
 	var mission_grid := GridContainer.new()
 	if start_in_lobby:
-		mission_grid.columns = 2
+		mission_grid.columns = 4
 		mission_grid.add_theme_constant_override("h_separation",12)
 		mission_grid.add_theme_constant_override("v_separation",10)
 		col.add_child(mission_grid)
@@ -245,16 +245,37 @@ func make_hud() -> void:
 		if start_in_lobby and i > 0:
 			var card := PanelContainer.new()
 			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			card.add_theme_stylebox_override("panel",box(Color("#291d30"),Color("#765466"),1,10))
+			var face := box(Color("#241628"),Color("#c98f6a"),0,3)
+			face.border_width_bottom = 3
+			face.set_content_margin_all(9)
+			card.add_theme_stylebox_override("panel",face)
 			mission_grid.add_child(card)
 			var stack := VBoxContainer.new()
-			stack.add_theme_constant_override("separation",4)
+			stack.add_theme_constant_override("separation",7)
 			card.add_child(stack)
+			var view := TextureRect.new()
+			view.texture = load(LOBBY.MAP_PREVIEWS[i])
+			view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			view.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			view.custom_minimum_size = Vector2(250,150)
+			view.mouse_filter = Control.MOUSE_FILTER_STOP
+			view.gui_input.connect(func(event: InputEvent) -> void:
+				if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+					_depart(i))
+			stack.add_child(view)
+			var plaque: Label = note(MAPS[i][0],26,PALE)
+			plaque.add_theme_font_override("font",LOBBY.DISPLAY_FONT)
+			view.add_child(plaque)
+			plaque.position = Vector2(10,106)
+			row.text = MAPS[i][1]
+			row.add_theme_font_size_override("font_size",15)
 			var intro := note(MISSION_GOALS[i],15,PALE)
 			intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			intro.custom_minimum_size = Vector2(340,40)
+			intro.custom_minimum_size = Vector2(250,66)
 			intro.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			var reward := note("",13,GOLD)
+			reward.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			reward.custom_minimum_size = Vector2(250,38)
 			mission_cards.append(reward)
 			stack.add_child(row)
 			stack.add_child(intro)

@@ -38,7 +38,7 @@ func verify() -> void:
 	var world = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(world)
 	await frames(3)
-	check(world.lobby.find_child("AnimatedAlise",true,false) != null and world.lobby.skill_labels[0].text=="Retícula","new lobby starts with real Alise and persisted build")
+	check(world.lobby.find_child("HallAlisePortrait",true,false) != null and world.lobby.skill_labels[0].text=="Retícula","new lobby starts with real Alise and persisted build")
 	check(world.lobby.mission_stage == 1 and "Puerta del Alba" in world.lobby.mission_name.text
 		and world.lobby.profile_xp.value == 0, "home discovers the next mission from real saved progression")
 	check(world.lobby.home_page.visible and not world.lobby.sheet_layout.visible
@@ -46,10 +46,10 @@ func verify() -> void:
 		"home has a distinct illustrated hall and separate character page")
 	var was_enabled: bool = p.lancer_support_enabled
 	await tap(world.lobby,"LobbyLancerSupport")
-	check(world.lobby.group_display.companion == not was_enabled and p.lancer_support_enabled == not was_enabled,
+	check(world.lobby.stage.companion == not was_enabled and p.lancer_support_enabled == not was_enabled,
 		"the visible party follows the real equipped companion")
 	await tap(world.lobby,"LobbyLancerSupport")
-	check(world.lobby.group_display.companion == was_enabled,"removing the companion updates the hall")
+	check(world.lobby.stage.companion == was_enabled,"removing the companion updates the hall")
 	await tap(world.lobby,"LobbyNavMaps")
 	check(world.menu.visible and world.current_map == -1, "expeditions opens directly without starting a run")
 	world.toggle_menu()

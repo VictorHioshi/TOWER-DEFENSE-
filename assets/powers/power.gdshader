@@ -13,6 +13,8 @@ uniform vec3 mid = vec3(0.95, 0.20, 0.05);
 uniform vec3 warm = vec3(1.0, 0.62, 0.18);
 uniform vec3 hot = vec3(1.0, 0.95, 0.80);
 
+// Falling ramp. smoothstep with swapped edges is undefined on some phones.
+float fall(float hi, float lo, float x) { return 1.0 - smoothstep(lo, hi, x); }
 vec4 burn(float heat) {
 	heat = clamp(heat * gain, 0.0, 1.25);
 	// Most of a flame is red and orange; white is kept for the very heart.
@@ -90,7 +92,7 @@ void fragment() {
 		// A tall bonfire closes into a point instead of filling its plate.
 		if (form == 10) {
 			float slim = clamp(extent.y / extent.x - 0.7, 0.0, 1.0);
-			q.x = 0.5 + (q.x - 0.5) * (1.0 + slim * (1.5 * up * up + 0.35 * smoothstep(0.22, 0.0, up)));
+			q.x = 0.5 + (q.x - 0.5) * (1.0 + slim * (1.5 * up * up + 0.35 * fall(0.22, 0.0, up)));
 		}
 		vec4 c = flow(q, vec2(0.0, form == 9 ? -0.48 : -0.62), 2.1, 0.050, t);
 		COLOR = shine(eaten(c, UV, die, t));
@@ -124,12 +126,12 @@ void fragment() {
 		// Both ends taper: a jet has a mouth and a tip, never a cut.
 		float tip = smoothstep(0.0, min(extent.y * 1.3, extent.x * 0.35), extent.x - px.x);
 		float girth = extent.y * (0.86 + n * 0.45) * sqrt(mouth * tip) * open + 0.5;
-		vec4 c = stream(px, girth, t) * smoothstep(0.51, 0.40, abs(px.y) / girth);
+		vec4 c = stream(px, girth, t) * fall(0.51, 0.40, abs(px.y) / girth);
 		c = eaten(c, vec2(px.x / extent.y, UV.y), smoothstep(0.52, 1.0, age), t);
 		float core = extent.y * 0.072 * open * min(1.0, mouth * 3.0) * min(1.0, tip * 1.6) * (1.0 + n * 1.2);
 		float d = abs(px.y + n * extent.y * 0.05);
-		c = mix(c, vec4(1.0, 0.66, 0.16, 1.0), smoothstep(core * 2.1 + 1.0, core * 1.3, d) * smoothstep(0.95, 0.6, age));
-		c = mix(c, vec4(1.0, 0.97, 0.80, 1.0), smoothstep(core * 1.25 + 1.0, core * 0.75, d) * smoothstep(0.95, 0.6, age));
+		c = mix(c, vec4(1.0, 0.66, 0.16, 1.0), fall(core * 2.1 + 1.0, core * 1.3, d) * fall(0.95, 0.6, age));
+		c = mix(c, vec4(1.0, 0.97, 0.80, 1.0), fall(core * 1.25 + 1.0, core * 0.75, d) * fall(0.95, 0.6, age));
 		COLOR = shine(c) * smoothstep(0.0, 0.03, UV.x) * (1.0 - smoothstep(0.95, 1.0, UV.x));
 	} else if (form == 13 || form == 14) { // painted comet: falling / bullet
 		float run = form == 14 ? floor(TIME * 24.0) / 24.0 : t;
@@ -177,7 +179,7 @@ void fragment() {
 		heat -= pow(up / max(0.05, rise), 2.2) * 1.05;
 		heat -= smoothstep(0.42, 1.0, age) * 1.7;
 		// Round, dissolving root: no visible plate edge at the feet.
-		heat -= smoothstep(0.16, 0.0, up) * (0.35 + 1.3 * p.x * p.x);
+		heat -= fall(0.16, 0.0, up) * (0.35 + 1.3 * p.x * p.x);
 		heat -= pow(smoothstep(0.30, 1.0, abs(p.x) + (n - 0.5) * 0.35), 1.4) * 2.1;
 		heat *= smoothstep(0.0, 0.05, up) * (1.0 - smoothstep(0.86, 1.0, abs(p.x)));
 	} else if (form == 1) { // explosion
