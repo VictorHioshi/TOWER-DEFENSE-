@@ -1,5 +1,5 @@
 extends SceneTree
-## Souls, magazine, Burst judgement and demon skins, in the real campaign.
+## Souls, magazine, Burst judgement and stage bosses, in the real campaign.
 var failures := 0
 func _initialize() -> void: run.call_deferred()
 func want(ok: bool, note: String) -> void:
@@ -65,17 +65,19 @@ func run() -> void:
 	hero.facing = 1.0
 	await ticks(6)
 	want(next.hp<before-100,"Burst ends with a real beam")
-	# Skins
-	for id in next.SKINS:
-		var demon := Node2D.new()
-		demon.set_script(load("res://world_one_boss.gd"))
-		demon.wear_skin(id,id==&"demonio")
-		demon.configure_world_variant(1 if id==&"ojo" else 0,300)
-		demon.position = Vector2(hero.position.x+700.0,world.gate.position.y)
-		world.arena.add_child(demon)
+	# Both stage bosses wear the lancer and gryphon art
+	for variant in [0,1]:
+		var chief := Node2D.new()
+		chief.set_script(load("res://world_one_boss.gd"))
+		chief.crown_as_boss()
+		chief.configure_world_variant(variant,300)
+		chief.position = Vector2(hero.position.x+700.0,world.gate.position.y)
+		world.arena.add_child(chief)
 		await ticks(3)
-		want(demon.soul_kind()==id and hero.souls.STRIKE.has(id) and demon.projectile_hitbox().size.y>60.0,"skin is complete: "+String(id))
-		demon.queue_free()
+		want(chief.picture.texture==chief.PORTRAITS[variant] and chief.projectile_hitbox().size.y>100.0,"boss is a large original foe")
+		chief.hp = 140
+		want(chief.raging() and chief._pace_scale()>1.0,"boss rages under half health")
+		chief.queue_free()
 	await ticks(2)
-	print("Souls: execution, spectral strike, active reload, Burst judgement, five demon skins.")
+	print("Souls: execution, spectral strike, active reload, Burst judgement, two crowned bosses.")
 	quit(1 if failures else 0)

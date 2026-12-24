@@ -9,17 +9,12 @@ const KEY := preload("res://assets/world1/world_boss_key.gdshader")
 const SPENDERS: Array[StringName] = [&"reticula",&"ascuas",&"danza",&"ejecucion"]
 const LOOK := {
 	&"lancero":["LANCERO",Color("#ffd87e")], &"acorazado":["GUARDIA",Color("#ffa267")],
-	&"grifo":["GRIFO",Color("#69dcff")], &"imp":["IMP",Color("#ff8a4c")],
-	&"acechador":["ACECHADOR",Color("#c18bff")], &"ojo":["OJO",Color("#ff7ad9")],
-	&"bruto":["BRUTO",Color("#c9d38a")], &"demonio":["REY DEMONIO",Color("#ff5a55")],
-	&"golem":["GÓLEM",Color("#c79bff")],
+	&"grifo":["GRIFO",Color("#69dcff")], &"golem":["GÓLEM",Color("#c79bff")],
 }
 # reach forward, half width, half height, damage, damage kind
 const STRIKE := {
 	&"lancero":[135.0,140.0,70.0,48,&"physical"], &"acorazado":[80.0,95.0,80.0,34,&"physical"],
-	&"grifo":[185.0,130.0,165.0,44,&"magic"], &"imp":[95.0,125.0,90.0,42,&"fire"],
-	&"acechador":[170.0,180.0,70.0,44,&"physical"], &"ojo":[250.0,260.0,62.0,42,&"magic"],
-	&"bruto":[70.0,190.0,75.0,56,&"physical"], &"demonio":[190.0,230.0,130.0,95,&"fire"],
+	&"grifo":[185.0,130.0,165.0,44,&"magic"],
 	&"golem":[90.0,170.0,90.0,60,&"physical"],
 }
 var souls: Array[Dictionary] = []
@@ -94,9 +89,9 @@ func _pose(ghost: Dictionary) -> void:
 	var lift := 0.0
 	if ghost.kind == &"grifo":
 		lift = -170.0*(1.0-dash)
-	elif ghost.kind == &"bruto" or ghost.kind == &"golem":
+	elif ghost.kind == &"golem":
 		lift = -80.0*sin(clampf(t/0.45,0.0,1.0)*PI)
-	var grow := lerpf(0.17,0.225,smoothstep(0.0,0.25,t))*(1.35 if ghost.kind==&"demonio" else 1.0)
+	var grow := lerpf(0.17,0.225,smoothstep(0.0,0.25,t))
 	mesh.global_position = ghost.at+Vector2(d*lerpf(-34.0,travel*1.15,dash),50.0-473.0*grow+lift)
 	mesh.scale = Vector2(-d*grow,grow)
 	mesh.rotation = d*0.20*sin(dash*PI)
@@ -185,7 +180,7 @@ func _draw_strike(ghost: Dictionary) -> void:
 	var hub := to_local(ghost.at)
 	var reach: float = float(ghost.strike[0])+float(ghost.strike[1])
 	match ghost.kind:
-		&"lancero", &"acechador", &"ojo":
+		&"lancero":
 			for layer: Vector3 in [Vector3(17,1.0,0.35),Vector3(8,0.94,0.85),Vector3(3,0.86,1.0)]:
 				var ink := tint if layer.x > 4.0 else Color(1,0.98,0.94)
 				draw_colored_polygon(PackedVector2Array([hub+Vector2(d*18,-20),hub+Vector2(d*reach*0.55,-20-layer.x*(0.4+fade)),

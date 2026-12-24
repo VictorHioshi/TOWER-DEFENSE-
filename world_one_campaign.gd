@@ -21,8 +21,8 @@ const MAPS := [
 const MISSION_GOALS := [
 	"",
 	"Supera 3 oleadas (20 esbirros) y alcanza la salida.",
-	"Reúne los sellos, derrota a las patrullas y vence al Coloso.",
-	"Recoge los sellos y vence al Rey Demonio Menor.",
+	"Reúne los sellos, derrota a las patrullas y vence al Capitán de Marfil.",
+	"Recoge los sellos y vence al Grifo Alfa.",
 	"Abre la plaza y derrota al Gólem del Sol.",
 ]
 const EXIT_X := 2030.0
@@ -32,20 +32,20 @@ const WAVE_COUNTS := [5,6,9]
 const WAVE_GAP := 0.36
 # Variant, vitality. The final entry is the sole elite.
 const REINFORCEMENTS := [
-	[[0,350,"imp"],[1,350],[2,430],[0,350],[1,410,"ojo"],[0,350,"imp"]],
-	[[1,390],[0,350,"acechador"],[2,440,"bruto"],[0,370],[1,450,"ojo"],[0,390,"imp"],[1,500],[0,400,"acechador"],[2,500]],
+	[[0,350],[1,350],[2,430],[0,350],[1,410],[0,350]],
+	[[1,390],[0,350],[2,440],[0,370],[1,450],[0,390],[1,500],[0,400],[2,500]],
 ]
 # Traversal patrols use relative positions so a shorter map preserves cadence.
 # [position fraction, fighter variant, HP]; each fight is a regular esbirro.
 const TRAVERSAL_PATROLS := {
-	2:[[0.21,0,115,"imp"],[0.49,1,130,"ojo"],[0.76,0,145]],
-	3:[[0.17,1,125],[0.38,0,140,"acechador"],[0.61,0,150,"imp"],[0.83,2,180,"bruto"]],
-	4:[[0.17,0,140,"acechador"],[0.39,1,150,"ojo"],[0.62,2,175],[0.84,1,190]]
+	2:[[0.21,0,115],[0.49,1,130],[0.76,0,145]],
+	3:[[0.17,1,125],[0.38,0,140],[0.61,0,150],[0.83,2,180]],
+	4:[[0.17,0,140],[0.39,1,150],[0.62,2,175],[0.84,1,190]]
 }
 # One boss closes 1-2 and 1-3 once every seal and patrol is done.
 const STAGE_BOSSES := {
-	2:{"skin":"bruto","variant":2,"hp":620},
-	3:{"skin":"demonio","variant":0,"hp":820},
+	2:{"variant":0,"hp":620},
+	3:{"variant":1,"hp":820},
 }
 const PATROL_WAKE_RANGE := 400.0
 const ACTIVE_CAP := 2
@@ -762,14 +762,14 @@ func play_map(index: int) -> void:
 				roaming_patrol.append({"variant":PATROL_VARIANTS[i],"hp":PATROL_HEALTH[i]})
 			for wave in REINFORCEMENTS:
 				for fighter in wave:
-					roaming_patrol.append({"variant":fighter[0],"hp":fighter[1],"skin":fighter[2] if fighter.size()>2 else ""})
+					roaming_patrol.append({"variant":fighter[0],"hp":fighter[1]})
 			roaming_patrol.back()["elite"] = true
 			_spawn_wave()
 			_update_roaming_patrol(0.0)
 		else:
 			for entry: Array in TRAVERSAL_PATROLS[index]:
 				var x := lerpf(alise.position.x,gate.position.x,float(entry[0]))
-				roaming_patrol.append({"x":x,"variant":int(entry[1]),"hp":int(entry[2]),"skin":entry[3] if entry.size()>3 else ""})
+				roaming_patrol.append({"x":x,"variant":int(entry[1]),"hp":int(entry[2])})
 	if index > 0 and start_in_lobby and progression.lancer_support_enabled:
 		var ally := LANCER_SUPPORT.new()
 		ally.hero = alise
@@ -837,7 +837,6 @@ func _spawn_foe(encounter: Dictionary, wave_slot := -1) -> void:
 	var x: float = encounter.x
 	actor.position = Vector2(x,gate.position.y)
 	actor.facing = -1.0 if alise.position.x <= x else 1.0
-	actor.wear_skin(StringName(encounter.get("skin","")),encounter.get("boss",false))
 	actor.configure_world_variant(encounter.variant,encounter.hp,encounter.get("elite",false))
 	if wave_slot >= 0:
 		actor.set_wave_arrival(wave_slot)
@@ -945,7 +944,7 @@ func _update_stage_boss() -> void:
 		stage_boss.name = "JefeDeEtapa"
 		stage_boss.set_script(load("res://world_one_boss.gd"))
 		stage_boss.position = Vector2(gate.position.x-90.0,gate.position.y)
-		stage_boss.wear_skin(StringName(spec.skin),true)
+		stage_boss.crown_as_boss()
 		stage_boss.configure_world_variant(spec.variant,spec.hp)
 		stage_boss.set_roam_window(limits.x+44.0,limits.y-44.0)
 		arena.add_child(stage_boss)
