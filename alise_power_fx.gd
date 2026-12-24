@@ -1,16 +1,30 @@
 extends Node2D
 ## Presentation of Alise's powers: shader fire, sigils, meteors, blades and the
 ## Burst judgement. Follows confirmed casts; damage and timing live in the kit.
-enum { ERUPTION, BLAST, BLADE, BEAM, SIGIL, STAR, DOME, GROUND, BULLET }
+enum { ERUPTION, BLAST, BLADE, BEAM, SIGIL, STAR, DOME, GROUND, BULLET, TORNADO, FLAME, CIRCLE, CRACKS, SMOKE }
 const SHADER := preload("res://assets/powers/power.gdshader")
 const GRAIN := preload("res://assets/powers/grain.png")
-const LIMIT := 30
+## Form in the shader and picture it animates. Forms not listed are drawn by code.
+const PAINT := {
+	ERUPTION:[10,preload("res://assets/powers/fire_flame.png")],
+	FLAME:[10,preload("res://assets/powers/fire_flame.png")],
+	TORNADO:[9,preload("res://assets/powers/fire_tornado.png")],
+	BLAST:[11,preload("res://assets/powers/fire_ball.png")],
+	BEAM:[12,preload("res://assets/powers/fire_stream.png")],
+	STAR:[13,preload("res://assets/powers/fire_comet.png")],
+	BULLET:[14,preload("res://assets/powers/fire_comet.png")],
+	GROUND:[15,preload("res://assets/powers/fire_ground.png")],
+	CIRCLE:[16,preload("res://assets/powers/fire_circle.png")],
+	CRACKS:[16,preload("res://assets/powers/ground_cracks.png")],
+	BLADE:[17,preload("res://assets/powers/fire_stream.png")],
+	SMOKE:[18,preload("res://assets/powers/grain.png")],
+}
+const LIMIT := 34
 const NAMES := {
 	&"reticula":"RETÍCULA CARMESÍ", &"ascuas":"LLUVIA DE ASCUAS", &"recarga":"RECARGA INFERNAL",
 	&"danza":"DANZA ESCARLATA", &"ejecucion":"EJECUCIÓN DE CENIZA", &"escudo":"ÉGIDA CARMESÍ",
 	&"rafaga":"RÁFAGA GEMELA", &"embestida":"EMBESTIDA CARMESÍ",
 }
-const VIOLET := [Vector3(0.16,0.02,0.26),Vector3(0.62,0.12,0.80),Vector3(1.0,0.36,0.55),Vector3(1.0,0.92,0.95)]
 const HOT := Color("#fff3d8")
 const GOLD := Color("#ffb14e")
 var plates: Array[Dictionary] = []
@@ -62,6 +76,16 @@ func _lite() -> bool:
 	var profile := get_node_or_null("/root/VFXManager")
 	return profile != null and profile.mobile_render_level >= 2
 
+func _paint(form: int, extent: Vector2) -> ShaderMaterial:
+	var paint := ShaderMaterial.new()
+	paint.shader = SHADER
+	paint.set_shader_parameter("grain",GRAIN)
+	paint.set_shader_parameter("extent",extent)
+	paint.set_shader_parameter("form",PAINT[form][0] if PAINT.has(form) else form)
+	if PAINT.has(form):
+		paint.set_shader_parameter("art",PAINT[form][1])
+	return paint
+
 ## Adds one shader plate. Options: turn, delay, follow, palette, back, gain.
 func plate(form: int, at: Vector2, extent: Vector2, life: float, options := {}) -> Dictionary:
 	if plates.size() >= (18 if _lite() else LIMIT):
@@ -72,10 +96,7 @@ func plate(form: int, at: Vector2, extent: Vector2, life: float, options := {}) 
 	rect.size = extent
 	rect.pivot_offset = extent*0.5
 	rect.rotation = options.get("turn",0.0)
-	var paint := ShaderMaterial.new()
-	paint.shader = SHADER
-	paint.set_shader_parameter("grain",GRAIN)
-	paint.set_shader_parameter("form",form)
+	var paint := _paint(form,extent)
 	paint.set_shader_parameter("seed",fposmod(float(_seed)*0.371,1.0) if not options.has("seed") else options.seed)
 	paint.set_shader_parameter("gain",options.get("gain",1.0))
 	if options.has("palette"):
@@ -98,10 +119,7 @@ func hold(key: StringName, form: int, at: Vector2, extent: Vector2, turn := 0.0,
 	if not held.has(key):
 		var rect := ColorRect.new()
 		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var paint := ShaderMaterial.new()
-		paint.shader = SHADER
-		paint.set_shader_parameter("grain",GRAIN)
-		paint.set_shader_parameter("form",form)
+		var paint := _paint(form,extent)
 		paint.set_shader_parameter("age",0.30)
 		paint.set_shader_parameter("seed",float(held.size())*0.37)
 		rect.material = paint
@@ -116,26 +134,24 @@ func hold(key: StringName, form: int, at: Vector2, extent: Vector2, turn := 0.0,
 	item.rect.rotation = turn
 	item.rect.position = to_local(at)-extent*0.5
 	item.paint.set_shader_parameter("gain",gain)
+	item.paint.set_shader_parameter("extent",extent)
 	item.rect.show()
 	set_process(true)
 
 ## Body of a projectile. Materials are shared, so rapid fire stays cheap.
 func round_plate(look: StringName, extent: Vector2, direction: float) -> ColorRect:
 	if not _rounds.has(look):
-		var paint := ShaderMaterial.new()
-		paint.shader = SHADER
-		paint.set_shader_parameter("grain",GRAIN)
-		paint.set_shader_parameter("form",BULLET)
+		var paint := _paint(BULLET,extent)
 		if look == &"dorada":
-			for pair: Array in [["cold",Vector3(0.40,0.12,0.0)],["mid",Vector3(1.0,0.45,0.05)],["warm",Vector3(1.0,0.80,0.25)]]:
-				paint.set_shader_parameter(pair[0],pair[1])
+			paint.set_shader_parameter("tint",Vector3(1.0,1.32,1.10))
 		_rounds[look] = paint
 	var rect := ColorRect.new()
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rect.material = _rounds[look]
+	extent.y *= 1.35
 	rect.size = extent
 	# The nose sits on the projectile; the wake trails behind it.
-	rect.pivot_offset = Vector2(extent.x*0.88,extent.y*0.5)
+	rect.pivot_offset = Vector2(extent.x*0.94,extent.y*0.5)
 	rect.position = -rect.pivot_offset
 	rect.scale.x = direction
 	return rect
@@ -209,7 +225,7 @@ func _cast(id: StringName, from: Vector2, to: Vector2, d: float) -> void:
 		&"reticula":
 			_dim(0.50,1.05)
 			plate(SIGIL,from+Vector2(d*26.0,0),Vector2(190,190),0.95,{"squash":1.0,"turn":0.0,"follow":true})
-			plate(SIGIL,to,Vector2(250,250),1.0,{"delay":0.05,"palette":VIOLET})
+			plate(SIGIL,to,Vector2(250,250),1.0,{"delay":0.05})
 			plate(SIGIL,to,Vector2(130,130),0.9,{"delay":0.12})
 			_embers(from,d,10,150.0)
 		&"ascuas":
@@ -217,7 +233,7 @@ func _cast(id: StringName, from: Vector2, to: Vector2, d: float) -> void:
 			var floor_at: Vector2 = kit.ascuas_floor
 			var sky := floor_at+Vector2(-d*70.0,-300.0)
 			plate(SIGIL,sky,Vector2(330,330),1.15,{"squash":0.42})
-			plate(SIGIL,floor_at+Vector2(0,-4),Vector2(270,270),1.05,{"squash":0.24,"palette":VIOLET})
+			plate(CIRCLE,floor_at+Vector2(0,-4),Vector2(338,119),1.05,{})
 			for i in 4:
 				var land := Vector2(to.x+[-58.0,46.0,-14.0,8.0][i],floor_at.y-8.0 if absf(to.y-floor_at.y)<89.0 else to.y)
 				var last := i == 3
@@ -228,17 +244,18 @@ func _cast(id: StringName, from: Vector2, to: Vector2, d: float) -> void:
 				var turn := path.angle_to(Vector2(0,-1))*-1.0
 				var center := land-Vector2(0,body_size.y*0.33).rotated(turn)
 				plate(STAR,center,body_size,0.24,{"delay":hit-0.24,"fall":path,"turn":turn})
+				plate(CRACKS,land+Vector2(0,12),Vector2(330,74) if last else Vector2(200,46),1.0,{"delay":hit})
 				plate(BLAST,land+Vector2(0,-28),Vector2(330,330) if last else Vector2(210,210),0.60 if last else 0.46,{"delay":hit})
 				plate(ERUPTION,land+Vector2(0,-88 if last else -52),Vector2(190,210) if last else Vector2(110,130),0.62,{"delay":hit})
 		&"recarga":
 			_dim(0.32,0.6)
 			plate(ERUPTION,body+Vector2(0,-46),Vector2(170,250),0.85,{"follow":true,"back":true})
-			plate(SIGIL,body+Vector2(0,70),Vector2(210,210),0.9,{"follow":true,"squash":0.26})
+			plate(CIRCLE,body+Vector2(0,70),Vector2(262,92),0.9,{"follow":true})
 			plate(BLAST,from+Vector2(d*22.0,-20),Vector2(150,150),0.42,{"follow":true})
 			_embers(body,0.0,16,240.0)
 		&"danza":
 			_dim(0.40,0.8)
-			plate(SIGIL,body+Vector2(0,72),Vector2(330,330),0.85,{"follow":true,"squash":0.25})
+			plate(CIRCLE,body+Vector2(0,72),Vector2(412,145),0.85,{"follow":true})
 			_blade(body,250.0,0.42,d,0.0)
 			_punch(1.02,4.0)
 		&"danza_giro":
@@ -251,12 +268,12 @@ func _cast(id: StringName, from: Vector2, to: Vector2, d: float) -> void:
 			_dim(0.62,1.1)
 			var floor_y: float = motor.global_position.y+50.0
 			var foot := Vector2(to.x,maxf(to.y+48.0,floor_y-60.0) if to.y>floor_y-140.0 else to.y+48.0)
-			plate(SIGIL,foot,Vector2(270,270),0.95,{"squash":0.25})
+			plate(CIRCLE,foot,Vector2(338,119),0.95,{})
 			plate(BEAM,from.lerp(to,0.5)+Vector2(0,-8),Vector2(maxf(120.0,from.distance_to(to)+30.0),64),0.34,{"delay":0.19,"turn":0.0 if d>0.0 else PI})
-			plate(ERUPTION,foot+Vector2(0,-172),Vector2(250,350),0.95,{"delay":0.25})
-			plate(ERUPTION,foot+Vector2(-74,-88),Vector2(120,180),0.72,{"delay":0.33})
-			plate(ERUPTION,foot+Vector2(74,-88),Vector2(120,180),0.72,{"delay":0.37})
-			plate(BLAST,foot+Vector2(0,-40),Vector2(380,380),0.55,{"delay":0.25})
+			plate(CRACKS,foot+Vector2(0,10),Vector2(430,92),1.25,{"delay":0.25})
+			plate(SMOKE,foot+Vector2(0,-120),Vector2(420,330),1.25,{"delay":0.30})
+			plate(BLAST,foot+Vector2(0,-50),Vector2(330,330),0.50,{"delay":0.25})
+			plate(TORNADO,foot+Vector2(0,-186),Vector2(262,392),1.05,{"delay":0.25})
 			get_tree().create_timer(0.25,false).timeout.connect(func() -> void:
 				if is_instance_valid(motor):
 					_embers(foot,0.0,26,430.0)
@@ -264,7 +281,7 @@ func _cast(id: StringName, from: Vector2, to: Vector2, d: float) -> void:
 		&"escudo":
 			_dim(0.30,0.5)
 			plate(BLAST,body+Vector2(0,8),Vector2(260,260),0.45,{"follow":true})
-			plate(SIGIL,body+Vector2(0,72),Vector2(230,230),0.9,{"follow":true,"squash":0.25})
+			plate(CIRCLE,body+Vector2(0,72),Vector2(288,101),0.9,{"follow":true})
 		&"contra":
 			_blade(from,340.0,0.40,d,0.0)
 			plate(ERUPTION,from+Vector2(d*92.0,-20),Vector2(150,190),0.6)
@@ -280,9 +297,10 @@ func _cast(id: StringName, from: Vector2, to: Vector2, d: float) -> void:
 			_punch(1.04,8.0)
 		&"burst":
 			_dim(0.62,1.5)
-			plate(SIGIL,body+Vector2(0,72),Vector2(430,430),1.5,{"follow":true,"squash":0.26})
-			plate(ERUPTION,body+Vector2(0,-88),Vector2(290,400),1.2,{"follow":true,"back":true,"delay":0.55})
-			plate(BLAST,body,Vector2(560,560),0.75,{"delay":0.62})
+			plate(CIRCLE,body+Vector2(0,72),Vector2(538,189),1.5,{"follow":true})
+			plate(TORNADO,body+Vector2(0,-118),Vector2(290,430),1.2,{"follow":true,"back":true,"delay":0.55})
+			plate(SMOKE,body,Vector2(560,420),1.2,{"delay":0.66,"back":true})
+			plate(BLAST,body,Vector2(430,430),0.60,{"delay":0.62})
 			_punch(1.05,12.0)
 
 func _blade(at: Vector2, extent: float, life: float, d: float, start: float) -> void:
@@ -308,10 +326,13 @@ func _judgement(from: Vector2, d: float, charging: bool) -> void:
 		set_process(true)
 		return
 	var muzzle := from+Vector2(d*40.0,-34.0)
-	plate(BEAM,muzzle+Vector2(d*650.0,0),Vector2(1300,300),0.85,{"turn":0.0 if d>0.0 else PI,"gain":1.1})
-	plate(BLAST,muzzle,Vector2(330,330),0.6)
+	for i in 3:
+		plate(CRACKS,from+Vector2(d*(190.0+250.0*i),50),Vector2(400,84),1.3,{"delay":0.04+0.06*i})
+	plate(SMOKE,from+Vector2(d*360.0,-40),Vector2(860,260),1.2,{"delay":0.18})
 	for i in 4:
-		plate(ERUPTION,from+Vector2(d*(150.0+145.0*i),-38),Vector2(130,190),0.75,{"delay":0.05+0.05*i})
+		plate(GROUND,from+Vector2(d*(150.0+160.0*i),8),Vector2(230,96),0.95,{"delay":0.05+0.05*i,"mirror":1.0 if i%2==0 else -1.0})
+	plate(BEAM,muzzle+Vector2(d*650.0,0),Vector2(1300,215),0.90,{"turn":0.0 if d>0.0 else PI,"gain":1.1})
+	plate(BLAST,muzzle,Vector2(210,210),0.45)
 	_embers(muzzle,d*5.0,34,520.0)
 	_punch(1.05,15.0)
 

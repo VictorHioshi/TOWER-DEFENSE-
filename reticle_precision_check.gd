@@ -79,8 +79,10 @@ func verify() -> void:
 		want(finish[0].label.get_theme_color("font_color").is_equal_approx(Color("#ffca79"))
 			and finish[0].label.get_theme_font_size("font_size") > early[0].label.get_theme_font_size("font_size"),
 			"The 15 no longer has its larger gold style.")
-	want(presenter._wave_age >= 0.0 and player.combat_fx.confirmed_hits == 4 and not paused,
-		"Finisher lacks shockwave or a contact was counted twice.")
+	# The painted blast replaced the grey distortion ring on the finisher.
+	var painted: bool = player.power_fx.plates.any(func(p: Dictionary): return p.form == player.power_fx.BLAST and p.size.x >= 300.0)
+	want(painted and presenter._wave_age < 0.0 and player.combat_fx.confirmed_hits == 4 and not paused,
+		"Finisher lacks its painted blast or a contact was counted twice.")
 	await ticks(40)
 	want(is_zero_approx(player.combat_fx.hitstop_left) and presenter._wave_age < 0.0 and trail_fx.get_child_count(true) == allocated,
 		"Hitstop, wave or trail pooling failed cleanup.")

@@ -66,7 +66,8 @@ func _on_reticle_round(a: Vector2, b: Vector2, direction: float, index: int, hit
 	if finisher and hit:
 		var manager := get_node_or_null("/root/VFXManager")
 		if is_instance_valid(manager):
-			manager.play_vfx(&"shockwave", b)
+			if not get_tree().has_group(&"alise_power_fx"): # The painted blast owns the hit.
+				manager.play_vfx(&"shockwave", b)
 
 func _reset_line(line: Line2D, a: Vector2, b: Vector2, beam_width: float, tone: Color) -> void:
 	line.set_point_position(0, a)
