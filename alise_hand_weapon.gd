@@ -4,8 +4,15 @@ extends RefCounted
 const PISTOL_A := preload("res://assets/characters/alise/magitech/pistol_a.png")
 const PISTOL_B := preload("res://assets/characters/alise/magitech/pistol_b.png")
 const TEXTURES := [PISTOL_A, preload("res://assets/characters/alise/magitech/rifle.png"), preload("res://assets/characters/alise/magitech/magnum.png")]
-const BOXES := [Rect2(-9,-9,31,19), Rect2(-17,-12,55,25), Rect2(-13,-12,38,24)]
-const MUZZLES := [20.0, 36.0, 23.0]
+# Drawn size around the closed fingers. The old 1:1 props vanished against the
+# dress at phone size; boxes and barrel tips grow together from the same grip.
+const PROP_SCALE := [1.42, 1.30, 1.36]
+const BOXES := [Rect2(-9*1.42,-9*1.42,31*1.42,19*1.42), Rect2(-17*1.30,-12*1.62,55*1.30,25*1.62), Rect2(-13*1.36,-12*1.36,38*1.36,24*1.36)]
+const MUZZLES := [20.0*1.42, 36.0*1.30, 23.0*1.36]
+## Barrel length painted in the original pistol cels, used to find the grip.
+const PAINTED_BARREL := 20.0
+## Lifts ivory and gold away from the dark dress and night backgrounds.
+const SHEEN := Color(1.34,1.28,1.22)
 
 # (x,y) where fingers close, (z,w) the center of the old barrel tip or
 # a short pose-dependent direction for a hand with no embedded weapon.
@@ -39,6 +46,11 @@ const HD_PISTOL_B_CUTS := {
 	1: [Rect2(130,73,25,24)], 5: [Rect2(144,10,32,27)], 7: [Rect2(94,104,14,39)]
 }
 
+## Sprite2D local position of a point given in drawn weapon units.
+static func on_sprite(sprite: Sprite2D, weapon: int, point: Vector2) -> Vector2:
+	var box: Rect2 = BOXES[weapon]
+	return point / (box.size/sprite.texture.get_size())
+
 static func pistol_cuts(alternate: bool, cell: int) -> Array:
 	return (HD_PISTOL_B_CUTS if alternate else HD_PISTOL_A_CUTS).get(cell,[])
 
@@ -55,8 +67,8 @@ static func aimed(tip: Vector2, barrel_length: float, rise := 4.0) -> Vector4:
 
 # The rifle is a fantasy skin; this foreground silhouette is sampled from
 # the same drawn arm and mirror as the weapon, never from motor collision.
-const RIFLE_FOREGRIP := Vector2(20.0, 2.8)
-const RIFLE_REARGRIP := Vector2(2.4, 5.8)
+const RIFLE_FOREGRIP := Vector2(20.0*1.30, 2.8*1.62)
+const RIFLE_REARGRIP := Vector2(2.4*1.30, 5.8*1.62)
 
 static func rifle_support(shoulder: Vector2, hand: Vector2, pixel: float, facing: float) -> PackedVector2Array:
 	var delta := hand - shoulder
@@ -142,12 +154,12 @@ static func draw_rifle_sleeve(canvas: Node2D, shoulder: Vector2, elbow: Vector2,
 	var lower := wrist.orthogonal() * pixel
 	canvas.draw_colored_polygon(PackedVector2Array([
 		shoulder + upper*4.4, shoulder - upper*4.4, elbow - upper*3.0, elbow + upper*3.0
-	]), Color("#221720"))
+	]), Color("#3a1c2b"))
 	canvas.draw_colored_polygon(PackedVector2Array([
 		elbow + lower*3.9, elbow - lower*3.9, glove - lower*2.8, glove + lower*2.8
-	]), Color("#2c1c2a"))
-	canvas.draw_line(shoulder+upper*1.8,elbow+upper*1.2,highlight,pixel*1.4,true)
-	canvas.draw_line(elbow-lower*1.9,glove-lower*1.35,highlight,pixel,true)
+	]), Color("#4a2434"))
+	canvas.draw_line(shoulder+upper*1.8,elbow+upper*1.2,Color(highlight,0.62),pixel*0.8,true)
+	canvas.draw_line(elbow-lower*1.9,glove-lower*1.35,Color(highlight,0.55),pixel*0.6,true)
 	canvas.draw_line(glove-wrist*(2.2*pixel)-lower*2.8,glove-wrist*(2.2*pixel)+lower*2.8,
 		Color("#bc8769"),pixel*1.25,true)
 	canvas.draw_colored_polygon(PackedVector2Array([

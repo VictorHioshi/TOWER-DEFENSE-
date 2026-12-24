@@ -18,6 +18,7 @@ var skill_source: Node
 var combo_source: Node
 var combo_serial := 0
 var combo_airborne := false
+var magazine_power := 1.0
 var weapon_specialized := false
 var weapon_mastered := false
 var pierced_foe_id := 0
@@ -41,6 +42,8 @@ func _ready() -> void:
 	# Resolve once on launch. Crossing the Burst boundary or passing near a
 	# second target never rerolls a round or changes its attack type.
 	_resolved_damage = damage_override if damage_override > 0 else [12,6,28][kind]
+	if magazine_power > 1.0:
+		_resolved_damage = roundi(_resolved_damage*magazine_power)
 	if infernal_round:
 		_resolved_damage = maxi(_resolved_damage+2,roundi(float(_resolved_damage)*1.35))
 		damage_kind = &"fire"
@@ -235,7 +238,7 @@ func _draw() -> void:
 	if shot_pitch > 0.0:
 		visual_rotation = atan2(_elevated_velocity.y,absf(_elevated_velocity.x)) * direction
 	draw_set_transform(visual_launch_offset * (1.0-smoothstep(0.0, 0.08, visual_age)),visual_rotation)
-	var tint := Color("#ffb45e") if kind == 2 else Color("#b7eaff")
+	var tint := Color("#ffd257") if magazine_power > 1.0 else Color("#ff9a3d") if kind == 2 else Color("#ff4f5e")
 	if phantom_cannon:
 		var tail := _cannon_tangent
 		draw_line(-tail * 25.0, Vector2.ZERO, Color(1.0, 0.21, 0.14, 0.44), 6.5, true)

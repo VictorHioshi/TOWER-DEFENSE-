@@ -111,7 +111,7 @@ func verify() -> void:
 	tap(touch.action_rect(&"ataque").get_center())
 	await ticks(22)
 	expect(foe.hp==hp-40 and hero.combo_ui.phase==3 and hero.weapon==0,"same pistols finish the link")
-	expect(is_equal_approx(kit.meter,minf(100.0,before_meter+16.0*0.54+12.0)),"mastered pistol finish restores actual Burst charge")
+	expect(is_equal_approx(kit.meter,minf(100.0,before_meter+16.0*kit.METER_GAIN+12.0)),"mastered pistol finish restores actual Burst charge")
 
 	await reload_map(1,true)
 	foes = arrange()

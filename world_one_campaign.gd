@@ -21,8 +21,8 @@ const MAPS := [
 const MISSION_GOALS := [
 	"",
 	"Supera 3 oleadas (20 esbirros) y alcanza la salida.",
-	"Reúne los sellos del viaducto y derrota a las patrullas.",
-	"Recoge los sellos de las ruinas y abre paso a la salida.",
+	"Reúne los sellos, derrota a las patrullas y vence al Coloso.",
+	"Recoge los sellos y vence al Rey Demonio Menor.",
 	"Abre la plaza y derrota al Gólem del Sol.",
 ]
 const EXIT_X := 2030.0
@@ -32,15 +32,20 @@ const WAVE_COUNTS := [5,6,9]
 const WAVE_GAP := 0.36
 # Variant, vitality. The final entry is the sole elite.
 const REINFORCEMENTS := [
-	[[0,350],[1,350],[2,430],[0,350],[1,410],[0,350]],
-	[[1,390],[0,350],[2,440],[0,370],[1,450],[0,390],[1,500],[0,400],[2,500]],
+	[[0,350,"imp"],[1,350],[2,430],[0,350],[1,410,"ojo"],[0,350,"imp"]],
+	[[1,390],[0,350,"acechador"],[2,440,"bruto"],[0,370],[1,450,"ojo"],[0,390,"imp"],[1,500],[0,400,"acechador"],[2,500]],
 ]
 # Traversal patrols use relative positions so a shorter map preserves cadence.
 # [position fraction, fighter variant, HP]; each fight is a regular esbirro.
 const TRAVERSAL_PATROLS := {
-	2:[[0.21,0,115],[0.49,1,130],[0.76,0,145]],
-	3:[[0.17,1,125],[0.38,0,140],[0.61,0,150],[0.83,2,180]],
-	4:[[0.17,0,140],[0.39,1,150],[0.62,2,175],[0.84,1,190]]
+	2:[[0.21,0,115,"imp"],[0.49,1,130,"ojo"],[0.76,0,145]],
+	3:[[0.17,1,125],[0.38,0,140,"acechador"],[0.61,0,150,"imp"],[0.83,2,180,"bruto"]],
+	4:[[0.17,0,140,"acechador"],[0.39,1,150,"ojo"],[0.62,2,175],[0.84,1,190]]
+}
+# One boss closes 1-2 and 1-3 once every seal and patrol is done.
+const STAGE_BOSSES := {
+	2:{"skin":"bruto","variant":2,"hp":620},
+	3:{"skin":"demonio","variant":0,"hp":820},
 }
 const PATROL_WAKE_RANGE := 400.0
 const ACTIVE_CAP := 2
@@ -97,6 +102,8 @@ var reward_button: Button
 var reward_panel: PanelContainer
 var final_golem: Node2D
 var final_golem_defeated := false
+var stage_boss: Node2D
+var stage_boss_defeated := false
 var menu: PanelContainer
 var progression_panel
 var progress_button: Button
@@ -168,6 +175,7 @@ func make_hud() -> void:
 	dock.offset_right = 620
 	dock.offset_top = 12
 	lobby_hud = dock
+	dock.add_to_group(&"burst_veil")
 	dock.alignment = BoxContainer.ALIGNMENT_CENTER
 	title_label = note("",15,GOLD)
 	dock.add_child(title_label)
@@ -692,6 +700,8 @@ func play_map(index: int) -> void:
 	gate = null
 	final_golem = null
 	final_golem_defeated = false
+	stage_boss = null
+	stage_boss_defeated = false
 	reward_panel.hide()
 	menu.hide()
 	if is_instance_valid(progression_panel):
@@ -701,6 +711,7 @@ func play_map(index: int) -> void:
 	alise = arena.get_node("Alise")
 	alise.mastery_enabled = weapon_specializations_enabled or index==0
 	alise.practice_loadout = index==0
+	alise.magazine.enabled = weapon_specializations_enabled or index==0
 	practice_guard_age = 0.0
 	if index==0:
 		alise.weapon = practice_weapon
@@ -718,6 +729,8 @@ func play_map(index: int) -> void:
 	if index > 0:
 		opponent.set_script(load("res://world_one_boss.gd"))
 	add_child(arena)
+	if index>0:
+		alise.get_node("CrimsonSkills").meter = 30.0
 	if index==0:
 		alise.get_node("CrimsonSkills").meter = 100.0
 		if practice_target>0:
@@ -749,14 +762,14 @@ func play_map(index: int) -> void:
 				roaming_patrol.append({"variant":PATROL_VARIANTS[i],"hp":PATROL_HEALTH[i]})
 			for wave in REINFORCEMENTS:
 				for fighter in wave:
-					roaming_patrol.append({"variant":fighter[0],"hp":fighter[1]})
+					roaming_patrol.append({"variant":fighter[0],"hp":fighter[1],"skin":fighter[2] if fighter.size()>2 else ""})
 			roaming_patrol.back()["elite"] = true
 			_spawn_wave()
 			_update_roaming_patrol(0.0)
 		else:
 			for entry: Array in TRAVERSAL_PATROLS[index]:
 				var x := lerpf(alise.position.x,gate.position.x,float(entry[0]))
-				roaming_patrol.append({"x":x,"variant":int(entry[1]),"hp":int(entry[2])})
+				roaming_patrol.append({"x":x,"variant":int(entry[1]),"hp":int(entry[2]),"skin":entry[3] if entry.size()>3 else ""})
 	if index > 0 and start_in_lobby and progression.lancer_support_enabled:
 		var ally := LANCER_SUPPORT.new()
 		ally.hero = alise
@@ -824,6 +837,7 @@ func _spawn_foe(encounter: Dictionary, wave_slot := -1) -> void:
 	var x: float = encounter.x
 	actor.position = Vector2(x,gate.position.y)
 	actor.facing = -1.0 if alise.position.x <= x else 1.0
+	actor.wear_skin(StringName(encounter.get("skin","")),encounter.get("boss",false))
 	actor.configure_world_variant(encounter.variant,encounter.hp,encounter.get("elite",false))
 	if wave_slot >= 0:
 		actor.set_wave_arrival(wave_slot)
@@ -921,6 +935,37 @@ func _update_final_golem() -> void:
 		open_gate()
 		refresh_goal()
 
+func _update_stage_boss() -> void:
+	if not is_instance_valid(stage_boss):
+		if alise.position.x < gate.position.x-520.0:
+			return
+		var spec: Dictionary = STAGE_BOSSES[current_map]
+		var limits := STAGE_LAYOUT.playable_bounds(current_map)
+		stage_boss = Node2D.new()
+		stage_boss.name = "JefeDeEtapa"
+		stage_boss.set_script(load("res://world_one_boss.gd"))
+		stage_boss.position = Vector2(gate.position.x-90.0,gate.position.y)
+		stage_boss.wear_skin(StringName(spec.skin),true)
+		stage_boss.configure_world_variant(spec.variant,spec.hp)
+		stage_boss.set_roam_window(limits.x+44.0,limits.y-44.0)
+		arena.add_child(stage_boss)
+		stage_boss.reset_physics_interpolation()
+		if is_instance_valid(shown_patrol_hud):
+			shown_patrol_hud.hud.hide()
+			shown_patrol_hud.boss_label.hide()
+		alise.combat_fx.shot_shake(1.0,3.0)
+		refresh_goal()
+		return
+	boss = stage_boss
+	stage_boss.hud.show()
+	stage_boss.boss_label.show()
+	if stage_boss.hp <= 0:
+		stage_boss_defeated = true
+		stage_boss.remove_from_group(&"training_boss")
+		progression.gain_xp(progression.dungeon_foe_xp(current_map)*3)
+		open_gate()
+		refresh_goal()
+
 func open_gate() -> void:
 	if not gate.unlocked:
 		gate.unlocked = true
@@ -958,6 +1003,8 @@ func _physics_process(dt: float) -> void:
 		if not gate.unlocked and picked==seals.size() and defeated==roaming_patrol.size():
 			if current_map==FINALE_MAP:
 				_update_final_golem()
+			elif STAGE_BOSSES.has(current_map) and not stage_boss_defeated:
+				_update_stage_boss()
 			else:
 				open_gate()
 				refresh_goal()
@@ -976,6 +1023,8 @@ func refresh_goal() -> void:
 		1:
 			var extra := "  ·  Salida abierta" if gate.unlocked else ("  ·  Refuerzos" if live_foes.is_empty() else "")
 			status_label.text = "Oleada %d/%d  ·  Enemigos %d/%d%s" % [wave_number,WAVE_COUNTS.size(),defeated,roaming_patrol.size(),extra]
+		_ when STAGE_BOSSES.has(current_map) and picked==seals.size() and defeated==roaming_patrol.size() and not stage_boss_defeated:
+			status_label.text = "Jefe de etapa  ·  %s" % stage_boss.variant_name() if is_instance_valid(stage_boss) else "Un jefe guarda la salida  ·  Avanza"
 		_: status_label.text = "Sellos %d/%d  ·  Esbirros %d/%d%s" % [picked,seals.size(),defeated,roaming_patrol.size(),
 			"  ·  Salida abierta" if gate.unlocked else ""]
 

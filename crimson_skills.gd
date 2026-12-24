@@ -8,6 +8,7 @@ signal shield_guarded(at: Vector2, direction: float)
 signal infernal_shot(muzzle: Vector2, direction: float, weapon: int)
 signal input_cast_resolved(id: StringName, outcome: int, reason: String)
 signal rush_contact(at: Vector2, direction: float)
+signal burst_judgement(from: Vector2, direction: float, charging: bool)
 signal reticle_round(a: Vector2, b: Vector2, d: float, index: int, hit: bool)
 
 const INPUT_REJECTED := 0
@@ -18,6 +19,13 @@ const ASCUAS_RADIUS := 108.0
 const SCORCH_RADIUS := 102.0
 const SCORCH_LIFE := 2.65
 const MARK_DURATION := 3.1
+
+## Damage to meter. A full Burst now asks for about 700 dealt, not 185.
+const METER_GAIN := 0.14
+const JUDGEMENT_WARNING := 0.45
+const JUDGEMENT_DAMAGE := 150
+const JUDGEMENT_REACH := 660.0
+const PERFECT_GUARD := 0.30
 
 const RETICLE_BEATS := [0.25, 0.36, 0.47, 0.60]
 const RETICLE_DAMAGE := [7, 7, 7, 15]
@@ -56,6 +64,8 @@ const COOLDOWNS := {
 
 var meter := 60.0
 var burst_left := 0.0
+var execution_age := 10.0
+var shield_age := 10.0
 var _volley_followup_left := 0.0
 var _burst_volley_used := false
 # One snapshot shared by the timed status and the existing CrimsonArt pass.
@@ -128,7 +138,7 @@ func cooldown_left(id: StringName) -> float:
 
 func register_damage(amount: int) -> void:
 	if amount > 0 and burst_left <= 0.0:
-		meter = clampf(meter + float(amount) * 0.54, 0.0, 100.0)
+		meter = clampf(meter + float(amount) * METER_GAIN, 0.0, 100.0)
 
 func attack_interval(base_interval: float) -> float:
 	return base_interval * 0.74 if reload_left > 0.0 else base_interval
@@ -321,6 +331,14 @@ func confirm_cannon_hit(at: Vector2, direction: float) -> void:
 func absorb_hit(source: Vector2 = Vector2.INF) -> bool:
 	if shield_left <= 0.0:
 		return false
+	if shield_age <= PERFECT_GUARD:
+		# Raised at the last moment: the world stops and the power comes back.
+		_cooldowns[&"escudo"] = cooldown_left(&"escudo")*0.4
+		meter = clampf(meter+8.0,0.0,100.0) if burst_left <= 0.0 else meter
+		if is_instance_valid(motor.combat_fx):
+			motor.combat_fx.hitstop_left = maxf(motor.combat_fx.hitstop_left,0.16)
+		if is_instance_valid(motor.souls):
+			motor.souls._say("BLOQUEO PERFECTO",Color("#fff1c5"))
 	shield_charges = maxi(0,shield_charges-1)
 	if shield_charges == 0:
 		shield_left = 0.0
@@ -497,6 +515,7 @@ func try_cast(id: StringName, input_assist := false) -> bool:
 			var upgraded: bool = _progression != null and _progression.get("finale_reward") == &"escudo"
 			shield_left = SHIELD_DURATION + (SHIELD_FINALE_EXTENSION if upgraded else 0.0)
 			shield_charges = 2 if upgraded else 1
+			shield_age = 0.0
 		&"burst":
 			meter = 0.0
 			burst_left = BURST_DURATION
@@ -703,6 +722,11 @@ func _update_skill_followups(delta: float) -> void:
 		mark_target = null
 	dance_left = maxf(0.0,dance_left-delta)
 	counter_left = maxf(0.0,counter_left-delta)
+	if dance_left > 0.0:
+		# The spinning coat swats lance blades and feathers out of the air.
+		for foe in get_tree().get_nodes_in_group(&"training_boss"):
+			if foe.has_method(&"deflect_power"):
+				foe.deflect_power(motor.global_position+Vector2(0,-25),138.0)
 	if scorch_left <= 0.0:
 		return
 	scorch_clock += minf(scorch_left,delta)
@@ -711,6 +735,18 @@ func _update_skill_followups(delta: float) -> void:
 		scorch_clock -= 0.55
 		# Actual location is rechecked on every beat; walking out avoids it.
 		_area_damage(scorch_at,SCORCH_RADIUS,67.0,12,motor.facing,false,true,&"fire",scorch_burst,1.0,true,true)
+
+## Burst closes with a single beam down the lane she is facing.
+func _judge() -> void:
+	if motor.health <= 0:
+		return
+	burst_judgement.emit(motor.global_position,motor.facing,false)
+	_area_damage(motor.global_position+Vector2(motor.facing*JUDGEMENT_REACH*0.5,-34.0),JUDGEMENT_REACH*0.5,112.0,
+		JUDGEMENT_DAMAGE,motor.facing,false,false,&"fire",true,_stat_roll(),true)
+	if is_instance_valid(motor.combat_fx):
+		motor.combat_fx.shake_left = motor.combat_fx.SHAKE_TIME
+		motor.combat_fx.shake_strength = 14.0
+	motor.combat_sound.cue(9)
 
 func _ignite_arena() -> void:
 	burn_targets.clear()
@@ -763,7 +799,14 @@ func _physics_process(delta: float) -> void:
 	if dorsal_channel_active():
 		dorsal_contact = dorsal_aim_end(dorsal_direction,dorsal_pitch)
 	_update_burn(delta)
+	var burst_before := burst_left
 	burst_left = maxf(0.0, burst_left - delta)
+	if burst_before > JUDGEMENT_WARNING and burst_left <= JUDGEMENT_WARNING:
+		burst_judgement.emit(motor.global_position,motor.facing,true)
+	if burst_before > 0.0 and burst_left <= 0.0:
+		_judge()
+	execution_age += delta
+	shield_age += delta
 	if is_instance_valid(motor.combat_sound):
 		motor.combat_sound.dorsal_channel(dorsal_channel_active(),delta)
 	_volley_followup_left = maxf(0.0, _volley_followup_left - delta)
@@ -789,6 +832,7 @@ func _physics_process(delta: float) -> void:
 				scorch_left = SCORCH_LIFE
 				scorch_clock = 0.0
 		elif pulse.id == &"ejecucion":
+			execution_age = 0.0
 			_area_damage(pulse.at, 82.0, 88.0, 55, pulse.dir, true, false, &"physical", pulse.burst, pulse.roll,true)
 		elif pulse.id == &"danza_giro":
 			var center: Vector2 = motor.global_position+Vector2(0,-36)

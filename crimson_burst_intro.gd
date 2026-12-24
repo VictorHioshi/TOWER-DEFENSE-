@@ -56,16 +56,27 @@ func _cast(id: StringName, _origin: Vector2, _target: Vector2, _direction: float
 	if id != &"burst":
 		return
 	age = 0.0
+	_veil_hud()
 	_update_warning_mask()
 	queue_redraw()
 	set_process(true)
 
 func _process(dt: float) -> void:
 	age = minf(DURATION, age + dt)
+	_veil_hud()
 	_update_warning_mask()
 	queue_redraw()
 	if age >= DURATION:
 		set_process(false)
+
+## Clean portrait: every other HUD piece fades while it covers the screen.
+func _veil_hud() -> void:
+	var seen := smoothstep(0.62,0.95,age/DURATION)
+	for item in get_parent().get_children():
+		if item != self and item is CanvasItem:
+			item.modulate.a = seen
+	for item in get_tree().get_nodes_in_group(&"burst_veil"):
+		item.modulate.a = seen
 
 func _update_warning_mask() -> void:
 	var cue: Node2D

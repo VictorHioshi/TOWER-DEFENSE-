@@ -120,6 +120,17 @@ func verify() -> void:
 				"first phase cannot clear the boss gate")
 			final_boss.accept_damage(10_000)
 			await ticks(3)
+		if world.STAGE_BOSSES.has(i):
+			check(not world.gate.unlocked,"stage boss still guards the exit")
+			world.alise.position.x = world.gate.position.x-325
+			await ticks(3)
+			var guardian = world.stage_boss
+			check(is_instance_valid(guardian) and guardian.is_boss and guardian.hp==world.STAGE_BOSSES[i].hp and not world.gate.unlocked,
+				"approaching the exit wakes the stage boss with its own health")
+			guardian.accept_damage(400)
+			check(guardian.hp>0 and not world.gate.unlocked,"stage boss survives a big hit")
+			guardian.accept_damage(10_000)
+			await ticks(3)
 		check(world.gate.unlocked and world.picked==3, "seals plus patrol and any final boss unlock this exit")
 		world.alise.position.x = world.gate.position.x
 		await ticks(3)

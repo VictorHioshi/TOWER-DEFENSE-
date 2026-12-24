@@ -14,6 +14,21 @@ const MATTES := [
 	preload("res://assets/world1/gryphon_11_mask.png"),
 ]
 const BACKDROPS := [Vector3(108.0,131.0,146.0)/255.0, Vector3(238.0,238.0,238.0)/255.0]
+## Demons share the three tested fighting styles (lance, flight, guard) and
+## change body, pace, strength and soul. "art" is the drawn size.
+const SKINS := {
+	&"imp": {"title":"IMP CENICIENTO","art":140.0,"body":0.88,"pace":1.45,"power":0.75,"ink":Color("#ff8a4c"),
+		"image":preload("res://assets/foes/imp.webp"),"matte":preload("res://assets/foes/imp_mask.png")},
+	&"acechador": {"title":"ACECHADOR NOCTURNO","art":146.0,"body":0.96,"pace":1.70,"power":1.0,"ink":Color("#c18bff"),
+		"image":preload("res://assets/foes/stalker.webp"),"matte":preload("res://assets/foes/stalker_mask.png")},
+	&"ojo": {"title":"OJO MALDITO","art":136.0,"body":1.0,"pace":0.85,"power":1.0,"ink":Color("#ff7ad9"),
+		"image":preload("res://assets/foes/caster.webp"),"matte":preload("res://assets/foes/caster_mask.png")},
+	&"bruto": {"title":"BRUTO DE PIEDRA","art":166.0,"body":1.0,"pace":0.85,"power":1.15,"ink":Color("#c9d38a"),
+		"image":preload("res://assets/foes/brute.webp"),"matte":preload("res://assets/foes/brute_mask.png")},
+	&"demonio": {"title":"REY DEMONIO MENOR","art":162.0,"body":1.0,"pace":1.15,"power":1.35,"ink":Color("#ff5a55"),
+		"image":preload("res://assets/foes/boss.webp"),"matte":preload("res://assets/foes/boss_mask.png")},
+}
+const BOSS_BODY := 1.42
 const KNIGHT := 0
 const GRYPHON := 1
 const ARMORED := 2
@@ -56,6 +71,8 @@ const FEATHER_RANGE := 390.0
 const BLADE_RADIUS := 10.0
 const FEATHER_RADIUS := 12.0
 var world_variant := KNIGHT
+var skin: StringName = &""
+var is_boss := false
 enum { STAB, LOW_SWEEP, SHIELD_BASH, RUNE_BLADE }
 var attack_style := STAB
 var resolved_swings := 0
@@ -138,6 +155,32 @@ func configure_world_variant(variant: int, vitality := 0, special := false) -> v
 		_update_hud()
 		queue_redraw()
 
+## Call before adding the actor to the arena.
+func wear_skin(id: StringName, as_boss := false) -> void:
+	skin = id if SKINS.has(id) else &""
+	is_boss = as_boss
+
+func raging() -> bool:
+	return is_boss and hp > 0 and hp*2 <= max_health()
+
+func _pace_scale() -> float:
+	return (float(SKINS[skin].pace) if skin != &"" else 1.0) * (1.35 if raging() else 1.0)
+
+func _tempo() -> float:
+	return 0.76 if raging() else 1.0
+
+## Which soul Alise takes from this body.
+func soul_kind() -> StringName:
+	if skin != &"":
+		return skin
+	return &"grifo" if world_variant == GRYPHON else &"acorazado" if world_variant == ARMORED else &"lancero"
+
+func soul_picture() -> Array:
+	if skin != &"":
+		return [SKINS[skin].image,SKINS[skin].matte,Vector3.ONE,false]
+	var art := GRYPHON if world_variant==GRYPHON else KNIGHT
+	return [PORTRAITS[art],MATTES[art],BACKDROPS[art],world_variant==GRYPHON]
+
 func set_roam_window(min_x: float,max_x: float) -> void:
 	roam_min = min_x
 	roam_max = maxf(min_x,max_x)
@@ -158,6 +201,7 @@ func encounter_role() -> StringName:
 	return &"especial" if elite else ROLE
 
 func variant_name() -> String:
+	if skin != &"": return ("COLOSO RAMPANTE" if skin == &"bruto" and is_boss else SKINS[skin].title)
 	if elite: return "CENTINELA DE MARFIL"
 	match world_variant:
 		GRYPHON: return "GRIFO DE ZAFIRO"
@@ -165,6 +209,9 @@ func variant_name() -> String:
 	return "LANCERO DE MARFIL"
 
 func _lance_windup() -> float:
+	return _style_windup()*_tempo()
+
+func _style_windup() -> float:
 	if attack_style == RUNE_BLADE:
 		return POWER_WINDUP
 	if attack_style == SHIELD_BASH:
@@ -174,6 +221,9 @@ func _lance_windup() -> float:
 	return ELITE_WARNING if elite else GUARD_WARNING if world_variant==ARMORED else LANCE_WARNING
 
 func _lance_reach() -> float:
+	return _style_reach()*(1.22 if is_boss else 1.0)
+
+func _style_reach() -> float:
 	if attack_style == SHIELD_BASH:
 		return 78.0
 	if attack_style == LOW_SWEEP:
@@ -190,6 +240,9 @@ func choose_ground_attack(distance: float,closing_speed: float,crouched: bool) -
 	return STAB
 
 func _attack_damage() -> int:
+	return roundi(_style_damage()*(float(SKINS[skin].power) if skin != &"" else 1.0))
+
+func _style_damage() -> int:
 	if attack_style == SHIELD_BASH:
 		return 10
 	if attack_style == LOW_SWEEP:
@@ -290,6 +343,12 @@ func _request_visual_redraw() -> void:
 
 func _install_portrait() -> void:
 	var art_index := GRYPHON if world_variant==GRYPHON else KNIGHT
+	if skin != &"":
+		picture.texture = SKINS[skin].image
+		key_material.set_shader_parameter("is_gryphon",false)
+		key_material.set_shader_parameter("backdrop",Vector3.ONE)
+		key_material.set_shader_parameter("silhouette",SKINS[skin].matte)
+		return
 	picture.texture = PORTRAITS[art_index]
 	key_material.set_shader_parameter("is_gryphon",world_variant==GRYPHON)
 	key_material.set_shader_parameter("backdrop", BACKDROPS[art_index])
@@ -369,12 +428,17 @@ func aim_point() -> Vector2:
 	return body.get_center()
 
 func _body_art_scale() -> float:
-	return ELITE_BODY_SCALE if elite else BODY_SCALE
+	var size := ELITE_BODY_SCALE if elite else BODY_SCALE
+	if skin != &"":
+		size *= float(SKINS[skin].body)
+	return size*(BOSS_BODY if is_boss else 1.0)
 
 func _power_distance() -> float:
 	return FEATHER_RANGE if world_variant == GRYPHON else BLADE_RANGE
 
 func _power_color() -> Color:
+	if skin != &"":
+		return SKINS[skin].ink
 	return AIR_INK if world_variant == GRYPHON else ELITE_INK if elite else ARMOR_INK if world_variant == ARMORED else GOLD_ART
 
 func _prepare_power() -> void:
@@ -394,7 +458,7 @@ func _player_capsule_center() -> Vector2:
 func _release_power() -> void:
 	_power_position = global_position+_power_start
 	_power_remaining = _power_distance()
-	_power_cooldown = 4.3
+	_power_cooldown = 2.6 if raging() else 4.3
 
 func _step_power(dt: float) -> void:
 	_power_impact_left = maxf(0.0,_power_impact_left-dt)
@@ -421,6 +485,11 @@ func _step_power(dt: float) -> void:
 			return
 	_power_position = next
 	_power_remaining -= distance
+
+func deflect_power(center: Vector2, radius: float) -> void:
+	if _power_remaining > 0.0 and _power_position.distance_to(center) <= radius:
+		_power_remaining = 0.0
+		_power_impact_left = 0.15
 
 func _has_attack_slot() -> bool:
 	if wave_participant and last_wave_attack_left > 0.0:
@@ -512,9 +581,9 @@ func _lancer_step(dt: float, dx: float) -> void:
 					mode = SLAM_READY
 					clock = 0.0
 				else:
-					_move_wave_slot(dt,dx,slot,false,95.0 if world_variant==ARMORED else 116.0)
+					_move_wave_slot(dt,dx,slot,false,(95.0 if world_variant==ARMORED else 116.0)*_pace_scale())
 			elif absf(dx)>_lance_reach()*0.76:
-				var pace := 79.0 if world_variant==ARMORED else 108.0
+				var pace := (79.0 if world_variant==ARMORED else 108.0)*_pace_scale()
 				approach_speed = move_toward(approach_speed,facing*pace,dt*510.0)
 				var before := position.x
 				position.x = clampf(position.x+approach_speed*dt,ground_min,ground_max)
@@ -773,7 +842,7 @@ func _place_hud() -> void:
 func _update_hud() -> void:
 	if not is_instance_valid(hud) or (not hud.visible and not boss_label.visible):
 		return
-	var line := "%s · %s\nALISE %d/%d" % ["ESPECIAL" if elite else "ESBIRRO",variant_name(),player.health,player.max_hp]
+	var line := "%s · %s\nALISE %d/%d" % ["JEFE" if is_boss else "ESPECIAL" if elite else "ESBIRRO",variant_name(),player.health,player.max_hp]
 	if hud.text != line:
 		hud.text = line
 	if health_bar.value != hp:
@@ -840,7 +909,7 @@ func _update_visual(dt: float) -> void:
 		var breath := 0.022*sin(visual_time*9.0)
 		magnify = Vector2(1.0+breath,1.0-breath*0.63)
 	else:
-		picture.modulate = Color("#e7b2e6") if elite else Color("#d0afb0") if world_variant==ARMORED else Color.WHITE
+		picture.modulate = (Color(1.28,0.80,0.78) if raging() else Color.WHITE) if skin != &"" else Color("#e7b2e6") if elite else Color("#d0afb0") if world_variant==ARMORED else Color.WHITE
 		var weight := sin(stride*TAU*2.0) if moving else sin(visual_time*3.4)*0.24
 		magnify = Vector2(1.0+weight*0.015,1.0-weight*0.025)
 		if mode == SLAM_READY or mode == CHARGE_READY:
@@ -849,7 +918,7 @@ func _update_visual(dt: float) -> void:
 			lean = facing*0.14*(1.0-smoothstep(0.0,0.64,clock))
 	flight_height = move_toward(flight_height,target,dt*(685.0 if mode==CHARGE else 205.0))
 	var fit := _body_art_scale()
-	var art_scale := (180.0 if air else 163.0 if world_variant==ARMORED else 148.0)*fit/1024.0
+	var art_scale := float(SKINS[skin].art)*fit/1024.0 if skin != &"" else (180.0 if air else 163.0 if world_variant==ARMORED else 148.0)*fit/1024.0
 	# Both original drawings face left. Body X centers differ from the canvas.
 	var x_bias := (7.0 if air else 15.0)*facing*fit
 	var footwork := sin(stride*TAU*2.0)*3.0 if moving and not air else 0.0
@@ -858,6 +927,9 @@ func _update_visual(dt: float) -> void:
 	# Short drawn recoil on each confirmed hit. Hitboxes and position stay put.
 	if hp > 0:
 		picture.position.x -= facing*7.0*clampf(flash/0.12,0.0,1.0)
+	if skin != &"":
+		# Feet of every demon canvas sit on the same line (985 of 1024).
+		picture.position = Vector2(lunge-(facing*7.0*clampf(flash/0.12,0.0,1.0) if hp>0 else 0.0),-473.0*art_scale-flight_height*0.72-team_height()+footwork)
 	picture.rotation = lean
 	picture.scale = Vector2(-facing*art_scale*magnify.x,art_scale*magnify.y)
 	key_material.set_shader_parameter("grounded_pose",grounded_pose())
@@ -950,8 +1022,12 @@ func _draw() -> void:
 		_draw_power()
 		var y := (-168.0 if world_variant==GRYPHON else -144.0)*_body_art_scale()-flight_height-team_height()
 		var tint := ELITE_INK if elite else AIR_INK if world_variant==GRYPHON else GOLD_ART
-		draw_rect(Rect2(-24,y,48,5),Color("#131426"))
-		draw_rect(Rect2(-23,y+1,46.0*float(hp)/float(max_health()),3),tint)
+		if skin != &"":
+			tint = SKINS[skin].ink
+			y = -(float(SKINS[skin].art)*0.94+13.0)*_body_art_scale()-flight_height*0.72
+		var half := 62.0 if is_boss else 24.0
+		draw_rect(Rect2(-half,y,half*2.0,7.0 if is_boss else 5.0),Color("#131426"))
+		draw_rect(Rect2(-half+1.0,y+1,(half*2.0-2.0)*float(hp)/float(max_health()),5.0 if is_boss else 3.0),tint)
 		if team_lift_left > 0.0:
 			var color := Color("#ffd895") if team_lift_marked else Color("#9ff5de")
 			var label := "MARCADO  ·  REMATE" if team_lift_marked else "DÚO  ·  DISPARA ARRIBA"

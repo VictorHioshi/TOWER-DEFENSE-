@@ -89,7 +89,7 @@ func go() -> void:
 	var old_rear: int = rear.hp
 	tap(hud.slot_rect(5).get_center())
 	hero.receive_hit(18,front.global_position+Vector2(0,-35))
-	await ticks(13)
+	await ticks(25) # A guard this quick is perfect and holds the frame first.
 	check(hero.health==old_hp and front.hp==old_front-39 and rear.hp==old_rear,
 		"shield retaliates only toward the real blocked threat")
 	front.hp = 79

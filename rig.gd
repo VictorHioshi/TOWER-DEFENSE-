@@ -1024,9 +1024,9 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 			var at := dest.position + recoil_warp(muzzle,kick,pelvis_y)/logical_size*dest.size
 			var draw_scale := dest.size/logical_size * 0.88
 			var roll := -pitch
-			var grip := at-Vector2(HandWeapon.MUZZLES[0]*draw_scale.x,0.0).rotated(roll)
+			var grip := at-Vector2(HandWeapon.PAINTED_BARREL*draw_scale.x,0.0).rotated(roll)
 			draw_set_transform(grip,roll,draw_scale)
-			draw_texture_rect(HandWeapon.pistol_texture(motor.attack_combo == 0),HandWeapon.BOXES[0],false)
+			draw_texture_rect(HandWeapon.pistol_texture(motor.attack_combo == 0),HandWeapon.BOXES[0],false,HandWeapon.SHEEN)
 			draw_set_transform(Vector2.ZERO)
 		if cloth_active and not compact_hover:
 			columns = HandWeapon.cut_axis(columns,[Rect2(27.0,43.0,28.0,88.0)],0)
@@ -1046,6 +1046,8 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 			PackedColorArray([Color.WHITE]),layout.uv,PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
 
 	var shown_muzzle := dest.position + recoil_warp(muzzle, kick, pelvis_y) / logical_size * dest.size
+	if pistol_aim:
+		shown_muzzle += Vector2((HandWeapon.MUZZLES[0]-HandWeapon.PAINTED_BARREL)*0.88*dest.size.x/logical_size.x,0.0).rotated(-pitch)
 	var draw_carried_pistol := weapon == 0 and (sprite_state == "crouch" or (sprite_state == "carrera" and not is_burst_form))
 	if not is_burst_form and hand_pair != Vector4.ZERO and (weapon > 0 or draw_carried_pistol):
 		var hand := dest.position + recoil_warp(Vector2(hand_pair.x, hand_pair.y), kick, pelvis_y) / logical_size * dest.size
@@ -1054,9 +1056,9 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		draw_set_transform(hand,hand.angle_to_point(nose)-pitch,scale_px)
 		if draw_carried_pistol:
 			# Unarmed running and kneeling cels use the original illustrated pistol.
-			draw_texture_rect(HandWeapon.pistol_texture(motor.attack_combo == 0), HandWeapon.BOXES[0], false)
+			draw_texture_rect(HandWeapon.pistol_texture(motor.attack_combo == 0), HandWeapon.BOXES[0], false, HandWeapon.SHEEN)
 		else:
-			draw_texture_rect(HandWeapon.TEXTURES[weapon], HandWeapon.BOXES[weapon], false)
+			draw_texture_rect(HandWeapon.TEXTURES[weapon], HandWeapon.BOXES[weapon], false, HandWeapon.SHEEN)
 		draw_set_transform(Vector2.ZERO)
 		var ray := hand.direction_to(nose).rotated(-pitch)
 		shown_muzzle = hand + ray * HandWeapon.MUZZLES[weapon] * scale_px.x
@@ -1078,6 +1080,22 @@ func _draw_recoil_pose(tex: Texture2D, dest: Rect2, source: Rect2, muzzle: Vecto
 		elif shot_visual_age < flash_seconds:
 			_draw_muzzle_flash(Vector2.ZERO,1.0 - shot_visual_age / flash_seconds)
 		draw_set_transform(Vector2.ZERO)
+
+## During Burst she aims the floating cannons with her own gun, not a bare hand.
+func _draw_command_pistol(dest: Rect2) -> void:
+	var weapon: int = motor.weapon
+	var joints := CommandArm.solve(hover_clock,burst_skills.dorsal_gesture_age())
+	var palm := joints[2] + Vector2(6.5,-1.0) + hover_life_warp(CommandArm.WRIST,hover_clock)
+	var unit := dest.size / Vector2(176,168)
+	var hand := dest.position + palm * unit
+	var pitch: float = motor.shot_pitch
+	var art: Texture2D = HandWeapon.pistol_texture(false) if weapon == 0 else HandWeapon.TEXTURES[weapon]
+	var age: float = burst_skills.dorsal_gesture_age()
+	draw_set_transform(hand,-pitch-0.10*smoothstep(0.0,0.03,age)*(1.0-smoothstep(0.04,0.20,age)),unit)
+	draw_texture_rect(art,HandWeapon.BOXES[weapon],false,HandWeapon.SHEEN)
+	if age < 0.06:
+		_draw_muzzle_flash(Vector2(HandWeapon.MUZZLES[weapon],-3.0),1.0-age/0.06)
+	draw_set_transform(Vector2.ZERO)
 
 func _draw_muzzle_flash(at: Vector2, life: float) -> void:
 	var size: float = [1.0, 0.84, 1.31][shot_visual_weapon]
@@ -1158,6 +1176,8 @@ func _draw() -> void:
 		var cel := gesture_cel if gesture_cel >= 0 else phase_cel
 		# The far pauldron, sleeve, wrist and glove are baked into the same
 		# full-body cel. The body, hair and cloth still use the live mesh.
+		if gesture_cel == 0 or gesture_cel >= 8:
+			_draw_command_pistol(dest)
 		_draw_recoil_pose(command_tex,dest,atlas_cel_rect(command_tex,cel),Vector2.ZERO,94.0,false)
 		return
 	if is_burst_form and sprite_state.ends_with("_ataque"):

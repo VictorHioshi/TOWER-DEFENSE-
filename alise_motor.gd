@@ -42,6 +42,9 @@ var hurt_left := 0.0
 var combat_fx: Node2D
 var team_companion: Node2D
 var combo_ui := preload("res://alise_combo.gd").new()
+var magazine := preload("res://alise_magazine.gd").new()
+var souls: Node2D
+var power_fx: Node2D
 var combat_sound := preload("res://alise_combat_sound.gd").new()
 @onready var hd_visual: Node2D = get_node_or_null("HDVisual")
 @onready var crimson_skills: Node = get_node_or_null("CrimsonSkills")
@@ -58,6 +61,12 @@ func _ready() -> void:
 		health = max_hp
 	add_child(combo_ui)
 	add_child(combat_sound)
+	add_child(magazine)
+	souls = preload("res://alise_souls.gd").new()
+	add_child(souls)
+	power_fx = preload("res://alise_power_fx.gd").new()
+	get_parent().add_child.call_deferred(power_fx)
+	power_fx.bind(self)
 	if is_instance_valid(crimson_skills):
 		crimson_skills.reticle_round.connect(_power_reticle)
 		crimson_skills.shield_guarded.connect(_power_shield)
@@ -145,6 +154,7 @@ func fire() -> void:
 	bullet.combo_source = combo_ui
 	bullet.combo_serial = shot_count
 	bullet.combo_airborne = not is_on_floor()
+	bullet.magazine_power = magazine.spend()
 	bullet.weapon_specialized = mastery_enabled
 	bullet.weapon_mastered = mastery_enabled and specialization_rank > 0
 	if not bullet.dorsal_beam:
@@ -169,6 +179,8 @@ func fire() -> void:
 		if opening:
 			combat_sound.cue(9)
 	bullet.reset_physics_interpolation()
+	if not bullet.dorsal_beam and weapon != 2:
+		power_fx.add(&"casquillo",muzzle+Vector2(-facing*16.0,-4.0),global_position+Vector2(0,48.0),facing)
 	if is_instance_valid(crimson_skills):
 		crimson_skills.normal_shot_fired(visual_muzzle if shot_pitch > 0.0 else muzzle, facing, shot_pitch)
 		if bullet.infernal_round:
@@ -298,6 +310,7 @@ func _physics_process(delta: float) -> void:
 			_restore_drop_floor()
 	hurt_left = maxf(0.0, hurt_left - delta)
 	combo_ui.step(delta)
+	magazine.step(delta,weapon)
 	var axis := Input.get_axis("ui_left", "ui_right")
 	if absf(touch_axis) > 0.15:
 		axis = signf(touch_axis) * clampf((absf(touch_axis)-0.15)/0.85,0.0,1.0)
@@ -306,6 +319,8 @@ func _physics_process(delta: float) -> void:
 	var jump_pressed := fresh_touch_jump or (not _drop_key_latched and Input.is_action_just_pressed(&"jump_pc"))
 	var dash_pressed := touch_dash or Input.is_action_just_pressed(&"dash_pc")
 	var attack_pressed := touch_attack or touch_attack_held or Input.is_action_pressed(&"attack_pc")
+	if (touch_attack or Input.is_action_just_pressed(&"attack_pc")) and magazine.tap():
+		attack_pressed = touch_attack_held or Input.is_action_pressed(&"attack_pc")
 	touch_jump = false
 	touch_dash = false
 	var wants_crouch := touch_crouch or Input.is_physical_key_pressed(KEY_S) or Input.is_action_pressed("ui_down")
@@ -329,7 +344,7 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(crimson_skills):
 		var live_pitch := HIGH_SHOT_ANGLE if not is_crouching and (touch_aim_high or Input.is_physical_key_pressed(KEY_SHIFT)) else 0.0
 		crimson_skills.sync_dorsal_intent(attack_pressed and dash_left <= 0.0,facing,live_pitch)
-	if attack_pressed and attack_left <= 0.0 and dash_left <= 0.0 and kit_allows_fire:
+	if attack_pressed and attack_left <= 0.0 and dash_left <= 0.0 and kit_allows_fire and magazine.can_fire():
 		fire()
 	touch_attack = false
 	if jump_pressed:

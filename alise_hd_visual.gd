@@ -387,7 +387,7 @@ func _magitech_pistol_pose(dimensions: Vector2, facing: float, alternate: bool) 
 	tip_local.x *= facing
 	var grip := stationary_point(grip_local,dimensions)
 	var tip := stationary_point(tip_local,dimensions)
-	var x_axis := (tip-grip)/HandWeapon.MUZZLES[0]
+	var x_axis := (tip-grip)/HandWeapon.PAINTED_BARREL
 	var y_axis := -x_axis.orthogonal()*facing
 	return Transform2D(x_axis,y_axis,grip)
 
@@ -448,7 +448,7 @@ func draw_standing_shot(canvas: Node2D) -> void:
 	var layout := _standing_layout(region,base_tex.get_size(),masks,legacy.mobile_art_level() >= 2)
 	if use_pistol and not pistol_cuts.is_empty():
 		canvas.draw_set_transform_matrix(_magitech_pistol_pose(dimensions,facing,alternate))
-		canvas.draw_texture_rect(HandWeapon.pistol_texture(alternate),HandWeapon.BOXES[0],false,body.modulate)
+		canvas.draw_texture_rect(HandWeapon.pistol_texture(alternate),HandWeapon.BOXES[0],false,body.modulate*HandWeapon.SHEEN)
 		canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
 	var points: PackedVector2Array = layout.points
 	verts.resize(points.size())
@@ -480,7 +480,7 @@ func draw_standing_shot(canvas: Node2D) -> void:
 		# Draw the hand attachment in the same space as the mesh; the regular
 		# Sprite2D inheritance/interpolation can lag a new firing cel by a tick.
 		canvas.draw_set_transform_matrix(body.transform * _hd_weapon_pose(body.animation,body.frame))
-		canvas.draw_texture_rect(HandWeapon.TEXTURES[drawn_weapon],HandWeapon.BOXES[drawn_weapon],false,body.modulate)
+		canvas.draw_texture_rect(HandWeapon.TEXTURES[drawn_weapon],HandWeapon.BOXES[drawn_weapon],false,body.modulate*HandWeapon.SHEEN)
 		canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
 		if compact:
 			var receiver := body.transform * _hd_weapon_pose(body.animation,body.frame)
@@ -581,8 +581,11 @@ func _present_held_weapon() -> void:
 	if held_weapon.texture != HandWeapon.TEXTURES[weapon]:
 		held_weapon.texture = HandWeapon.TEXTURES[weapon]
 	var box: Rect2 = HandWeapon.BOXES[weapon]
-	held_weapon.offset = box.get_center() * 2.0
-	held_weapon.transform = _hd_weapon_pose(body.animation, body.frame).scaled_local(Vector2(0.5,0.5))
+	# Texture pixels per drawn unit, whatever size the prop is shown at.
+	var fit := box.size / held_weapon.texture.get_size()
+	held_weapon.offset = box.get_center() / fit
+	held_weapon.self_modulate = HandWeapon.SHEEN
+	held_weapon.transform = _hd_weapon_pose(body.animation, body.frame).scaled_local(fit)
 	held_weapon.show()
 
 func _update_muzzle() -> void:
@@ -849,7 +852,7 @@ func _draw() -> void:
 		for sign_y in [-1.0,1.0]:
 			draw_line(at, at+dir*12.0*power+n*sign_y*11.0*life,Color(1.0,0.76,0.47,life*0.61),2.1,true)
 	draw_circle(at, 11.0*power*life, Color(1.0, 0.37, 0.13, life * 0.29), true, -1.0, true)
-	draw_colored_polygon(PackedVector2Array([at + n*5.0, at + dir * (36.0 * power), at - n*5.0, at - dir * 4.0]), Color(1, 0.75, 0.42, life))
+	draw_colored_polygon(PackedVector2Array([at + n*5.0, at + dir * (36.0 * power), at - n*5.0, at - dir * 4.0]), Color(1, 0.62, 0.34, life))
 	for side: float in [-1.0,1.0]:
 		draw_colored_polygon(PackedVector2Array([at-dir*2.0,at+(dir*0.62+n*side).normalized()*19.0*power*life+dir*3.0,at+dir*8.0]),Color(1.0,0.55,0.25,life*0.85))
 	draw_line(at, at + dir * 20.0*power, Color(1.0, 0.96, 0.79, life), 3.2, true)

@@ -49,6 +49,8 @@ func verify() -> void:
 		and not hero.combat_fx.is_hitstopped() and kit.meter==0.0,"burn does not flash, trigger hitstop or recharge Burst")
 	await frames(123)
 	check(gryphon.hp==334 and armor.hp==477 and kit.burn_beats==3,"fractional damage carries between ticks")
+	for foe in world.live_foes:
+		foe.node.position.x = hero.position.x+(700.0 if foe.node!=gryphon else 900.0) # Out of the closing beam.
 	await frames(370)
 	check(gryphon.hp==303 and armor.hp==432 and kit.burn_beats==9 and is_zero_approx(kit.burst_left)
 		and kit.burn_targets.is_empty() and kit.meter==0.0,"full duration lands all nine ticks and clears the effect")

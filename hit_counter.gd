@@ -57,7 +57,7 @@ func _paint() -> void:
 	var number := str(hits)
 	var digits := lettering.get_string_size(number,HORIZONTAL_ALIGNMENT_LEFT,-1,54).x
 	# Left of the skill column on every aspect ratio, right edge aligned.
-	var anchor := Vector2(board.size.x-196.0,196.0)
+	var anchor := Vector2(board.size.x-196.0,252.0)
 	board.draw_set_transform(anchor,-0.05,Vector2.ONE*(1.0+pop*pop*0.30))
 	_text(number,Vector2(-digits-62.0,0),54,tint,fade)
 	_text("GOLPES",Vector2(-56.0,-2.0),15,Color("#fff1dc"),fade)

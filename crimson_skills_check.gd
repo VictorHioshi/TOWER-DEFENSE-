@@ -54,7 +54,7 @@ func verify() -> void:
 	await ticks(15)
 	expect(boss.hp == 564, "Ascuas damaged too early.")
 	await ticks(58)
-	expect(boss.hp == 520 and kit.meter >= 100.0, "Four localized Ascuas pulses or confirmed meter were missing.")
+	expect(boss.hp == 520 and is_equal_approx(kit.meter,60.0+80.0*kit.METER_GAIN), "Four localized Ascuas pulses or confirmed meter were missing.")
 	await ticks(9)
 
 	by_player(1500.0)
@@ -93,6 +93,7 @@ func verify() -> void:
 	# Re-arm the practice mannequin so the new genuine Execution kill does
 	# not leave the Burst snapshot with no live target.
 	by_player(220.0, 600)
+	kit.meter = 100.0
 	expect(kit.try_cast(&"burst") and kit.burst_left > 8.9 and is_zero_approx(kit.meter), "Burst did not spend all charge.")
 	expect(not kit.try_cast(&"burst"), "Burst was refreshable.")
 	by_player(220.0, 600)
@@ -112,12 +113,13 @@ func verify() -> void:
 	expect(is_zero_approx(kit.burst_left) and not kit.try_cast(&"rafaga") and not kit.try_cast(&"embestida"), "Burst actions stayed active after expiration.")
 	for id in kit.COOLDOWNS:
 		expect(seen.has(id), "A gameplay ability did not dispatch its distinct VFX event: "+String(id))
+	player.souls.souls.clear() # The executed mannequin left one; not under test here.
 	by_player(-300.0, 500)
 	expect(kit.try_cast(&"reticula") and boss.hp == 500 and is_zero_approx(kit.meter), "A missed reticle damaged a boss behind Alise or earned meter.")
 	by_player(170.0, 500)
 	player.weapon = 0
 	player.touch_attack = true
 	await ticks(22)
-	expect(boss.hp == 488 and kit.meter > 6.0, "A real ordinary hit did not restore meter once Burst ended.")
+	expect(boss.hp == 488 and kit.meter > 1.5, "A real ordinary hit did not restore meter once Burst ended.")
 	print("Crimson kit: 9 FX IDs, 6 unique basic abilities, confirmed meter, 9-second Burst, paired shots, damaging dash.")
 	quit(1 if failed else 0)
