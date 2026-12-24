@@ -82,11 +82,11 @@
 	let gameReady = false;
 	let noticeTimer = 0;
 	let resizePending = false;
-	// Keep desktop fidelity; mobile must not fill up to 2.45 million pixels
+	// Keep desktop fidelity; mobile starts sharp and steps down only if frames drop: pixels are filled
 	// during every transparent VFX pass. Profiles never change world logic.
 	function bufferSize(width, height, ratio, touch, profile = 'auto') {
-		const budget = touch ? (profile === 'hd' ? [2450000,1920,2] :
-			(profile === 'lite' ? [430000,800,1] : (profile === 'fast' ? [650000,1024,1.25] : [1000000,1280,1.5]))) :
+		const budget = touch ? (profile === 'hd' ? [2900000,2400,3] :
+			(profile === 'lite' ? [620000,1080,1.25] : (profile === 'fast' ? [1000000,1360,1.6] : [1700000,1800,2.25]))) :
 			[5750000,3200,2];
 		const scale = Math.min(budget[2], Math.max(1, ratio || 1),
 			Math.sqrt(budget[0] / (width * height)), budget[1] / Math.max(width, height));

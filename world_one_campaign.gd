@@ -44,8 +44,8 @@ const TRAVERSAL_PATROLS := {
 }
 # One boss closes 1-2 and 1-3 once every seal and patrol is done.
 const STAGE_BOSSES := {
-	2:{"variant":0,"hp":620},
-	3:{"variant":1,"hp":820},
+	2:{"variant":0,"hp":1050},
+	3:{"variant":1,"hp":1400},
 }
 const PATROL_WAKE_RANGE := 400.0
 const ACTIVE_CAP := 2
@@ -731,6 +731,7 @@ func play_map(index: int) -> void:
 	add_child(arena)
 	if index>0:
 		alise.get_node("CrimsonSkills").meter = 30.0
+		alise.get_node("CrimsonSkills").might = 1.7
 	if index==0:
 		alise.get_node("CrimsonSkills").meter = 100.0
 		if practice_target>0:

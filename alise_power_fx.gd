@@ -1,198 +1,396 @@
 extends Node2D
-## Heavy layer for Alise's powers: filled crescents, layered fire and the Burst
-## judgement. Listens to confirmed casts; never touches damage or timing.
-const INK := Color("#6d0d2b")
-const RED := Color("#ff3049")
-const GOLD := Color("#ffb14e")
+## Presentation of Alise's powers: shader fire, sigils, meteors, blades and the
+## Burst judgement. Follows confirmed casts; damage and timing live in the kit.
+enum { ERUPTION, BLAST, BLADE, BEAM, SIGIL, STAR, DOME, GROUND, BULLET }
+const SHADER := preload("res://assets/powers/power.gdshader")
+const GRAIN := preload("res://assets/powers/grain.png")
+const LIMIT := 30
+const NAMES := {
+	&"reticula":"RETÍCULA CARMESÍ", &"ascuas":"LLUVIA DE ASCUAS", &"recarga":"RECARGA INFERNAL",
+	&"danza":"DANZA ESCARLATA", &"ejecucion":"EJECUCIÓN DE CENIZA", &"escudo":"ÉGIDA CARMESÍ",
+	&"rafaga":"RÁFAGA GEMELA", &"embestida":"EMBESTIDA CARMESÍ",
+}
+const VIOLET := [Vector3(0.16,0.02,0.26),Vector3(0.62,0.12,0.80),Vector3(1.0,0.36,0.55),Vector3(1.0,0.92,0.95)]
 const HOT := Color("#fff3d8")
-const LIFE := {&"danza":0.72,&"ejecucion":0.95,&"escudo":0.55,&"juicio":0.80,&"carga":0.45,&"casquillo":0.62}
-var casts: Array[Dictionary] = []
+const GOLD := Color("#ffb14e")
+var plates: Array[Dictionary] = []
+var shells: Array[Dictionary] = []
+var sparks: Array[Dictionary] = []
 var motor: Node2D
 var kit: Node
+var veil: ColorRect
+var veil_left := 0.0
+var veil_total := 1.0
+var veil_depth := 0.0
+var dome: Dictionary = {}
+var ground: Dictionary = {}
+var charge_left := 0.0
+var held: Dictionary = {}
+var _rounds: Dictionary = {}
+var banner: Node
+var _seed := 0
 
 func _ready() -> void:
 	z_index = 5
-	set_process(false)
+	add_to_group(&"alise_power_fx")
+	veil = ColorRect.new()
+	veil.color = Color(0.05,0.01,0.07,0.0)
+	veil.size = Vector2(3600,1800)
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil.z_as_relative = false
+	veil.z_index = -2 # Over the painting and the deck, under every fighter.
+	veil.hide()
+	add_child(veil)
 
 func bind(owner_motor: Node2D) -> void:
 	motor = owner_motor
 	kit = owner_motor.crimson_skills
 	if not is_instance_valid(kit):
 		return
-	kit.ability_fx.connect(func(id: StringName, from: Vector2, to: Vector2, d: float) -> void:
-		if id in [&"danza",&"ejecucion",&"escudo"]:
-			add(id,from,to,d))
-	kit.burst_judgement.connect(func(from: Vector2, d: float, charging: bool) -> void:
-		add(&"carga" if charging else &"juicio",from,from,d))
+	kit.ability_fx.connect(_cast)
+	kit.reticle_round.connect(_round)
+	kit.burst_judgement.connect(_judgement)
+	kit.rush_contact.connect(func(at: Vector2, d: float) -> void:
+		plate(BLAST,at,Vector2(250,250),0.42)
+		_embers(at,d,14,330.0))
+	kit.shield_guarded.connect(func(at: Vector2, _d: float) -> void:
+		plate(BLAST,at,Vector2(190,190),0.40))
 
-func add(id: StringName, from: Vector2, to: Vector2, d: float) -> void:
-	if casts.size() >= 14:
-		casts.pop_front()
-	casts.append({"id":id,"from":from,"to":to,"d":d,"t":0.0,"seed":fposmod(from.x*0.137+casts.size()*1.7,TAU)})
+func _lite() -> bool:
+	if not is_inside_tree():
+		return true
+	var profile := get_node_or_null("/root/VFXManager")
+	return profile != null and profile.mobile_render_level >= 2
+
+## Adds one shader plate. Options: turn, delay, follow, palette, back, gain.
+func plate(form: int, at: Vector2, extent: Vector2, life: float, options := {}) -> Dictionary:
+	if plates.size() >= (18 if _lite() else LIMIT):
+		_drop(0)
+	_seed += 1
+	var rect := ColorRect.new()
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.size = extent
+	rect.pivot_offset = extent*0.5
+	rect.rotation = options.get("turn",0.0)
+	var paint := ShaderMaterial.new()
+	paint.shader = SHADER
+	paint.set_shader_parameter("grain",GRAIN)
+	paint.set_shader_parameter("form",form)
+	paint.set_shader_parameter("seed",fposmod(float(_seed)*0.371,1.0) if not options.has("seed") else options.seed)
+	paint.set_shader_parameter("gain",options.get("gain",1.0))
+	if options.has("palette"):
+		for i in 4:
+			paint.set_shader_parameter(["cold","mid","warm","hot"][i],options.palette[i])
+	rect.material = paint
+	if options.get("back",false):
+		rect.z_index = -6
+	rect.hide()
+	add_child(rect)
+	var item := {"rect":rect,"paint":paint,"form":form,"at":at,"size":extent,"life":life,"age":-float(options.get("delay",0.0)),
+		"follow":options.get("follow",false),"offset":at-motor.global_position,"fall":options.get("fall",Vector2.ZERO),"squash":options.get("squash",1.0),"mirror":options.get("mirror",1.0)}
+	plates.append(item)
+	_place(item)
+	set_process(true)
+	return item
+
+## A plate that stays while somebody keeps asking for it (aura, rays).
+func hold(key: StringName, form: int, at: Vector2, extent: Vector2, turn := 0.0, gain := 1.0, back := false) -> void:
+	if not held.has(key):
+		var rect := ColorRect.new()
+		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var paint := ShaderMaterial.new()
+		paint.shader = SHADER
+		paint.set_shader_parameter("grain",GRAIN)
+		paint.set_shader_parameter("form",form)
+		paint.set_shader_parameter("age",0.30)
+		paint.set_shader_parameter("seed",float(held.size())*0.37)
+		rect.material = paint
+		if back:
+			rect.z_index = -6
+		add_child(rect)
+		held[key] = {"rect":rect,"paint":paint,"clock":0.0,"seen":0}
+	var item: Dictionary = held[key]
+	item.seen = 3
+	item.rect.size = extent
+	item.rect.pivot_offset = extent*0.5
+	item.rect.rotation = turn
+	item.rect.position = to_local(at)-extent*0.5
+	item.paint.set_shader_parameter("gain",gain)
+	item.rect.show()
 	set_process(true)
 
-func _process(delta: float) -> void:
-	var fx = motor.combat_fx if is_instance_valid(motor) else null
-	if is_instance_valid(fx) and fx.is_hitstopped():
-		delta *= 0.15
-	for i in range(casts.size()-1,-1,-1):
-		casts[i].t += delta
-		if casts[i].t >= LIFE[casts[i].id]:
-			casts.remove_at(i)
-	queue_redraw()
-	if casts.is_empty():
-		set_process(false)
+## Body of a projectile. Materials are shared, so rapid fire stays cheap.
+func round_plate(look: StringName, extent: Vector2, direction: float) -> ColorRect:
+	if not _rounds.has(look):
+		var paint := ShaderMaterial.new()
+		paint.shader = SHADER
+		paint.set_shader_parameter("grain",GRAIN)
+		paint.set_shader_parameter("form",BULLET)
+		if look == &"dorada":
+			for pair: Array in [["cold",Vector3(0.40,0.12,0.0)],["mid",Vector3(1.0,0.45,0.05)],["warm",Vector3(1.0,0.80,0.25)]]:
+				paint.set_shader_parameter(pair[0],pair[1])
+		_rounds[look] = paint
+	var rect := ColorRect.new()
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.material = _rounds[look]
+	rect.size = extent
+	# The nose sits on the projectile; the wake trails behind it.
+	rect.pivot_offset = Vector2(extent.x*0.88,extent.y*0.5)
+	rect.position = -rect.pivot_offset
+	rect.scale.x = direction
+	return rect
 
-## Tapered crescent with a bright leading edge, as one coloured strip.
-func _crescent(center: Vector2, radius: float, squash: float, from: float, to: float, width: float, tail: Color, tip: Color) -> void:
-	const STEPS := 22
-	var points := PackedVector2Array()
-	var paint := PackedColorArray()
-	var order := PackedInt32Array()
-	for i in STEPS+1:
-		var u := float(i)/STEPS
-		var ray := Vector2.from_angle(lerpf(from,to,u))
-		var thick := width*smoothstep(0.0,0.72,u)*(1.0-smoothstep(0.80,1.0,u))+0.3
-		var ink := tail.lerp(tip,u*u)
-		points.append(center+ray*(radius+thick*0.35)*Vector2(1.0,squash))
-		points.append(center+ray*(radius-thick)*Vector2(1.0,squash))
-		paint.append(ink)
-		paint.append(Color(ink,ink.a*0.12))
-		if i < STEPS:
-			var k := i*2
-			order.append_array(PackedInt32Array([k,k+1,k+3,k,k+3,k+2]))
-	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),order,points,paint)
+func muzzle(at: Vector2, d: float, weapon: int, pitch := 0.0) -> void:
+	var girth: float = [62.0,46.0,96.0][weapon]
+	plate(BLAST,at+Vector2(d*8.0,0),Vector2(girth,girth),0.17)
+	var turn := -pitch if d > 0.0 else PI+pitch
+	plate(STAR,at+Vector2(d*cos(pitch),-sin(pitch))*girth*0.42,Vector2(girth*0.46,girth*1.25),0.13,{"turn":turn+PI*0.5})
+	_embers(at,d*2.0,[3,2,7][weapon],210.0)
 
-func _tongue(foot: Vector2, tall: float, girth: float, sway: float, ink: Color) -> void:
-	if tall < 3.0 or girth < 0.6 or ink.a < 0.01:
+func strike(at: Vector2, d: float, weapon: int, heavy := false) -> void:
+	var girth: float = [118.0,84.0,190.0][weapon]*(1.55 if heavy else 1.0)
+	plate(BLAST,at,Vector2(girth,girth),0.44 if heavy else 0.30)
+	_embers(at,-d*0.6,[6,4,12][weapon]*(2 if heavy else 1),260.0)
+
+func _drop(index: int) -> void:
+	plates[index].rect.queue_free()
+	plates.remove_at(index)
+
+func _place(item: Dictionary) -> void:
+	var rect: ColorRect = item.rect
+	rect.visible = item.age >= 0.0
+	if item.age < 0.0:
 		return
-	var left := PackedVector2Array()
-	var right := PackedVector2Array()
-	for i in 7:
-		var u := float(i)/6.0
-		var wide := girth*(1.0-u)*(0.72+0.55*sin(PI*minf(1.0,u*1.6)))
-		var spine := foot+Vector2(sin(u*3.4+sway)*girth*0.55*u,-tall*u)
-		left.append(spine-Vector2(wide+0.05,0))
-		right.append(spine+Vector2(wide+0.05,0))
-	var points := PackedVector2Array()
-	var paint := PackedColorArray()
-	var order := PackedInt32Array()
-	for i in 7:
-		points.append(left[i])
-		points.append(right[i])
-		# Dense at the root, dissolving toward the tip.
-		var body := Color(ink,ink.a*(1.0-pow(float(i)/6.0,1.6)))
-		paint.append(body)
-		paint.append(body)
-		if i < 6:
-			var k := i*2
-			order.append_array(PackedInt32Array([k,k+1,k+3,k,k+3,k+2]))
-	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),order,points,paint)
+	var k := clampf(item.age/item.life,0.0,1.0)
+	var at: Vector2 = motor.global_position+item.offset if item.follow else item.at
+	at += item.fall*(1.0-k)
+	rect.scale = Vector2(item.mirror,item.squash)
+	rect.position = to_local(at)-item.size*0.5
+	item.paint.set_shader_parameter("age",k)
+	item.paint.set_shader_parameter("clock",item.age)
+
+func _dim(depth: float, time: float) -> void:
+	if time > veil_left or depth > veil_depth:
+		veil_depth = depth
+		veil_total = time
+		veil_left = time
+
+func _punch(zoom: float, shake: float) -> void:
+	var fx = motor.combat_fx
+	if is_instance_valid(fx):
+		fx.shake_left = fx.SHAKE_TIME
+		fx.shake_strength = maxf(fx.shake_strength,shake)
+		if is_instance_valid(fx.camera):
+			fx.camera.zoom *= zoom
+
+func _embers(at: Vector2, d: float, count: int, speed: float) -> void:
+	for i in (count/2 if _lite() else count):
+		_seed += 1
+		if sparks.size() > 130:
+			sparks.pop_front()
+		var q := fposmod(sin(float(_seed)*12.9898)*43758.5,1.0)
+		var w := fposmod(sin(float(_seed)*78.233)*12543.1,1.0)
+		sparks.append({"at":at,"v":Vector2.from_angle(-PI*(0.08+0.84*q))*speed*(0.35+0.85*w)+Vector2(d*70.0,0),"t":0.0,"life":0.35+0.55*q,"r":1.6+2.8*w})
+	set_process(true)
+
+func add(id: StringName, from: Vector2, to: Vector2, d: float) -> void:
+	if id == &"casquillo":
+		if shells.size() >= 10:
+			shells.pop_front()
+		_seed += 1
+		shells.append({"from":from,"to":to,"d":d,"t":0.0,"seed":float(_seed)*1.7})
+		set_process(true)
+
+func _cast(id: StringName, from: Vector2, to: Vector2, d: float) -> void:
+	var body: Vector2 = motor.global_position+Vector2(0,-24)
+	if NAMES.has(id) and is_instance_valid(banner):
+		banner.call_out(NAMES[id])
+	match id:
+		&"reticula":
+			_dim(0.50,1.05)
+			plate(SIGIL,from+Vector2(d*26.0,0),Vector2(190,190),0.95,{"squash":1.0,"turn":0.0,"follow":true})
+			plate(SIGIL,to,Vector2(250,250),1.0,{"delay":0.05,"palette":VIOLET})
+			plate(SIGIL,to,Vector2(130,130),0.9,{"delay":0.12})
+			_embers(from,d,10,150.0)
+		&"ascuas":
+			_dim(0.55,1.35)
+			var floor_at: Vector2 = kit.ascuas_floor
+			var sky := floor_at+Vector2(-d*70.0,-300.0)
+			plate(SIGIL,sky,Vector2(330,330),1.15,{"squash":0.42})
+			plate(SIGIL,floor_at+Vector2(0,-4),Vector2(270,270),1.05,{"squash":0.24,"palette":VIOLET})
+			for i in 4:
+				var land := Vector2(to.x+[-58.0,46.0,-14.0,8.0][i],floor_at.y-8.0 if absf(to.y-floor_at.y)<89.0 else to.y)
+				var last := i == 3
+				var body_size := Vector2(150,330) if last else Vector2(96,230)
+				var hit := 0.34+float(i)*0.17
+				var path := Vector2(-d*150.0,-420.0)
+				# The nose of the plate, at 83% of its height, is what lands.
+				var turn := path.angle_to(Vector2(0,-1))*-1.0
+				var center := land-Vector2(0,body_size.y*0.33).rotated(turn)
+				plate(STAR,center,body_size,0.24,{"delay":hit-0.24,"fall":path,"turn":turn})
+				plate(BLAST,land+Vector2(0,-28),Vector2(330,330) if last else Vector2(210,210),0.60 if last else 0.46,{"delay":hit})
+				plate(ERUPTION,land+Vector2(0,-88 if last else -52),Vector2(190,210) if last else Vector2(110,130),0.62,{"delay":hit})
+		&"recarga":
+			_dim(0.32,0.6)
+			plate(ERUPTION,body+Vector2(0,-46),Vector2(170,250),0.85,{"follow":true,"back":true})
+			plate(SIGIL,body+Vector2(0,70),Vector2(210,210),0.9,{"follow":true,"squash":0.26})
+			plate(BLAST,from+Vector2(d*22.0,-20),Vector2(150,150),0.42,{"follow":true})
+			_embers(body,0.0,16,240.0)
+		&"danza":
+			_dim(0.40,0.8)
+			plate(SIGIL,body+Vector2(0,72),Vector2(330,330),0.85,{"follow":true,"squash":0.25})
+			_blade(body,250.0,0.42,d,0.0)
+			_punch(1.02,4.0)
+		&"danza_giro":
+			_blade(body,330.0,0.46,-d,2.1)
+			_blade(body,250.0,0.40,d,4.0)
+			plate(BLAST,body,Vector2(300,220),0.44)
+			_embers(body,0.0,14,300.0)
+			_punch(1.02,5.0)
+		&"ejecucion":
+			_dim(0.62,1.1)
+			var floor_y: float = motor.global_position.y+50.0
+			var foot := Vector2(to.x,maxf(to.y+48.0,floor_y-60.0) if to.y>floor_y-140.0 else to.y+48.0)
+			plate(SIGIL,foot,Vector2(270,270),0.95,{"squash":0.25})
+			plate(BEAM,from.lerp(to,0.5)+Vector2(0,-8),Vector2(maxf(120.0,from.distance_to(to)+30.0),64),0.34,{"delay":0.19,"turn":0.0 if d>0.0 else PI})
+			plate(ERUPTION,foot+Vector2(0,-172),Vector2(250,350),0.95,{"delay":0.25})
+			plate(ERUPTION,foot+Vector2(-74,-88),Vector2(120,180),0.72,{"delay":0.33})
+			plate(ERUPTION,foot+Vector2(74,-88),Vector2(120,180),0.72,{"delay":0.37})
+			plate(BLAST,foot+Vector2(0,-40),Vector2(380,380),0.55,{"delay":0.25})
+			get_tree().create_timer(0.25,false).timeout.connect(func() -> void:
+				if is_instance_valid(motor):
+					_embers(foot,0.0,26,430.0)
+					_punch(1.06,12.0))
+		&"escudo":
+			_dim(0.30,0.5)
+			plate(BLAST,body+Vector2(0,8),Vector2(260,260),0.45,{"follow":true})
+			plate(SIGIL,body+Vector2(0,72),Vector2(230,230),0.9,{"follow":true,"squash":0.25})
+		&"contra":
+			_blade(from,340.0,0.40,d,0.0)
+			plate(ERUPTION,from+Vector2(d*92.0,-20),Vector2(150,190),0.6)
+			_embers(from,d,16,360.0)
+			_punch(1.03,8.0)
+		&"rafaga":
+			plate(BLAST,from,Vector2(210,210),0.4)
+			_punch(1.03,8.0)
+		&"embestida":
+			_dim(0.42,0.6)
+			plate(BLAST,body,Vector2(260,260),0.5)
+			plate(BEAM,body+Vector2(d*110.0,6),Vector2(330,120),0.46,{"turn":0.0 if d>0.0 else PI})
+			_punch(1.04,8.0)
+		&"burst":
+			_dim(0.62,1.5)
+			plate(SIGIL,body+Vector2(0,72),Vector2(430,430),1.5,{"follow":true,"squash":0.26})
+			plate(ERUPTION,body+Vector2(0,-88),Vector2(290,400),1.2,{"follow":true,"back":true,"delay":0.55})
+			plate(BLAST,body,Vector2(560,560),0.75,{"delay":0.62})
+			_punch(1.05,12.0)
+
+func _blade(at: Vector2, extent: float, life: float, d: float, start: float) -> void:
+	plate(BLADE,at,Vector2(extent,extent),life,{"follow":true,"squash":0.62,"mirror":d,"seed":start,"gain":1.15})
+
+func _round(from: Vector2, to: Vector2, d: float, index: int, hit: bool) -> void:
+	var last := index == 3
+	var way := to-from
+	var span := maxf(60.0,way.length())
+	plate(BEAM,from+way*0.5,Vector2(span+24.0,118.0 if last else 46.0),0.42 if last else 0.20,{"turn":way.angle(),"gain":1.1})
+	plate(BLAST,from+Vector2(d*10.0,0),Vector2(120,120) if last else Vector2(74,74),0.28)
+	if hit:
+		plate(BLAST,to,Vector2(320,320) if last else Vector2(130,130),0.56 if last else 0.34)
+		_embers(to,d,24 if last else 7,380.0 if last else 220.0)
+	if last:
+		_punch(1.05,11.0)
+
+func _judgement(from: Vector2, d: float, charging: bool) -> void:
+	if charging:
+		charge_left = 0.45
+		_dim(0.66,1.3)
+		plate(SIGIL,from+Vector2(d*60.0,-34),Vector2(230,230),0.75,{"follow":true})
+		set_process(true)
+		return
+	var muzzle := from+Vector2(d*40.0,-34.0)
+	plate(BEAM,muzzle+Vector2(d*650.0,0),Vector2(1300,300),0.85,{"turn":0.0 if d>0.0 else PI,"gain":1.1})
+	plate(BLAST,muzzle,Vector2(330,330),0.6)
+	for i in 4:
+		plate(ERUPTION,from+Vector2(d*(150.0+145.0*i),-38),Vector2(130,190),0.75,{"delay":0.05+0.05*i})
+	_embers(muzzle,d*5.0,34,520.0)
+	_punch(1.05,15.0)
+
+func _process(delta: float) -> void:
+	if not is_instance_valid(motor):
+		return
+	var real := delta
+	if is_instance_valid(motor.combat_fx) and motor.combat_fx.is_hitstopped():
+		delta *= 0.12
+	for i in range(plates.size()-1,-1,-1):
+		var item := plates[i]
+		item.age += delta
+		if item.age >= item.life:
+			_drop(i)
+		else:
+			_place(item)
+	for i in range(shells.size()-1,-1,-1):
+		shells[i].t += delta
+		if shells[i].t >= 0.62:
+			shells.remove_at(i)
+	for i in range(sparks.size()-1,-1,-1):
+		sparks[i].t += delta
+		if sparks[i].t >= sparks[i].life:
+			sparks.remove_at(i)
+	for item: Dictionary in held.values():
+		item.clock += delta
+		item.seen -= 1
+		item.paint.set_shader_parameter("clock",item.clock)
+		item.rect.visible = item.seen > 0
+	charge_left = maxf(0.0,charge_left-delta)
+	veil_left = maxf(0.0,veil_left-real)
+	veil.visible = veil_left > 0.0
+	if veil.visible:
+		var k := 1.0-veil_left/veil_total
+		veil.color.a = veil_depth*smoothstep(0.0,0.10,k)*(1.0-smoothstep(0.62,1.0,k))
+		veil.position = to_local(motor.global_position)-veil.size*0.5
+	else:
+		veil_depth = 0.0
+	queue_redraw()
+
+func _physics_process(_delta: float) -> void:
+	if not is_instance_valid(kit):
+		return
+	# Long-lived plates follow the real state instead of a fixed clock.
+	if kit.shield_left > 0.0 and dome.is_empty():
+		dome = plate(DOME,motor.global_position+Vector2(0,-16),Vector2(178,178),1.0,{"follow":true})
+	if not dome.is_empty():
+		if kit.shield_left <= 0.0 or not is_instance_valid(dome.rect):
+			dome.life = 0.0
+			dome = {}
+		else:
+			dome.life = dome.age+maxf(0.12,kit.shield_left) if kit.shield_left < 0.35 else maxf(dome.age*1.6,dome.age+4.0)
+	if kit.scorch_left > 0.0 and ground.is_empty():
+		ground = plate(GROUND,kit.scorch_at+Vector2(0,0),Vector2(250,112),kit.scorch_left)
+	elif kit.scorch_left <= 0.0:
+		ground = {}
 
 func _draw() -> void:
-	for cast in casts:
-		var k: float = cast.t/LIFE[cast.id]
-		match cast.id:
-			&"danza": _dance(cast,k)
-			&"ejecucion": _execution(cast)
-			&"escudo": _ward(k)
-			&"carga": _gather(k)
-			&"juicio": _judgement(cast,k)
-			&"casquillo": _shell(cast,k)
-
-func _shell(cast: Dictionary, k: float) -> void:
-	var t: float = cast.t
-	var at := to_local(cast.from)+Vector2(-cast.d*(70.0+20.0*sin(cast.seed))*t,-150.0*t+620.0*t*t)
-	at.y = minf(at.y,to_local(cast.to).y)
-	draw_set_transform(at,cast.seed+t*22.0)
-	draw_rect(Rect2(-3.2,-1.4,6.4,2.8),Color("#6a3b1c",1.0-k*k))
-	draw_rect(Rect2(-2.8,-1.1,5.6,1.5),Color("#ffd98a",1.0-k*k))
-	draw_set_transform(Vector2.ZERO)
-
-func _dance(cast: Dictionary, k: float) -> void:
-	var hub := to_local(motor.global_position)+Vector2(0,-26)
-	var fade := 1.0-smoothstep(0.62,1.0,k)
-	var turn: float = cast.d*(k*TAU*1.55)
-	for blade in 3:
-		var start := turn+TAU*float(blade)/3.0
-		var sweep: float = cast.d*2.05
-		var radius := lerpf(58.0,146.0,sqrt(k))-float(blade)*11.0
-		_crescent(hub,radius,0.50,start-sweep,start,40.0,Color(INK,0.0),Color(INK,fade*0.72))
-		_crescent(hub,radius,0.50,start-sweep*0.82,start,27.0,Color(RED,0.0),Color(RED,fade*0.92))
-		_crescent(hub,radius+3.0,0.50,start-sweep*0.45,start,9.0,Color(GOLD,0.0),Color(HOT,fade))
-
-func _execution(cast: Dictionary) -> void:
-	var t: float = cast.t-0.25
-	if t < 0.0:
-		return
-	var ground := to_local(Vector2(cast.to.x,cast.to.y+48.0))
-	var k := clampf(t/0.70,0.0,1.0)
-	var rise := sin(PI*pow(k,0.42))
-	var fade := 1.0-smoothstep(0.55,1.0,k)
-	draw_set_transform(ground,0.0,Vector2(1.0,0.24))
-	draw_circle(Vector2.ZERO,96.0*sqrt(k)+12.0,Color(INK,0.62*fade),true,-1.0,true)
-	draw_arc(Vector2.ZERO,118.0*sqrt(k)+8.0,0.0,TAU,40,Color(GOLD,fade),7.0*(1.0-k)+1.5,true)
-	draw_set_transform(Vector2.ZERO)
-	for layer: Array in [[1.0,1.0,Color(INK,0.80*fade)],[0.82,0.74,Color(RED,0.92*fade)],[0.58,0.48,Color(GOLD,fade)],[0.36,0.24,Color(HOT,fade)]]:
-		for i in 7:
-			var side := (float(i)-3.0)*0.72+0.35*sin(cast.seed+float(i)*2.4)
-			var flick := 0.80+0.20*sin(cast.t*27.0+float(i)*2.1+cast.seed)
-			var tall: float = (236.0-54.0*absf(side))*rise*layer[0]*flick
-			_tongue(ground+Vector2(side*21.0,2),tall,31.0*layer[1]*(1.0-0.12*absf(side)),cast.t*11.0+float(i)*1.9+cast.seed,layer[2])
-
-func _ward(k: float) -> void:
-	var hub := to_local(motor.global_position)+Vector2(0,-14)
-	var fade := 1.0-k
-	_crescent(hub,62.0+26.0*sqrt(k),1.0,-PI*0.5-2.6*sqrt(k),-PI*0.5,18.0,Color(RED,0.0),Color(GOLD,fade))
-	_crescent(hub,62.0+26.0*sqrt(k),1.0,-PI*0.5+2.6*sqrt(k),-PI*0.5,18.0,Color(RED,0.0),Color(GOLD,fade))
-	draw_circle(hub,62.0,Color(RED,0.24*fade),true,-1.0,true)
-	for i in 6:
-		var angle := TAU*float(i)/6.0+0.26
-		var cell := PackedVector2Array()
-		for j in 7:
-			cell.append(hub+Vector2.from_angle(angle)*36.0+Vector2.from_angle(TAU*float(j)/6.0)*17.0*minf(1.0,k*5.0))
-		draw_polyline(cell,Color(HOT,fade*0.85),1.8,true)
-
-func _gather(k: float) -> void:
-	var d: float = motor.facing
-	var hub := to_local(motor.global_position)+Vector2(d*52.0,-34.0)
-	for i in 12:
-		var ray := Vector2.from_angle(TAU*float(i)/12.0+0.4)
-		var far := lerpf(150.0,18.0,k)*(0.8+0.2*sin(float(i)*2.3))
-		draw_line(hub+ray*far,hub+ray*(far+34.0*(1.0-k)+4.0),Color(GOLD,k),2.6,true)
-	draw_circle(hub,8.0+27.0*k,Color(RED,0.40*k),true,-1.0,true)
-	draw_circle(hub,3.0+13.0*k,Color(HOT,k),true,-1.0,true)
-
-func _judgement(cast: Dictionary, k: float) -> void:
-	var d: float = cast.d
-	var from := to_local(cast.from)+Vector2(d*46.0,-34.0)
-	var open := smoothstep(0.0,0.08,k)*(1.0-smoothstep(0.52,1.0,k))
-	if open < 0.02:
-		return
-	# Soft vertical falloff in one coloured strip; rough edges crawl forward.
-	const COLUMNS := 30
-	const REACH := 1300.0
-	var bands := [[-1.0,Color(INK,0.0)],[-0.80,Color(INK,0.55)],[-0.55,Color(RED,0.88)],[-0.30,Color(GOLD,0.97)],[-0.13,HOT],
-		[0.13,HOT],[0.30,Color(GOLD,0.97)],[0.55,Color(RED,0.88)],[0.80,Color(INK,0.55)],[1.0,Color(INK,0.0)]]
-	var points := PackedVector2Array()
-	var paint := PackedColorArray()
-	var order := PackedInt32Array()
-	for c in COLUMNS+1:
-		var u := float(c)/COLUMNS
-		var x := REACH*u*u*0.45+REACH*u*0.55
-		var half := 78.0*open*smoothstep(-0.05,0.09,u)*(1.0+0.10*sin(x*0.045-cast.t*62.0)+0.06*sin(x*0.11-cast.t*95.0))
-		for band: Array in bands:
-			points.append(from+Vector2(d*x,float(band[0])*half))
-			paint.append(Color(band[1],band[1].a*open))
-		if c < COLUMNS:
-			for j in bands.size()-1:
-				var q: int = c*bands.size()+j
-				var w: int = q+bands.size()
-				order.append_array(PackedInt32Array([q,q+1,w+1,q,w+1,w]))
-	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),order,points,paint)
-	draw_circle(from,25.0*open,Color(GOLD,0.35*open),true,-1.0,true)
-	draw_circle(from,17.0*open,Color(HOT,open),true,-1.0,true)
-	for i in 10:
-		var x := fposmod(cast.t*1500.0+float(i)*137.0,1100.0)+40.0
-		var y := (72.0+16.0*sin(float(i)*4.1))*open*(1.0 if i%2==0 else -1.0)
-		draw_line(from+Vector2(d*x,y),from+Vector2(d*(x+58.0),y*0.93),Color(GOLD,0.85*open),2.4,true)
+	for shell in shells:
+		var t: float = shell.t
+		var k := t/0.62
+		var at := to_local(shell.from)+Vector2(-shell.d*(70.0+20.0*sin(shell.seed))*t,-150.0*t+620.0*t*t)
+		at.y = minf(at.y,to_local(shell.to).y)
+		draw_set_transform(at,shell.seed+t*22.0)
+		draw_rect(Rect2(-3.2,-1.4,6.4,2.8),Color("#6a3b1c",1.0-k*k))
+		draw_rect(Rect2(-2.8,-1.1,5.6,1.5),Color("#ffd98a",1.0-k*k))
+		draw_set_transform(Vector2.ZERO)
+	for spark in sparks:
+		var t: float = spark.t
+		var fade := 1.0-t/float(spark.life)
+		var drag := (1.0-exp(-3.2*t))/3.2
+		var at := to_local(spark.at)+Vector2(spark.v)*drag+Vector2(0,150.0*t*t)
+		var tail := Vector2(spark.v).normalized()*(4.0+13.0*fade)*exp(-3.0*t)
+		draw_line(at-tail,at,Color(1.0,0.36,0.16,fade*0.85),spark.r*1.7,true)
+		draw_circle(at,spark.r*0.62,Color(HOT,fade),true,-1.0,true)
+	if charge_left > 0.0:
+		var k := 1.0-charge_left/0.45
+		var hub := to_local(motor.global_position)+Vector2(motor.facing*60.0,-34.0)
+		for i in 14:
+			var ray := Vector2.from_angle(TAU*float(i)/14.0+0.4)
+			var far := lerpf(170.0,14.0,k)*(0.8+0.2*sin(float(i)*2.3))
+			draw_line(hub+ray*far,hub+ray*(far+40.0*(1.0-k)+4.0),Color(GOLD,k),2.8,true)

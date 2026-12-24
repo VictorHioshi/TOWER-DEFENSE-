@@ -65,6 +65,8 @@ const COOLDOWNS := {
 var meter := 60.0
 var burst_left := 0.0
 var execution_age := 10.0
+## Campaign strength. Above 1 the powers also throw foes off their feet.
+var might := 1.0
 var shield_age := 10.0
 var _volley_followup_left := 0.0
 var _burst_volley_used := false
@@ -131,6 +133,7 @@ func _is_critical(roll: float) -> bool:
 	return _progression != null and _progression.is_critical(roll)
 
 func _stat_damage(amount: int, kind: StringName, in_burst: bool, roll: float) -> int:
+	amount = roundi(amount*might)
 	return _progression.outgoing_damage(amount, kind, in_burst, true, roll) if _progression != null else amount
 
 func cooldown_left(id: StringName) -> float:
@@ -597,6 +600,8 @@ func _step_reticle(delta: float) -> void:
 			actual = before - int(picked.hp)
 			if actual > 0:
 				register_damage(actual)
+				if final and might > 1.0 and picked.has_method(&"toss"):
+					picked.toss(1.0,_reticle_dir)
 				if final and picked.hp > 0:
 					mark_target = weakref(picked)
 					mark_left = MARK_DURATION
@@ -694,7 +699,7 @@ func _hurt(boss: Node2D, damage: int, at: Vector2, direction: float, kind: int, 
 		motor.combat_fx.impact(at, direction, kind)
 	return true
 
-func _area_damage(at: Vector2, radius: float, vertical: float, damage: int, direction: float, finisher: bool, radial: bool, kind: StringName, in_burst: bool, roll: float, use_live_height := false, quiet := false, side_only := false) -> void:
+func _area_damage(at: Vector2, radius: float, vertical: float, damage: int, direction: float, finisher: bool, radial: bool, kind: StringName, in_burst: bool, roll: float, use_live_height := false, quiet := false, side_only := false, toss := 0.0) -> void:
 	var visible_contacts := 0
 	var arena: Node = motor.get_parent()
 	for boss in get_tree().get_nodes_in_group(&"training_boss"):
@@ -714,6 +719,8 @@ func _area_damage(at: Vector2, radius: float, vertical: float, damage: int, dire
 		if _hurt(boss,_stat_damage(damage+finisher_damage,kind,in_burst,roll),hit_at,direction,
 				impact,_is_critical(roll),visible_contacts<4,kind!=&"physical"):
 			visible_contacts += 1
+		if toss > 0.0 and might > 1.0 and boss.has_method(&"toss"):
+			boss.toss(toss,direction)
 
 func _update_skill_followups(delta: float) -> void:
 	mark_left = maxf(0.0,mark_left-delta)
@@ -742,7 +749,7 @@ func _judge() -> void:
 		return
 	burst_judgement.emit(motor.global_position,motor.facing,false)
 	_area_damage(motor.global_position+Vector2(motor.facing*JUDGEMENT_REACH*0.5,-34.0),JUDGEMENT_REACH*0.5,112.0,
-		JUDGEMENT_DAMAGE,motor.facing,false,false,&"fire",true,_stat_roll(),true)
+		JUDGEMENT_DAMAGE,motor.facing,false,false,&"fire",true,_stat_roll(),true,false,false,1.4)
 	if is_instance_valid(motor.combat_fx):
 		motor.combat_fx.shake_left = motor.combat_fx.SHAKE_TIME
 		motor.combat_fx.shake_strength = 14.0
@@ -825,7 +832,7 @@ func _physics_process(delta: float) -> void:
 		_pending.remove_at(i)
 		if pulse.id == &"ascuas":
 			ascuas_impact.emit()
-			_area_damage(pulse.at, ASCUAS_RADIUS, 115.0, 11, pulse.dir, false, false, &"magic", pulse.burst, pulse.roll,true)
+			_area_damage(pulse.at, ASCUAS_RADIUS, 115.0, 11, pulse.dir, false, false, &"magic", pulse.burst, pulse.roll,true,false,false,1.0 if pulse.last else 0.45)
 			if pulse.last:
 				scorch_at = ascuas_floor+Vector2(0,-52)
 				scorch_burst = pulse.burst
@@ -833,14 +840,14 @@ func _physics_process(delta: float) -> void:
 				scorch_clock = 0.0
 		elif pulse.id == &"ejecucion":
 			execution_age = 0.0
-			_area_damage(pulse.at, 82.0, 88.0, 55, pulse.dir, true, false, &"physical", pulse.burst, pulse.roll,true)
+			_area_damage(pulse.at, 82.0, 88.0, 55, pulse.dir, true, false, &"physical", pulse.burst, pulse.roll,true,false,false,1.25)
 		elif pulse.id == &"danza_giro":
 			var center: Vector2 = motor.global_position+Vector2(0,-36)
 			var sweep: int = 27 if pulse.last else 19
-			_area_damage(center,148.0,99.0,sweep,pulse.dir,false,true,&"physical",pulse.burst,pulse.roll,true,true)
+			_area_damage(center,148.0,99.0,sweep,pulse.dir,false,true,&"physical",pulse.burst,pulse.roll,true,true,false,0.95 if pulse.last else 0.4)
 			ability_fx.emit(&"danza_giro",center,center,pulse.dir)
 		elif pulse.id == &"contra":
-			_area_damage(pulse.at,149.0,99.0,39,pulse.dir,false,true,&"fire",pulse.burst,1.0,true,true,true)
+			_area_damage(pulse.at,149.0,99.0,39,pulse.dir,false,true,&"fire",pulse.burst,1.0,true,true,true,0.9)
 			ability_fx.emit(&"contra",pulse.at,pulse.at+Vector2(126*pulse.dir,0),pulse.dir)
 	if _dash_left > 0.0:
 		_dash_left = maxf(0.0, _dash_left - delta)

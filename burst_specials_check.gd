@@ -25,6 +25,7 @@ func verify() -> void:
 	await frames(40)
 	var hero = world.alise
 	var kit = hero.get_node("CrimsonSkills")
+	kit.might = 1.0 # Base numbers; the campaign multiplies them.
 	var air = world.live_foes[1].node
 	var ground = world.live_foes[0].node
 	var flank = world.live_foes[2].node

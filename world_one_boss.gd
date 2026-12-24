@@ -58,6 +58,10 @@ const BLADE_RADIUS := 10.0
 const FEATHER_RADIUS := 12.0
 var world_variant := KNIGHT
 var is_boss := false
+var toss_left := 0.0
+var toss_total := 1.0
+var toss_force := 0.0
+var toss_speed := 0.0
 enum { STAB, LOW_SWEEP, SHIELD_BASH, RUNE_BLADE }
 var attack_style := STAB
 var resolved_swings := 0
@@ -344,6 +348,8 @@ func begin_team_lift() -> bool:
 	return true
 
 func team_height() -> float:
+	if toss_left > 0.0:
+		return 96.0*toss_force*sin(clampf(1.0-toss_left/toss_total,0.0,1.0)*PI)
 	if team_lift_left <= 0.0:
 		return 0.0
 	var progress := clampf(1.0-team_lift_left/TEAM_LIFT_DURATION,0.0,1.0)
@@ -382,6 +388,14 @@ func _physics_process(dt: float) -> void:
 			clock = 0.0
 		_update_visual(dt)
 		_update_hud()
+		_request_visual_redraw()
+		return
+	if toss_left > 0.0:
+		toss_left = maxf(0.0,toss_left-dt)
+		position.x = clampf(position.x+toss_speed*dt,ground_min if world_variant!=GRYPHON else roam_min,ground_max if world_variant!=GRYPHON else roam_max)
+		toss_speed = move_toward(toss_speed,0.0,dt*220.0)
+		_update_hud()
+		_update_visual(dt)
 		_request_visual_redraw()
 		return
 	if arrival_left > 0.0:
@@ -456,6 +470,20 @@ func _step_power(dt: float) -> void:
 			return
 	_power_position = next
 	_power_remaining -= distance
+
+## Thrown by a power: airborne, helpless and pushed back. Bosses only flinch.
+func toss(force: float, direction: float) -> void:
+	if hp <= 0 or is_boss or elite or team_lift_left > 0.0 or arrival_left > 0.0:
+		return
+	toss_total = 0.38+0.34*force
+	toss_left = toss_total
+	toss_force = force
+	toss_speed = direction*150.0*force
+	mode = PURSUE
+	clock = 0.0
+	approach_speed = 0.0
+	_casting_feather = false
+	air_press = false
 
 func deflect_power(center: Vector2, radius: float) -> void:
 	if _power_remaining > 0.0 and _power_position.distance_to(center) <= radius:
@@ -901,6 +929,8 @@ func _update_visual(dt: float) -> void:
 		picture.position.x -= facing*7.0*clampf(flash/0.12,0.0,1.0)
 	if is_boss and not air:
 		picture.position.y += 9.0
+	if toss_left > 0.0:
+		lean -= facing*0.75*sin(clampf(1.0-toss_left/toss_total,0.0,1.0)*PI)
 	picture.rotation = lean
 	picture.scale = Vector2(-facing*art_scale*magnify.x,art_scale*magnify.y)
 	key_material.set_shader_parameter("grounded_pose",grounded_pose())

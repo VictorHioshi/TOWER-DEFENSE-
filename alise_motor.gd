@@ -67,6 +67,8 @@ func _ready() -> void:
 	power_fx = preload("res://alise_power_fx.gd").new()
 	get_parent().add_child.call_deferred(power_fx)
 	power_fx.bind(self)
+	power_fx.banner = preload("res://alise_skill_banner.gd").new()
+	add_child(power_fx.banner)
 	if is_instance_valid(crimson_skills):
 		crimson_skills.reticle_round.connect(_power_reticle)
 		crimson_skills.shield_guarded.connect(_power_shield)
@@ -179,6 +181,8 @@ func fire() -> void:
 		if opening:
 			combat_sound.cue(9)
 	bullet.reset_physics_interpolation()
+	if not bullet.dorsal_beam:
+		power_fx.muzzle(visual_muzzle,facing,weapon,shot_pitch)
 	if not bullet.dorsal_beam and weapon != 2:
 		power_fx.add(&"casquillo",muzzle+Vector2(-facing*16.0,-4.0),global_position+Vector2(0,48.0),facing)
 	if is_instance_valid(crimson_skills):

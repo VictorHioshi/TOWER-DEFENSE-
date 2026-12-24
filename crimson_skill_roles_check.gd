@@ -35,6 +35,7 @@ func go() -> void:
 	await ticks(61)
 	var hero = world.alise
 	var kit = hero.get_node("CrimsonSkills")
+	kit.might = 1.0 # Base numbers; the campaign multiplies them.
 	var hud = world.arena.get_node("HUD/CrimsonHUD")
 	var touch = world.arena.get_node("HUD/Touch")
 	var foes: Array = []

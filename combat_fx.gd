@@ -65,6 +65,9 @@ func impact(world_at: Vector2, direction: float, kind: int, damage_to_player: bo
 		shake_left = SHAKE_TIME if heavy else 0.13
 		shake_strength = maxf(shake_strength, 7.0 if heavy else (3.4 if kind == 0 else 2.2))
 		shake_direction = direction
+	var painter := get_tree().get_first_node_in_group(&"alise_power_fx") if is_inside_tree() else null
+	if is_instance_valid(painter):
+		painter.strike(world_at,direction,kind)
 	var color := Color("#ffa6ab") if damage_to_player else (Color("#ffb561") if heavy else Color("#e8c2ff"))
 	var velocities := PackedVector2Array()
 	var budget: int = 4 if is_instance_valid(render_profile) and render_profile.mobile_render_level >= 2 else SPARK_COUNT
@@ -96,6 +99,9 @@ func finisher(world_at: Vector2, direction: float) -> void:
 	shake_direction = direction
 	if is_instance_valid(camera):
 		camera.zoom *= 1.07
+	var painter := get_tree().get_first_node_in_group(&"alise_power_fx")
+	if is_instance_valid(painter):
+		painter.strike(world_at,direction,2,true)
 	if not impacts.is_empty():
 		var last: Dictionary = impacts.back()
 		if last.at.distance_squared_to(to_local(world_at)) < 64.0*64.0:
@@ -183,6 +189,8 @@ func _draw() -> void:
 		var t: float = 1.0 - elapsed / 0.27
 		var at: Vector2 = spark.at
 		var tint: Color = spark.color
+		if is_in_group(FX_GROUP) and get_tree().has_group(&"alise_power_fx"):
+			continue # Fire plates paint every contact now.
 		if elapsed < 0.075:
 			var core_alpha := (1.0 - elapsed / 0.075) * 0.88
 			draw_circle(at, spark.radius * 0.34 * t, Color(tint, core_alpha * 0.38), true, -1.0, true)

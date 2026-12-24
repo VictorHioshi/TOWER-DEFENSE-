@@ -499,23 +499,12 @@ func burst_at(at: Vector2,d: float) -> void:
 			var u := fposmod(ticks*1.5 + float(i)*0.2,1.0)
 			var spark := feet + Vector2(sin(ticks*2.0+i*2.2)*22.0, -6.0-u*(hover_lift+9.0))
 			draw_circle(spark,1.45,Color(GOLD,suspension*entry*sin(u*PI)*0.68),true,-1,true)
-	# Flames are attached to the hem, not an outline or floating strips.
-	var hot := entry * (1.0-air_flame*0.88)
-	if hot > 0.02:
-		for i in range(3):
-			var f := float(i)
-			var u := fposmod(ticks * (2.45 + f*0.26) + f*0.34,1.0)
-			var rise := sin(u*PI)
-			var root := at + Vector2((-11.0-f*6.3)*body_dir,24.0-f*4.0-hover_lift)
-			var flicker := sin(ticks*10.2+f*2.2)
-			var height := (27.0+f*6.0)*rise
-			var lean := (-15.0-f*6.0-speed*13.0)*body_dir
-			var width := (8.0-f*0.9)*rise
-			_burst_flame_tongue(root,height,lean,flicker,width,Color(EMBER,hot*rise*0.9))
-			_burst_flame_tongue(root,height*0.78,lean*0.69,flicker,width*0.64,Color(ORANGE,hot*rise*0.94))
-			_burst_flame_tongue(root,height*0.46,lean*0.44,flicker,width*0.28,Color(GOLD,hot*rise*0.90))
-	if air_flame > 0.001:
-		_draw_air_flames(at, body_dir, speed, entry * air_flame)
+	# Living fire behind her, leaning with speed and streaming in the air.
+	if is_instance_valid(player.power_fx):
+		var lean := -body_dir*(0.10+speed*0.20)*(1.0+air_flame*0.7)
+		var root := at+Vector2(-7.0*body_dir,44.0-hover_lift)
+		var tall := Vector2(168.0,226.0)
+		player.power_fx.hold(&"aura",player.power_fx.ERUPTION,to_global(root+Vector2(0,-tall.y*0.46).rotated(lean)),tall,lean,entry*0.80,true)
 	# The planted ring never travels up with her. It comes back as the
 	# cape fire settles after landing. A floor-height dash keeps its ring.
 	var dash_near_ground: bool = player.state == &"dash" and absf(_floor_y(feet.y + 50.0) - feet.y) < 24.0
@@ -884,9 +873,6 @@ func _draw() -> void:
 		_infernal_aura(at,facing)
 	burst_at(at, facing)
 	_draw_dorsal_channel()
-	var center := at + Vector2(0,-15-hover_lift)
-	if skills.shield_left > 0.0:
-		_guard_shell(center, skills.shield_left)
 	for fx in motifs:
 		draw_effect(fx,at)
 	_particle_ink()
@@ -898,18 +884,18 @@ func _draw_dorsal_channel() -> void:
 	var pose: Transform2D = skills.dorsal_cannon_pose(dorsal_facing)
 	var nozzle := to_local(pose * skills.DORSAL_ART.BARREL)
 	var strength := dorsal_ink
-	# Three soft-edged beam strips in one batched draw. The bright core
-	# remains lit; no projectile pulse recreates the attack presentation.
-	var points := PackedVector2Array()
-	var colors := PackedColorArray()
-	var indices := PackedInt32Array()
 	for i in range(2):
 		var side := -1.0 if i == 0 else 1.0
 		var tip := end+Vector2(dorsal_facing*(-3.0-i*7.0),side*2.0)
-		_append_channel(points,colors,indices,to_local(skills.cannon_nozzle(i,dorsal_facing)),tip,4.8,strength*0.78)
-	_append_channel(points,colors,indices,nozzle,end,12.0,strength)
-	if not indices.is_empty():
-		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),indices,points,colors)
+		_ray(StringName("rayo%d" % i),to_local(skills.cannon_nozzle(i,dorsal_facing)),tip,40.0,strength)
+	_ray(&"rayo_central",nozzle,end,92.0,strength)
+
+func _ray(key: StringName, a: Vector2, b: Vector2, girth: float, strength: float) -> void:
+	var way := b-a
+	if way.length() < 6.0 or not is_instance_valid(player.power_fx):
+		return
+	# The plate fades over its last tenth, so it reaches slightly past the hit.
+	player.power_fx.hold(key,player.power_fx.BEAM,to_global(a+way*0.53),Vector2(way.length()*1.10,girth),way.angle(),strength)
 
 func _append_channel(points: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
 		a: Vector2,b: Vector2,width: float,gain: float) -> void:
@@ -931,18 +917,6 @@ func _append_channel(points: PackedVector2Array, colors: PackedColorArray, indic
 
 
 func _draw_skill_status() -> void:
-	if skills.scorch_left > 0.0:
-		var floor_hub := to_local(skills.scorch_at+Vector2(0,51))
-		var gain := smoothstep(0.0,0.32,skills.scorch_left)
-		var radius: float = skills.SCORCH_RADIUS
-		ground_wave(floor_hub,radius,gain*_floor_decor(floor_hub,radius),2.3)
-		for i in range(3):
-			var wave := sin(ticks*11.0+float(i)*2.1)
-			var width := radius*0.64
-			var height := 32.0+wave*6.0
-			var base := floor_hub+Vector2(float(i-1)*width,0)
-			draw_texture_rect(BURN_MARK,Rect2(base-Vector2(width*0.5,height),Vector2(width,height)),
-				false,Color(1,1,1,gain*(0.72+0.15*wave)))
 	var target: Node2D = skills.marked_enemy()
 	if target == null:
 		return
@@ -961,6 +935,8 @@ func _draw_skill_status() -> void:
 	draw_string_outline(font,pos,label,HORIZONTAL_ALIGNMENT_LEFT,-1,11,4,Color("#281325",alpha))
 	draw_string(font,pos,label,HORIZONTAL_ALIGNMENT_LEFT,-1,11,Color(CORE,alpha))
 
+const REPAINTED: Array[StringName] = [&"reticula",&"reticula_tiro",&"ascuas",&"danza",&"danza_giro",&"ejecucion",&"escudo",&"escudo_impact",&"contra",&"embestida_contact"]
+
 func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 	var t: float = fx.time
 	var k: float = clampf(t / fx.life, 0.0, 1.0)
@@ -968,6 +944,8 @@ func draw_effect(fx: Dictionary, player_at: Vector2) -> void:
 	var a: Vector2 = fx.from
 	var b: Vector2 = fx.to
 	var d: float = fx.dir
+	if fx.id in REPAINTED:
+		return # Bookkeeping stays here; alise_power_fx.gd owns the picture.
 	match fx.id:
 		&"reticula":
 			_reticle_mark(fx,t)
@@ -1250,11 +1228,8 @@ func _draw_infernal_coat(at: Vector2, d: float, age: float) -> void:
 func _infernal_aura(at: Vector2, d: float) -> void:
 	var charge := smoothstep(0.0,0.19,skills.reload_left)
 	var chamber := _reload_chamber(at,d)
-	for i in range(3):
-		var roll := sin(ticks*13.0+float(i)*1.96)
-		var base := chamber+Vector2((float(i)*6.0-13.0)*d,3.5+roll*2.5)
-		var flame_tip := base+Vector2((10.0+roll*4.0)*d,-8.0-roll*4.0)
-		flame_ribbon(base,base+Vector2(4.0*d,-7.0),flame_tip,3.4,charge*(0.61+roll*.15))
+	if is_instance_valid(player.power_fx):
+		player.power_fx.hold(&"arma",player.power_fx.ERUPTION,to_global(chamber+Vector2(4.0*d,-13)),Vector2(46,52),0.0,charge*0.62)
 	draw_line(chamber+Vector2(-15.0*d,1.0),chamber+Vector2(16.0*d,1.0),Color(EMBER,charge*.69),2.35,true)
 	flare(chamber+Vector2(9.0*d,0.0),6.5+1.2*sin(ticks*15.0),charge*.66,ORANGE)
 	# Small, broken arm/cape rim distinguishes the sustained buff from a dry

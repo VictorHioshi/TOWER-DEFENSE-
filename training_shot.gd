@@ -19,6 +19,7 @@ var combo_source: Node
 var combo_serial := 0
 var combo_airborne := false
 var magazine_power := 1.0
+var _body: ColorRect
 var weapon_specialized := false
 var weapon_mastered := false
 var pierced_foe_id := 0
@@ -57,6 +58,13 @@ func _ready() -> void:
 	if dorsal_beam or burst_support:
 		hide() # Collision-only pulses; the single sustained beam owns all drawing.
 	_base_rifle_look = kind == 1 and not (is_instance_valid(skill_source) and skill_source.burst_left > 0.0)
+	var painter := get_tree().get_first_node_in_group(&"alise_power_fx")
+	if not (dorsal_beam or burst_support) and is_instance_valid(painter):
+		var golden := magazine_power > 1.0
+		var girth: Vector2 = Vector2(104,30) if phantom_cannon else Vector2(170,54) if crimson_enhanced else [Vector2(118,34),Vector2(104,24),Vector2(168,56)][kind]
+		_body = painter.round_plate(&"dorada" if golden or kind == 2 else &"carmesi",girth*(1.25 if infernal_round else 1.0),direction)
+		_body.scale = Vector2(direction*0.3,1.0)
+		add_child(_body)
 	if shot_pitch > 0.0:
 		_elevated_velocity = Vector2(direction*cos(shot_pitch),-sin(shot_pitch)) * (1500.0 if kind == 1 else 1150.0)
 
@@ -96,6 +104,7 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(fx) and fx.is_hitstopped():
 		return
 	visual_age += delta
+	_carry_body()
 	var drawing := not (dorsal_beam or burst_support)
 	if drawing and visual_age <= 0.095:
 		queue_redraw()
@@ -229,79 +238,12 @@ static func _segment_entry(actor: Node, a: Vector2, b: Vector2) -> float:
 	var distance_on_ray := maxf(0.0,(center-a).dot(ray.normalized()))
 	return distance_on_ray * distance_on_ray
 
-func _draw() -> void:
-	# These retain the existing damage, collision and pulse cadence. A
-	# single sustained presentation in CrimsonArt draws the beams.
-	if dorsal_beam or burst_support:
+## The burning round follows the lane; its wake opens over the first instants.
+func _carry_body() -> void:
+	if not is_instance_valid(_body):
 		return
-	var visual_rotation := 0.0
-	if shot_pitch > 0.0:
-		visual_rotation = atan2(_elevated_velocity.y,absf(_elevated_velocity.x)) * direction
-	draw_set_transform(visual_launch_offset * (1.0-smoothstep(0.0, 0.08, visual_age)),visual_rotation)
-	var tint := Color("#ffd257") if magazine_power > 1.0 else Color("#ff9a3d") if kind == 2 else Color("#ff4f5e")
-	if phantom_cannon:
-		var tail := _cannon_tangent
-		draw_line(-tail * 25.0, Vector2.ZERO, Color(1.0, 0.21, 0.14, 0.44), 6.5, true)
-		draw_line(-tail * 17.0, tail * 2.0, Color("#ff893c"), 3.1, true)
-		draw_line(-tail * 7.5, tail * 2.0, Color("#fff1b4"), 1.7, true)
-		draw_circle(Vector2.ZERO, 2.3, Color("#fff6cd"), true, -1.0, true)
-		return
-	if crimson_enhanced:
-		_draw_crimson_comet()
-		return
-	if infernal_round:
-		_draw_infernal_trail()
-		return
-	if _base_rifle_look:
-		RifleLook.draw_projectile(self,direction)
-		return
-	_draw_tracer(tint)
-
-## Tapered tracer: colored halo, saturated body and white-hot core. It grows
-## with the distance flown, so it never reaches behind the muzzle.
-func _draw_tracer(tint: Color) -> void:
-	var f := Vector2(direction,0.0)
-	var n := f.orthogonal()
-	var heavy := kind == 2
-	var width := 5.2 if heavy else 3.4
-	var tail := minf(92.0 if heavy else 62.0,maxf(10.0,visual_age*1150.0))
-	for layer: Vector3 in [Vector3(2.3,1.0,0.20),Vector3(1.0,0.82,0.85)]:
-		var w := width*layer.x
-		draw_colored_polygon(PackedVector2Array([-f*tail*layer.y,n*w-f*7.0,f*(7.0+w*0.5),-n*w-f*7.0]),Color(tint,layer.z))
-	draw_colored_polygon(PackedVector2Array([-f*tail*0.45,n*width*0.42-f*5.0,f*7.0,-n*width*0.42-f*5.0]),Color("#fffdf2"))
-
-
-func _draw_crimson_comet() -> void:
-	# The head, tapered wake and filaments align with the projectile's swept curve.
-	var f := _cannon_tangent
-	var n := f.orthogonal()
-	var curl := sin(cannon_travel * 0.096)
-	draw_colored_polygon(PackedVector2Array([f*8.0, -f*10.0+n*9.0,
-		-f*30.0+n*(5.5+curl*2.2),-f*62.0,-f*28.0-n*(6.5-curl*2.0),-f*11.0-n*8.4]),
-		Color(0.96,0.13,0.19,0.63))
-	draw_colored_polygon(PackedVector2Array([f*5.0,-f*10.0+n*5.3,
-		-f*27.0+n*3.2,-f*44.0,-f*20.0-n*5.1,-f*7.0-n*5.7]),Color("#ff893c"))
-	draw_line(-f*28.0, f*5.0, Color("#fff0c5"), 2.4, true)
-	for face in [-1.0,1.0]:
-		var edge: float = face*(7.1+curl*2.2)
-		draw_polyline(PackedVector2Array([f*4.0+n*edge*0.35, -f*11.0+n*edge,
-			-f*40.0+n*edge*0.67]), Color(1.0,0.64,0.29,0.78), 1.55, true)
-	draw_circle(f*1.8, 3.7, Color("#fff6dc"), true, -1.0, true)
-
-
-func _draw_infernal_trail() -> void:
-	# Trail length is cosmetic and never reaches behind the actual muzzle.
-	var width: float = [4.1, 3.3, 6.1][kind]
-	var span: float = [73.0, 104.0, 88.0][kind]
-	var tail := minf(span, infernal_distance)
-	var f := Vector2(direction, 0.0)
-	var n := f.orthogonal()
-	var pulse := sin(infernal_distance * 0.10)
-	if tail > 3.0:
-		draw_line(-f*tail, f*5.0, Color(0.98,0.10,0.18,0.30), width*3.65, true)
-		draw_colored_polygon(PackedVector2Array([-f*tail, -f*(tail*0.52)+n*(width*(0.31+pulse*0.16)),
-			-f*9.0+n*width, f*7.0, -f*8.0-n*width*0.92, -f*(tail*0.55)-n*width*(0.45-pulse*0.11)]),
-			Color(1.0,0.25,0.13,0.88))
-		draw_line(-f*tail*0.78, f*5.0, Color("#ff9f35"), width*0.64, true)
-		draw_line(-f*tail*0.37, f*5.0, Color("#fff0b2"), width*0.31, true)
-	draw_circle(f*3.2,width*0.57,Color("#fff3d4"),true,-1,true)
+	var way := _cannon_tangent if _follows_nozzle else _elevated_velocity.normalized() if shot_pitch > 0.0 else Vector2(direction,0.0)
+	var settle := visual_launch_offset*(1.0-smoothstep(0.0,0.08,visual_age))
+	_body.position = settle-_body.pivot_offset
+	_body.scale = Vector2(lerpf(0.3,1.0,smoothstep(0.0,0.07,visual_age)),1.0)
+	_body.rotation = way.angle()
