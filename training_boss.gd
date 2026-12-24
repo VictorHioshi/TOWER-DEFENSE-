@@ -68,6 +68,9 @@ func _ready() -> void:
 	boss_label.add_theme_font_size_override("font_size",14)
 	boss_label.add_theme_color_override("font_color",Color("#ffd8a9"))
 	boss_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for caption: Label in [hud,boss_label]:
+		caption.add_theme_constant_override("outline_size",5)
+		caption.add_theme_color_override("font_outline_color",Color("#151121"))
 	layer.add_child(boss_label)
 	get_viewport().size_changed.connect(_place_hud)
 	_place_hud()

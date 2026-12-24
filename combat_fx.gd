@@ -20,6 +20,7 @@ var trail: Array[Dictionary] = []
 var impacts: Array[Dictionary] = []
 var rng := RandomNumberGenerator.new()
 var previous_dash_at := Vector2.INF
+var hit_counter: CanvasLayer
 @onready var render_profile: Node = get_node_or_null("/root/VFXManager")
 
 func _ready() -> void:
@@ -27,6 +28,8 @@ func _ready() -> void:
 	process_physics_priority = -25
 	z_index = 3
 	rng.randomize()
+	hit_counter = preload("res://hit_counter.gd").new()
+	add_child(hit_counter)
 
 func set_camera(value: Camera2D) -> void:
 	camera = value
@@ -45,6 +48,10 @@ func shot_shake(direction: float, amount: float) -> void:
 
 func impact(world_at: Vector2, direction: float, kind: int, damage_to_player: bool = false, steady_ray: bool = false) -> void:
 	confirmed_hits += 1
+	if damage_to_player:
+		hit_counter.clear()
+	else:
+		hit_counter.register()
 	var heavy := kind == 2
 	hitstop_left = maxf(hitstop_left, 0.059 if heavy else (0.038 if kind == 0 else 0.025))
 	if steady_ray:
@@ -76,13 +83,39 @@ func impact(world_at: Vector2, direction: float, kind: int, damage_to_player: bo
 		velocities.append(velocity + Vector2(direction * 95.0, -30.0))
 	while impacts.size() >= limit:
 		impacts.pop_front()
-	impacts.append({"at": local_at, "life": 0.27, "color": color, "rays": velocities, "radius": 42.0 if heavy else 30.0, "steady":steady_ray})
+	impacts.append({"at": local_at, "life": 0.27, "color": color, "rays": velocities, "radius": 42.0 if heavy else 30.0, "steady":steady_ray,
+		"star": 0.0 if steady_ray else (66.0 if heavy else 44.0), "tilt": rng.randf_range(-0.42,0.42)})
 	queue_redraw()
+
+## Confirmed third link of the route: longer freeze, a big star and a camera
+## punch. The camera's own smoothing eases the zoom back; offset is untouched.
+func finisher(world_at: Vector2, direction: float) -> void:
+	hitstop_left = maxf(hitstop_left,0.11)
+	shake_left = SHAKE_TIME
+	shake_strength = maxf(shake_strength,11.0)
+	shake_direction = direction
+	if is_instance_valid(camera):
+		camera.zoom *= 1.07
+	if not impacts.is_empty():
+		var last: Dictionary = impacts.back()
+		if last.at.distance_squared_to(to_local(world_at)) < 64.0*64.0:
+			last.star = 118.0
+			last.radius = 74.0
+			last.color = Color("#ff5a55")
+	queue_redraw()
+
+func _spike(at: Vector2, angle: float, reach: float, girth: float, tint: Color) -> void:
+	if girth < 0.35 or reach < 1.0:
+		return # Too thin to triangulate, and invisible anyway.
+	var f := Vector2.from_angle(angle)
+	var n := f.orthogonal()*girth
+	draw_colored_polygon(PackedVector2Array([at-f*reach,at-n,at+f*reach,at+n]),tint)
 
 func precision_contact(enemy: CanvasItem, at: Vector2, direction: float, amount: int, index: int, final: bool, critical: bool = false) -> void:
 	if amount <= 0:
 		return
 	confirmed_hits += 1
+	hit_counter.register()
 	var presenter := get_node_or_null("/root/VFXManager")
 	if is_instance_valid(presenter):
 		presenter.flash_enemy(enemy, 1.0 if final else 0.42)
@@ -155,6 +188,16 @@ func _draw() -> void:
 			draw_circle(at, spark.radius * 0.34 * t, Color(tint, core_alpha * 0.38), true, -1.0, true)
 			draw_circle(at, spark.radius * 0.15 * t, Color(1,1,0.94,core_alpha), true, -1.0, true)
 		draw_arc(at, lerpf(8.0, spark.radius, 1.0 - t), 0, TAU, 18, Color(tint, t * t * 0.72), 1.6, true)
+		var star: float = spark.get("star",0.0)
+		if star > 0.0 and elapsed < 0.15:
+			# A long slash and a short cross: reads as a hit even on a phone.
+			var q := 1.0-elapsed/0.15
+			var stretch := lerpf(1.15,0.55,q)
+			var tilt: float = spark.tilt
+			_spike(at,tilt,star*stretch,star*0.13*q,Color(tint,q*0.80))
+			_spike(at,tilt+PI*0.5,star*0.52*stretch,star*0.10*q,Color(tint,q*0.80))
+			_spike(at,tilt,star*0.72*stretch,star*0.055*q,Color(1,1,0.95,q))
+			_spike(at,tilt+PI*0.5,star*0.34*stretch,star*0.045*q,Color(1,1,0.95,q))
 		for velocity: Vector2 in spark.rays:
 			var tip := at + velocity * elapsed + Vector2(0, 265.0 * elapsed * elapsed)
 			var tail := tip - velocity.normalized() * (4.0 + 15.0 * t)

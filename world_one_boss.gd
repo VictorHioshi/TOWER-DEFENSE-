@@ -768,7 +768,7 @@ func _lance_forecast(on: CanvasItem,basis: Transform2D,t: float,foreground: bool
 
 func _place_hud() -> void:
 	super._place_hud()
-	boss_label.position.y = 71.0
+	boss_label.position.y = 78.0
 
 func _update_hud() -> void:
 	if not is_instance_valid(hud) or (not hud.visible and not boss_label.visible):
@@ -855,11 +855,14 @@ func _update_visual(dt: float) -> void:
 	var footwork := sin(stride*TAU*2.0)*3.0 if moving and not air else 0.0
 	var lunge := facing*14.0*sin(clampf(clock/0.24,0.0,1.0)*PI) if mode==SLAM_RECOVER else 0.0
 	picture.position = Vector2(x_bias+lunge,-(75.0 if air else 78.0 if world_variant==ARMORED else 69.0)*fit-flight_height-team_height()+footwork)
+	# Short drawn recoil on each confirmed hit. Hitboxes and position stay put.
+	if hp > 0:
+		picture.position.x -= facing*7.0*clampf(flash/0.12,0.0,1.0)
 	picture.rotation = lean
 	picture.scale = Vector2(-facing*art_scale*magnify.x,art_scale*magnify.y)
 	key_material.set_shader_parameter("grounded_pose",grounded_pose())
 	key_material.set_shader_parameter("flight_pose",flight_pose())
-	key_material.set_shader_parameter("flash_amount",clampf(flash*4.2,0.0,0.60))
+	key_material.set_shader_parameter("flash_amount",0.62*pow(clampf(flash/0.12,0.0,1.0),2.2))
 
 func grounded_pose() -> Vector4:
 	if world_variant == GRYPHON:

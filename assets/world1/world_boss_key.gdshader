@@ -51,8 +51,8 @@ void vertex() {
 
 void fragment() {
 	vec2 art_uv = UV;
-	vec4 texel = texture(TEXTURE, art_uv, 0.38);
-	float key = texture(silhouette, art_uv).r;
+	vec4 texel = texture(TEXTURE, art_uv, -0.45);
+	float key = texture(silhouette, art_uv, -0.45).r;
 	vec3 cleaned = clamp((texel.rgb - backdrop * (1.0 - key)) / max(0.12, key), vec3(0.0), vec3(1.0));
 	COLOR = vec4(mix(cleaned, vec3(1.0, 0.95, 0.76), flash_amount) * paint.rgb, texel.a * paint.a * key);
 }

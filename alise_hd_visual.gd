@@ -849,5 +849,7 @@ func _draw() -> void:
 		for sign_y in [-1.0,1.0]:
 			draw_line(at, at+dir*12.0*power+n*sign_y*11.0*life,Color(1.0,0.76,0.47,life*0.61),2.1,true)
 	draw_circle(at, 11.0*power*life, Color(1.0, 0.37, 0.13, life * 0.29), true, -1.0, true)
-	draw_colored_polygon(PackedVector2Array([at + n*5.0, at + dir * (27.0 * power), at - n*5.0, at - dir * 4.0]), Color(1, 0.75, 0.42, life))
-	draw_line(at, at + dir * 14.0*power, Color(1.0, 0.96, 0.79, life), 2.4, true)
+	draw_colored_polygon(PackedVector2Array([at + n*5.0, at + dir * (36.0 * power), at - n*5.0, at - dir * 4.0]), Color(1, 0.75, 0.42, life))
+	for side: float in [-1.0,1.0]:
+		draw_colored_polygon(PackedVector2Array([at-dir*2.0,at+(dir*0.62+n*side).normalized()*19.0*power*life+dir*3.0,at+dir*8.0]),Color(1.0,0.55,0.25,life*0.85))
+	draw_line(at, at + dir * 20.0*power, Color(1.0, 0.96, 0.79, life), 3.2, true)

@@ -343,4 +343,5 @@ func _draw_glyph(action: StringName, p: Vector2, tone: Color) -> void:
 
 func _centered(font: Font, center: Vector2, label: String, size: int, color: Color) -> void:
 	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	draw_string_outline(font, center - Vector2(width * 0.5, 0.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 4, Color(0.08,0.06,0.12,color.a*0.85))
 	draw_string(font, center - Vector2(width * 0.5, 0.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)

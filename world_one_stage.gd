@@ -14,6 +14,8 @@ shader_type canvas_item;
 render_mode unshaded;
 uniform vec2 edge_extension;
 uniform float art_height;
+// Pushes the painting behind the fighters: calmer color, cooler and darker.
+uniform float depth_grade = 1.0;
 void vertex() {
 	VERTEX.y -= art_height * mix(edge_extension.x, -edge_extension.y, UV.y);
 }
@@ -42,6 +44,9 @@ void fragment() {
 	} else {
 		COLOR = texture(TEXTURE,art_uv);
 	}
+	float luma = dot(COLOR.rgb,vec3(0.299,0.587,0.114));
+	vec3 calm = mix(vec3(luma),COLOR.rgb,0.80) * vec3(0.66,0.66,0.78);
+	COLOR.rgb = mix(COLOR.rgb,calm,depth_grade);
 
 }
 """

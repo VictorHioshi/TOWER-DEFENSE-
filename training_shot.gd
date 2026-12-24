@@ -94,7 +94,7 @@ func _physics_process(delta: float) -> void:
 		return
 	visual_age += delta
 	var drawing := not (dorsal_beam or burst_support)
-	if drawing and visual_age <= 0.095 and not visual_launch_offset.is_zero_approx():
+	if drawing and visual_age <= 0.095:
 		queue_redraw()
 	var previous := global_position
 	if _follows_nozzle:
@@ -183,6 +183,8 @@ func _physics_process(delta: float) -> void:
 				boss.break_armor_from_opening()
 			if is_instance_valid(fx) and not second:
 				fx.impact(impact_at,direction,kind,false,dorsal_beam)
+				if finisher:
+					fx.finisher(impact_at,direction) # After impact(): it enlarges that spark.
 			if is_instance_valid(presenter):
 				presenter.flash_enemy(boss,0.45 if second else 1.0)
 				presenter.damage_number(impact_at+Vector2(0,-31),dealt,(kind == 2 or _critical) and not second,_critical,damage_kind == &"fire")
@@ -250,8 +252,20 @@ func _draw() -> void:
 	if _base_rifle_look:
 		RifleLook.draw_projectile(self,direction)
 		return
-	draw_line(Vector2.ZERO,Vector2(-direction*(28.0 if kind == 2 else 16.0),0),tint,5.0 if kind == 2 else 2.5,true)
-	draw_circle(Vector2.ZERO,3.0,tint)
+	_draw_tracer(tint)
+
+## Tapered tracer: colored halo, saturated body and white-hot core. It grows
+## with the distance flown, so it never reaches behind the muzzle.
+func _draw_tracer(tint: Color) -> void:
+	var f := Vector2(direction,0.0)
+	var n := f.orthogonal()
+	var heavy := kind == 2
+	var width := 5.2 if heavy else 3.4
+	var tail := minf(92.0 if heavy else 62.0,maxf(10.0,visual_age*1150.0))
+	for layer: Vector3 in [Vector3(2.3,1.0,0.20),Vector3(1.0,0.82,0.85)]:
+		var w := width*layer.x
+		draw_colored_polygon(PackedVector2Array([-f*tail*layer.y,n*w-f*7.0,f*(7.0+w*0.5),-n*w-f*7.0]),Color(tint,layer.z))
+	draw_colored_polygon(PackedVector2Array([-f*tail*0.45,n*width*0.42-f*5.0,f*7.0,-n*width*0.42-f*5.0]),Color("#fffdf2"))
 
 
 func _draw_crimson_comet() -> void:
