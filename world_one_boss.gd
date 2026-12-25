@@ -67,7 +67,17 @@ const SEGADORA_REACH := 86.0
 const SEGADORA_DAMAGE := 12
 const SEGADORA_RECOVERY := 1.13
 const SEGADORA_INK := Color("#83e0cd")
-const VITALITY := [350, 350, 500, 350, 350, 145, 150]
+const VERDUGO := 7
+const VERDUGO_IDLE := preload("res://assets/world1/verdugo/verdugo_idle.png")
+const VERDUGO_ATTACK := preload("res://assets/world1/verdugo/verdugo_attack.png")
+const VERDUGO_ANCHOR := Vector2(470,760)
+const VERDUGO_SCALE := 0.21
+const VERDUGO_WARNING := 1.28
+const VERDUGO_REACH := 104.0
+const VERDUGO_DAMAGE := 23
+const VERDUGO_RECOVERY := 1.64
+const VERDUGO_INK := Color("#ef84a4")
+const VITALITY := [350, 350, 500, 350, 350, 145, 150, 420]
 const ARMOR_INK := Color("#ffa267")
 const GUARD_WARNING := 0.83
 const GUARD_REACH := 129.0
@@ -127,6 +137,7 @@ var centinela_picture: Sprite2D
 var pantera_picture: Sprite2D
 var arquera_picture: Sprite2D
 var segadora_picture: Sprite2D
+var verdugo_picture: Sprite2D
 var key_material: ShaderMaterial
 var flight_height := 0.0
 var team_lift_left := 0.0
@@ -158,8 +169,8 @@ var _casting_feather := false
 var _power_impact_left := 0.0
 
 func configure_world_variant(variant: int, vitality := 0, special := false) -> void:
-	world_variant = clampi(variant,KNIGHT,SEGADORA)
-	elite = special and world_variant == ARMORED
+	world_variant = clampi(variant,KNIGHT,VERDUGO)
+	elite = world_variant==VERDUGO or (special and world_variant == ARMORED)
 	wave_participant = false
 	wave_order = -1
 	air_rank = 0
@@ -240,6 +251,7 @@ func encounter_role() -> StringName:
 
 func variant_name() -> String:
 	if is_boss: return "GRIFO ALFA" if world_variant == GRYPHON else "CAPITÁN DE MARFIL"
+	if world_variant == VERDUGO: return "VERDUGO DEL PUENTE"
 	if elite: return "CENTINELA DE MARFIL"
 	if world_variant == CENTINELA: return "CENTINELA DEL ALBA"
 	if world_variant == PANTERA: return "PANTERA SOLAR"
@@ -254,6 +266,7 @@ func _lance_windup() -> float:
 	return _style_windup()*_tempo()
 
 func _style_windup() -> float:
+	if world_variant==VERDUGO: return VERDUGO_WARNING
 	if world_variant == SEGADORA: return SEGADORA_WARNING
 	if world_variant == ARQUERA: return ARQUERA_WARNING
 	if world_variant == CENTINELA:
@@ -270,6 +283,7 @@ func _lance_reach() -> float:
 	return _style_reach()*(1.22 if is_boss else 1.0)
 
 func _style_reach() -> float:
+	if world_variant==VERDUGO: return VERDUGO_REACH
 	if world_variant == SEGADORA: return SEGADORA_REACH
 	if world_variant == PANTERA:
 		return PANTERA_START_REACH
@@ -395,6 +409,23 @@ func _request_visual_redraw() -> void:
 
 
 func _install_portrait() -> void:
+	if is_instance_valid(verdugo_picture): verdugo_picture.hide()
+	if world_variant==VERDUGO:
+		picture.hide()
+		if is_instance_valid(segadora_picture): segadora_picture.hide()
+		if is_instance_valid(arquera_picture): arquera_picture.hide()
+		if is_instance_valid(pantera_picture): pantera_picture.hide()
+		if is_instance_valid(centinela_picture): centinela_picture.hide()
+		if not is_instance_valid(verdugo_picture):
+			verdugo_picture=Sprite2D.new()
+			verdugo_picture.name="VerdugoDelPuente"
+			verdugo_picture.centered=false
+			verdugo_picture.offset=-VERDUGO_ANCHOR
+			verdugo_picture.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			add_child(verdugo_picture)
+		verdugo_picture.texture=VERDUGO_IDLE
+		verdugo_picture.show()
+		return
 	if is_instance_valid(segadora_picture): segadora_picture.hide()
 	if world_variant == SEGADORA:
 		picture.hide()
@@ -537,7 +568,9 @@ func _physics_process(dt: float) -> void:
 		_request_visual_redraw()
 		return
 	var dx: float = player.global_position.x-global_position.x
-	if world_variant == SEGADORA:
+	if world_variant==VERDUGO:
+		_verdugo_step(dt,dx)
+	elif world_variant == SEGADORA:
 		_segadora_step(dt,dx)
 	elif world_variant == ARQUERA:
 		_arquera_step(dt,dx)
@@ -744,6 +777,36 @@ func _arquera_step(dt: float, dx: float) -> void:
 
 # A warned ambush followed by a committed low sweep. No inherited rune,
 # shield, or tracking of the player after the direction is locked.
+# The elite telegraphs the sword above its head, then commits to one
+# heavy frontal strike. Direction is locked for the entire windup.
+func _verdugo_step(dt:float,dx:float)->void:
+	match mode:
+		PURSUE:
+			facing=signf(dx) if absf(dx)>1.0 else facing
+			if absf(dx)<=VERDUGO_REACH*0.82 and _in_lance_height() and _has_attack_slot():
+				approach_speed=0.0
+				mode=SLAM_READY
+				clock=0.0
+			else:
+				var desired:=facing*74.0 if absf(dx)>VERDUGO_REACH*0.75 else 0.0
+				approach_speed=move_toward(approach_speed,desired,dt*380.0)
+				var before:=position.x
+				position.x=clampf(position.x+approach_speed*dt,ground_min,ground_max)
+				moving=absf(position.x-before)>0.01
+		SLAM_READY:
+			if clock>=VERDUGO_WARNING:
+				var along:=dx*facing
+				if along>=-12.0 and along<=VERDUGO_REACH and _in_lance_height():
+					player.receive_hit(VERDUGO_DAMAGE,global_position+Vector2(facing*45,-48))
+				resolved_swings+=1
+				mode=SLAM_RECOVER
+				clock=0.0
+				_wave_after_attack()
+		SLAM_RECOVER:
+			if clock>=VERDUGO_RECOVERY:
+				mode=PURSUE
+				clock=0.0
+
 func _segadora_step(dt:float,dx:float)->void:
 	match mode:
 		PURSUE:
@@ -976,6 +1039,8 @@ func _gryphon_dive() -> void:
 		clock = 0.0
 
 func projectile_hitbox() -> Rect2:
+	if world_variant==VERDUGO:
+		return Rect2(global_position+Vector2(-37,-140-team_height()),Vector2(74,139))
 	if world_variant == SEGADORA:
 		return Rect2(global_position+Vector2(-27,-114-team_height()),Vector2(54,113))
 	if world_variant == ARQUERA:
@@ -1189,6 +1254,9 @@ func _update_hud() -> void:
 		if attack_style == RUNE_BLADE:
 			cue = "FLECHA DE BRUMA  ·  CAMBIA DE ALTURA" if world_variant==ARQUERA else "FILO RÚNICO  ·  SALTA O ESQUIVA"
 			color = _power_color()
+		elif world_variant == VERDUGO:
+			cue = "TAJO DEL VERDUGO  ·  SALTA O RETROCEDE"
+			color=VERDUGO_INK
 		elif world_variant == SEGADORA:
 			cue = "BARRIDO DE CAMPANAS  ·  SALTA O RETROCEDE"
 			color = SEGADORA_INK
@@ -1214,6 +1282,9 @@ func _update_hud() -> void:
 
 func _update_visual(dt: float) -> void:
 	if not is_instance_valid(picture):
+		return
+	if world_variant==VERDUGO:
+		_update_verdugo_visual()
 		return
 	if world_variant == SEGADORA:
 		_update_segadora_visual()
@@ -1299,6 +1370,15 @@ func _update_centinela_visual() -> void:
 		Vector2(0.0,CENTINELA_SCALE),Vector2(0.0,-team_height()))
 	centinela_picture.modulate = Color(1.0,1.0,1.0,maxf(0.27,1.0-clock*0.58)) if hp<=0 else Color.WHITE
 
+func _update_verdugo_visual() -> void:
+	if not is_instance_valid(verdugo_picture): return
+	# Original raised blade is the windup; original lowered blade is the
+	# follow-through. No invented third image.
+	var pose := VERDUGO_ATTACK if hp>0 and mode==SLAM_READY else VERDUGO_IDLE
+	if verdugo_picture.texture!=pose: verdugo_picture.texture=pose
+	verdugo_picture.transform=Transform2D(Vector2(-facing*VERDUGO_SCALE,0),Vector2(0,VERDUGO_SCALE),Vector2(0,-team_height()))
+	verdugo_picture.modulate=Color(1,1,1,maxf(0.27,1.0-clock*0.58)) if hp<=0 else Color.WHITE
+
 func _update_segadora_visual() -> void:
 	if not is_instance_valid(segadora_picture): return
 	var pose := SEGADORA_ATTACK if hp>0 and mode==SLAM_RECOVER and clock<0.46 else SEGADORA_IDLE
@@ -1374,6 +1454,13 @@ func flight_pose() -> Vector4:
 	return Vector4(flap*0.43,-opposite*0.49,0.14*flap,0.24*opposite)
 
 func _power_silhouettes() -> void:
+	if world_variant==VERDUGO:
+		if hp>0 and mode==SLAM_RECOVER and clock<0.38:
+			var t:=clock/0.38
+			var a:=PI if facing<0 else 0.0
+			draw_arc(Vector2(0,-42),VERDUGO_REACH*0.93,a-1.12,a+1.12,30,Color(VERDUGO_INK,0.95*(1-t)),8.0*(1-t)+1.0,true)
+			draw_arc(Vector2(0,-42),VERDUGO_REACH*0.89,a-1.1,a+1.1,28,Color("#ffd7e2",0.8*(1-t)),2.2,true)
+		return
 	if world_variant==SEGADORA:
 		if arrival_left>0:
 			var t:=1.0-arrival_left/SEGADORA_ARRIVAL
@@ -1434,7 +1521,7 @@ func _draw() -> void:
 		draw_forecast_on(self,Transform2D.IDENTITY)
 		_power_silhouettes()
 		_draw_power()
-		var y := (-168.0 if world_variant==GRYPHON else -171.0 if world_variant==SEGADORA else -165.0 if world_variant==ARQUERA else -144.0)*_body_art_scale()-flight_height-team_height()
+		var y := (-168.0 if world_variant==GRYPHON else -185.0 if world_variant==VERDUGO else -171.0 if world_variant==SEGADORA else -165.0 if world_variant==ARQUERA else -144.0)*_body_art_scale()-flight_height-team_height()
 		var tint := ELITE_INK if elite else AIR_INK if world_variant==GRYPHON else GOLD_ART
 		var half := 62.0 if is_boss else 24.0
 		draw_rect(Rect2(-half,y,half*2.0,7.0 if is_boss else 5.0),Color("#131426"))

@@ -18,7 +18,7 @@ func verify()->void:
 	world.play_map(3);await ticks(10)
 	var hero=world.alise
 	hero.set_physics_process(false)
-	ck(world.roaming_patrol.size()==4 and world.roaming_patrol[2].variant==6 and world.roaming_patrol[2].hp==150,"third real patrol")
+	ck(world.roaming_patrol.size()==5 and world.roaming_patrol[2].variant==6 and world.roaming_patrol[2].hp==150,"third real patrol")
 	hero.position.x=world.roaming_patrol[2].x-280
 	await ticks(10)
 	for row in world.live_foes:

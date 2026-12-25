@@ -88,7 +88,7 @@ func verify() -> void:
 		await ticks(35)
 		check(world.alise.is_on_floor() and world.seals.size() == 3 and not world.gate.unlocked, "traversal stage has floor, seals and exit")
 		var patrol: Array = world.roaming_patrol
-		check(patrol.size()==(3 if i==2 else 4),"traversal retains 3/4 members")
+		check(patrol.size()==(3 if i==2 else 5 if i==3 else 4),"traversal retains originals and adds the 1-3 elite")
 		check(get_nodes_in_group("training_boss").size()<=2,"only awake esbirros may intercept targeting")
 		world.alise.set_physics_process(false)
 		for seal in world.seals:
@@ -100,7 +100,7 @@ func verify() -> void:
 			world.alise.position = Vector2(encounter.x-220,world.gate.position.y-50)
 			await ticks(3)
 			var foe = world.live_foes[0].node
-			check(foe.encounter_role()==&"esbirro" and foe.hp==encounter.hp and foe.world_variant==encounter.variant
+			check(foe.encounter_role()==(&"especial" if encounter.variant==7 else &"esbirro") and foe.hp==encounter.hp and foe.world_variant==encounter.variant
 				and get_nodes_in_group("training_boss").size()<=2,"proximity activates correct esbirros, up to two")
 			foe.accept_damage(10_000)
 			await ticks(28)

@@ -41,7 +41,7 @@ const REINFORCEMENTS := [
 # [position fraction, fighter variant, HP]; each fight is a regular esbirro.
 const TRAVERSAL_PATROLS := {
 	2:[[0.21,0,115],[0.49,1,130],[0.76,5,145]],
-	3:[[0.17,1,125],[0.38,0,140],[0.61,6,150],[0.83,2,180]],
+	3:[[0.17,1,125],[0.38,0,140],[0.61,6,150],[0.83,2,180],[0.94,7,420]],
 	4:[[0.17,0,140],[0.39,1,150],[0.62,2,175],[0.84,1,190]]
 }
 # One boss closes 1-2 and 1-3 once every seal and patrol is done.
