@@ -29,7 +29,23 @@ const CENTINELA_REACH := 108.0
 const CENTINELA_RECOVERY := 0.94
 const CENTINELA_DAMAGE := 11
 const CENTINELA_STRIKE_POSE := 0.28
-const VITALITY := [350, 350, 500, 350]
+# Pantera Solar #025 is the second independently authored esbirro.
+const PANTERA := 4
+const PANTERA_IDLE := preload("res://assets/world1/pantera/pantera_idle.png")
+const PANTERA_ATTACK := preload("res://assets/world1/pantera/pantera_attack.png")
+const PANTERA_ANCHOR := Vector2(330.0,720.0)
+const PANTERA_SCALE := 0.20
+const PANTERA_WARNING := 0.66
+const PANTERA_LEAP_DURATION := 0.46
+const PANTERA_RECOVERY := 0.82
+const PANTERA_START_REACH := 154.0
+const PANTERA_MAX_TRAVEL := 140.0
+const PANTERA_APEX := 54.0
+const PANTERA_CLAW_REACH := 39.0
+const PANTERA_CLAW_RADIUS := 14.0
+const PANTERA_DAMAGE := 10
+const PANTERA_INK := Color("#ffc36d")
+const VITALITY := [350, 350, 500, 350, 350]
 const ARMOR_INK := Color("#ffa267")
 const GUARD_WARNING := 0.83
 const GUARD_REACH := 129.0
@@ -86,6 +102,7 @@ var _visual_previous_hp := -1
 @onready var render_profile: Node = get_node_or_null("/root/VFXManager")
 var picture: MeshInstance2D
 var centinela_picture: Sprite2D
+var pantera_picture: Sprite2D
 var key_material: ShaderMaterial
 var flight_height := 0.0
 var team_lift_left := 0.0
@@ -117,7 +134,7 @@ var _casting_feather := false
 var _power_impact_left := 0.0
 
 func configure_world_variant(variant: int, vitality := 0, special := false) -> void:
-	world_variant = clampi(variant,KNIGHT,CENTINELA)
+	world_variant = clampi(variant,KNIGHT,PANTERA)
 	elite = special and world_variant == ARMORED
 	wave_participant = false
 	wave_order = -1
@@ -201,6 +218,7 @@ func variant_name() -> String:
 	if is_boss: return "GRIFO ALFA" if world_variant == GRYPHON else "CAPITÁN DE MARFIL"
 	if elite: return "CENTINELA DE MARFIL"
 	if world_variant == CENTINELA: return "CENTINELA DEL ALBA"
+	if world_variant == PANTERA: return "PANTERA SOLAR"
 	match world_variant:
 		GRYPHON: return "GRIFO DE ZAFIRO"
 		ARMORED: return "GUARDIA ACORAZADO"
@@ -224,6 +242,8 @@ func _lance_reach() -> float:
 	return _style_reach()*(1.22 if is_boss else 1.0)
 
 func _style_reach() -> float:
+	if world_variant == PANTERA:
+		return PANTERA_START_REACH
 	if world_variant == CENTINELA:
 		return CENTINELA_REACH
 	if attack_style == SHIELD_BASH:
@@ -346,6 +366,22 @@ func _request_visual_redraw() -> void:
 
 
 func _install_portrait() -> void:
+	if is_instance_valid(pantera_picture):
+		pantera_picture.hide()
+	if world_variant == PANTERA:
+		picture.hide()
+		if is_instance_valid(centinela_picture):
+			centinela_picture.hide()
+		if not is_instance_valid(pantera_picture):
+			pantera_picture = Sprite2D.new()
+			pantera_picture.name = "PanteraSolar"
+			pantera_picture.centered = false
+			pantera_picture.offset = -PANTERA_ANCHOR
+			pantera_picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			add_child(pantera_picture)
+		pantera_picture.texture = PANTERA_IDLE
+		pantera_picture.show()
+		return
 	if world_variant == CENTINELA:
 		picture.hide()
 		if not is_instance_valid(centinela_picture):
@@ -392,6 +428,8 @@ func team_height() -> float:
 func _physics_process(dt: float) -> void:
 	# Campaign controller advances after defeat; don't auto-respawn the practice boss.
 	if hp <= 0:
+		if world_variant == PANTERA:
+			flight_height = move_toward(flight_height,0.0,dt*260.0)
 		team_lift_left = maxf(0.0,team_lift_left-dt)
 		_power_remaining = 0.0
 		_power_impact_left = 0.0
@@ -438,7 +476,9 @@ func _physics_process(dt: float) -> void:
 		_request_visual_redraw()
 		return
 	var dx: float = player.global_position.x-global_position.x
-	if world_variant != GRYPHON:
+	if world_variant == PANTERA:
+		_pantera_step(dt,dx)
+	elif world_variant != GRYPHON:
 		_lancer_step(dt,dx)
 	else:
 		_gryphon_step(dt,dx)
@@ -509,6 +549,8 @@ func _step_power(dt: float) -> void:
 func toss(force: float, direction: float) -> void:
 	if hp <= 0 or is_boss or elite or team_lift_left > 0.0 or arrival_left > 0.0:
 		return
+	if world_variant == PANTERA:
+		flight_height = 0.0
 	toss_total = 0.38+0.34*force
 	toss_left = toss_total
 	toss_force = force
@@ -649,6 +691,69 @@ func _lancer_step(dt: float, dx: float) -> void:
 				attack_style = STAB
 				clock = 0.0
 
+# Pantera sprints on the existing ground lane and locks a short arc before
+# jumping. The drawn claw location and the swept capsule test share one arc.
+func _pantera_step(dt: float, dx: float) -> void:
+	match mode:
+		PURSUE:
+			flight_height = 0.0
+			facing = signf(dx) if absf(dx)>1.0 else facing
+			var slot := _formation_slot(dx,false) if wave_participant else Vector2i.ZERO
+			if slot.x==0 and absf(dx)<=PANTERA_START_REACH and _in_lance_height() and _has_attack_slot():
+				approach_speed = 0.0
+				charge_origin = position.x
+				charge_finish = clampf(position.x+facing*clampf(absf(dx)-26.0,0.0,PANTERA_MAX_TRAVEL),ground_min,ground_max)
+				charge_contact = false
+				mode = CHARGE_READY
+				clock = 0.0
+			elif wave_participant:
+				_move_wave_slot(dt,dx,slot,false,174.0)
+			elif absf(dx)>PANTERA_START_REACH*0.73:
+				approach_speed = move_toward(approach_speed,facing*172.0,dt*690.0)
+				var before := position.x
+				position.x = clampf(position.x+approach_speed*dt,ground_min,ground_max)
+				moving = absf(position.x-before)>0.01
+				if not moving:approach_speed = 0.0
+				stride = fposmod(stride+absf(position.x-before)/55.0,1.0)
+			else:
+				approach_speed = 0.0
+		CHARGE_READY:
+			if clock >= PANTERA_WARNING:
+				mode = CHARGE
+				clock = 0.0
+		CHARGE:
+			_pantera_leap()
+		SLAM_RECOVER:
+			flight_height = 0.0
+			if clock >= PANTERA_RECOVERY:
+				mode = PURSUE
+				clock = 0.0
+
+func _pantera_leap() -> void:
+	var t := clampf(clock/PANTERA_LEAP_DURATION,0.0,1.0)
+	var previous_claw := global_position+Vector2(facing*PANTERA_CLAW_REACH,-53.0-flight_height)
+	position.x = lerpf(charge_origin,charge_finish,smoothstep(0.0,1.0,t))
+	flight_height = PANTERA_APEX*sin(t*PI)
+	moving = true
+	var claw := global_position+Vector2(facing*PANTERA_CLAW_REACH,-53.0-flight_height)
+	if t>=0.38 and not charge_contact:
+		var collider: CollisionShape2D = player.body_collider
+		if is_instance_valid(collider) and collider.shape is CapsuleShape2D:
+			var capsule := collider.shape as CapsuleShape2D
+			var spine := Vector2(0,maxf(0.0,capsule.height*0.5-capsule.radius))
+			var center := collider.global_position
+			var nearest := Geometry2D.get_closest_points_between_segments(previous_claw,claw,center-spine,center+spine)
+			if nearest[0].distance_squared_to(nearest[1])<=pow(capsule.radius+PANTERA_CLAW_RADIUS,2.0):
+				charge_contact = true
+				player.receive_hit(PANTERA_DAMAGE,claw)
+	if t>=1.0:
+		position.x = charge_finish
+		flight_height = 0.0
+		resolved_swings += 1
+		_wave_after_attack()
+		mode = SLAM_RECOVER
+		clock = 0.0
+
 func _in_lance_height() -> bool:
 	var dy: float = global_position.y-player.global_position.y
 	return dy >= -10.0 and dy < 54.0
@@ -733,6 +838,8 @@ func _gryphon_dive() -> void:
 		clock = 0.0
 
 func projectile_hitbox() -> Rect2:
+	if world_variant == PANTERA:
+		return Rect2(global_position+Vector2(-35.0,-108.0-flight_height-team_height()),Vector2(70.0,106.0))
 	if world_variant == CENTINELA:
 		return Rect2(global_position+Vector2(-32.0,-103.0-team_height()),Vector2(64.0,101.0))
 	var air := world_variant == GRYPHON
@@ -762,6 +869,8 @@ func hit_segment(a: Vector2,b: Vector2,damage: int) -> bool:
 func forecast_progress() -> float:
 	if hp <= 0:
 		return -1.0
+	if world_variant == PANTERA:
+		return clampf(clock/PANTERA_WARNING,0.0,1.0) if mode==CHARGE_READY else -1.0
 	if world_variant != GRYPHON:
 		return clampf(clock/_lance_windup(),0.0,1.0) if mode==SLAM_READY else -1.0
 	if mode == CHARGE_READY:
@@ -774,6 +883,8 @@ func _power_winding_up() -> bool:
 	return (mode == SLAM_READY and attack_style == RUNE_BLADE) or (mode == CHARGE_READY and _casting_feather)
 
 func forecast_span() -> Vector2:
+	if world_variant == PANTERA:
+		return Vector2(-12.0*facing,charge_finish-charge_origin+facing*PANTERA_CLAW_REACH)
 	if _power_winding_up():
 		return Vector2(_power_start.x,_power_start.x+_power_aim.x*_power_distance())
 	if world_variant != GRYPHON:
@@ -786,6 +897,9 @@ func forecast_span() -> Vector2:
 func draw_forecast_on(on: CanvasItem,basis: Transform2D,foreground := false) -> void:
 	var t := forecast_progress()
 	if t < 0.0:
+		return
+	if world_variant == PANTERA:
+		_pantera_forecast(on,basis,t,foreground)
 		return
 	if _power_winding_up():
 		_draw_power_forecast(on,basis,t,foreground)
@@ -820,6 +934,19 @@ func draw_forecast_on(on: CanvasItem,basis: Transform2D,foreground := false) -> 
 			on.draw_polyline(point,Color("#131426"),6.0,true)
 		on.draw_polyline(point,Color(AIR_INK.lerp(Color.WHITE,bright*0.82),0.91),2.4,true)
 	on.draw_line(Vector2(lead,-8),Vector2(lerpf(lead,tail,t),-8),Color("#d1f6ff"),2.0,true)
+	on.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+func _pantera_forecast(on: CanvasItem,basis: Transform2D,t: float,foreground: bool) -> void:
+	var lane := forecast_span()
+	on.draw_set_transform_matrix(basis)
+	on.draw_colored_polygon(PackedVector2Array([Vector2(lane.x,-14),Vector2(lane.y,-14),Vector2(lane.y,3),Vector2(lane.x,3)]),Color(PANTERA_INK,0.15+t*0.18))
+	if foreground:
+		on.draw_line(Vector2(lane.x,-7),Vector2(lane.y,-7),Color("#131426"),7.0,true)
+	on.draw_line(Vector2(lane.x,-7),Vector2(lane.y,-7),PANTERA_INK,2.5,true)
+	on.draw_line(Vector2(lane.x,-7),Vector2(lerpf(lane.x,lane.y,t),-7),Color("#fff2c6"),3.5,true)
+	for i in range(3):
+		var x := lerpf(lane.x+18.0*facing,lane.y-9.0*facing,float(i)/2.0)
+		on.draw_polyline(PackedVector2Array([Vector2(x-9.0*facing,-18),Vector2(x,-7),Vector2(x-9.0*facing,4)]),PANTERA_INK,3.0,true)
 	on.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 func _draw_power_forecast(on: CanvasItem,basis: Transform2D,t: float,foreground: bool) -> void:
@@ -888,6 +1015,9 @@ func _update_hud() -> void:
 	if hp <= 0:
 		cue = "DERRIBADO"
 		color = OPEN_COLOR
+	elif mode == CHARGE_READY and world_variant == PANTERA:
+		cue = "SALTO DE GARRAS  ·  RETROCEDE O SALTA"
+		color = PANTERA_INK
 	elif mode == CHARGE_READY:
 		cue = "PLUMA DE TORMENTA  ·  CAMBIA DE ALTURA" if _casting_feather else "PICADO DEL GRIFO  ·  SALTA O ESQUIVA" if world_variant == GRYPHON else "CARGA DE LA LANZA  ·  SALTA O ESQUIVA"
 		color = AIR_INK if world_variant == GRYPHON else GOLD_ART
@@ -917,6 +1047,9 @@ func _update_hud() -> void:
 
 func _update_visual(dt: float) -> void:
 	if not is_instance_valid(picture):
+		return
+	if world_variant == PANTERA:
+		_update_pantera_visual()
 		return
 	if world_variant == CENTINELA:
 		_update_centinela_visual()
@@ -993,6 +1126,16 @@ func _update_centinela_visual() -> void:
 		Vector2(0.0,CENTINELA_SCALE),Vector2(0.0,-team_height()))
 	centinela_picture.modulate = Color(1.0,1.0,1.0,maxf(0.27,1.0-clock*0.58)) if hp<=0 else Color.WHITE
 
+func _update_pantera_visual() -> void:
+	if not is_instance_valid(pantera_picture):
+		return
+	var pose := PANTERA_ATTACK if hp>0 and mode==CHARGE else PANTERA_IDLE
+	if pantera_picture.texture != pose:
+		pantera_picture.texture = pose
+	pantera_picture.transform = Transform2D(Vector2(-facing*PANTERA_SCALE,0.0),
+		Vector2(0.0,PANTERA_SCALE),Vector2(0.0,-flight_height-team_height()))
+	pantera_picture.modulate = Color(1.0,1.0,1.0,maxf(0.27,1.0-clock*0.58)) if hp<=0 else Color.WHITE
+
 func grounded_pose() -> Vector4:
 	if world_variant == GRYPHON:
 		return Vector4.ZERO
@@ -1044,6 +1187,14 @@ func flight_pose() -> Vector4:
 
 func _power_silhouettes() -> void:
 	if hp <= 0:
+		return
+	if world_variant == PANTERA:
+		# Brief motion strokes near the visible leading claws, not a projectile.
+		if mode==CHARGE and clock>=PANTERA_LEAP_DURATION*0.38:
+			var claw := Vector2(facing*PANTERA_CLAW_REACH,-53.0-flight_height)
+			for i in range(3):
+				var y := float(i-1)*6.0
+				draw_line(claw+Vector2(facing*15.0,y-6.0),claw+Vector2(-facing*6.0,y+6.0),Color(PANTERA_INK,0.52),2.1,true)
 		return
 	if world_variant == CENTINELA:
 		# A readable guard glint; the actual impact uses the drawn lance pose.
