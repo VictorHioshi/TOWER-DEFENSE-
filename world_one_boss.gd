@@ -45,7 +45,18 @@ const PANTERA_CLAW_REACH := 39.0
 const PANTERA_CLAW_RADIUS := 14.0
 const PANTERA_DAMAGE := 10
 const PANTERA_INK := Color("#ffc36d")
-const VITALITY := [350, 350, 500, 350, 350]
+const ARQUERA := 5
+const ARQUERA_IDLE := preload("res://assets/world1/arquera/arquera_idle.png")
+const ARQUERA_ATTACK := preload("res://assets/world1/arquera/arquera_attack.png")
+const ARQUERA_ANCHOR := Vector2(450,744)
+const ARQUERA_SCALE := 0.17
+const ARQUERA_WARNING := 0.72
+const ARQUERA_RECOVERY := 1.05
+const ARQUERA_RANGE := 390.0
+const ARQUERA_SPEED := 430.0
+const ARQUERA_DAMAGE := 9
+const ARQUERA_INK := Color("#b8d9f6")
+const VITALITY := [350, 350, 500, 350, 350, 145]
 const ARMOR_INK := Color("#ffa267")
 const GUARD_WARNING := 0.83
 const GUARD_REACH := 129.0
@@ -103,6 +114,7 @@ var _visual_previous_hp := -1
 var picture: MeshInstance2D
 var centinela_picture: Sprite2D
 var pantera_picture: Sprite2D
+var arquera_picture: Sprite2D
 var key_material: ShaderMaterial
 var flight_height := 0.0
 var team_lift_left := 0.0
@@ -134,7 +146,7 @@ var _casting_feather := false
 var _power_impact_left := 0.0
 
 func configure_world_variant(variant: int, vitality := 0, special := false) -> void:
-	world_variant = clampi(variant,KNIGHT,PANTERA)
+	world_variant = clampi(variant,KNIGHT,ARQUERA)
 	elite = special and world_variant == ARMORED
 	wave_participant = false
 	wave_order = -1
@@ -219,6 +231,7 @@ func variant_name() -> String:
 	if elite: return "CENTINELA DE MARFIL"
 	if world_variant == CENTINELA: return "CENTINELA DEL ALBA"
 	if world_variant == PANTERA: return "PANTERA SOLAR"
+	if world_variant == ARQUERA: return "ARQUERA DE BRUMA"
 	match world_variant:
 		GRYPHON: return "GRIFO DE ZAFIRO"
 		ARMORED: return "GUARDIA ACORAZADO"
@@ -228,6 +241,7 @@ func _lance_windup() -> float:
 	return _style_windup()*_tempo()
 
 func _style_windup() -> float:
+	if world_variant == ARQUERA: return ARQUERA_WARNING
 	if world_variant == CENTINELA:
 		return CENTINELA_WINDUP
 	if attack_style == RUNE_BLADE:
@@ -366,6 +380,21 @@ func _request_visual_redraw() -> void:
 
 
 func _install_portrait() -> void:
+	if is_instance_valid(arquera_picture): arquera_picture.hide()
+	if world_variant == ARQUERA:
+		picture.hide()
+		if is_instance_valid(pantera_picture): pantera_picture.hide()
+		if is_instance_valid(centinela_picture): centinela_picture.hide()
+		if not is_instance_valid(arquera_picture):
+			arquera_picture = Sprite2D.new()
+			arquera_picture.name = "ArqueraDeBruma"
+			arquera_picture.centered = false
+			arquera_picture.offset = -ARQUERA_ANCHOR
+			arquera_picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			add_child(arquera_picture)
+		arquera_picture.texture = ARQUERA_IDLE
+		arquera_picture.show()
+		return
 	if is_instance_valid(pantera_picture):
 		pantera_picture.hide()
 	if world_variant == PANTERA:
@@ -476,7 +505,9 @@ func _physics_process(dt: float) -> void:
 		_request_visual_redraw()
 		return
 	var dx: float = player.global_position.x-global_position.x
-	if world_variant == PANTERA:
+	if world_variant == ARQUERA:
+		_arquera_step(dt,dx)
+	elif world_variant == PANTERA:
 		_pantera_step(dt,dx)
 	elif world_variant != GRYPHON:
 		_lancer_step(dt,dx)
@@ -495,9 +526,11 @@ func _body_art_scale() -> float:
 	return size*(BOSS_BODY if is_boss else 1.0)
 
 func _power_distance() -> float:
+	if world_variant == ARQUERA: return ARQUERA_RANGE
 	return FEATHER_RANGE if world_variant == GRYPHON else BLADE_RANGE
 
 func _power_color() -> Color:
+	if world_variant == ARQUERA: return ARQUERA_INK
 	return AIR_INK if world_variant == GRYPHON else ELITE_INK if elite else ARMOR_INK if world_variant == ARMORED else GOLD_ART
 
 func _prepare_power() -> void:
@@ -507,6 +540,11 @@ func _prepare_power() -> void:
 	_power_aim = (_player_capsule_center() - (global_position + _power_start)).normalized() if air else Vector2(facing,0.0)
 	if _power_aim.length_squared() < 0.9:
 		_power_aim = Vector2(facing,0.0)
+	if world_variant == ARQUERA:
+		# Bow grip from the original released pose, not from the body center.
+		_power_start = Vector2(facing*33.0,-79.0)
+		_power_aim = (_player_capsule_center()-(global_position+_power_start)).normalized()
+		if _power_aim.length_squared()<0.9: _power_aim=Vector2(facing,0)
 	clock = 0.0
 
 func _player_capsule_center() -> Vector2:
@@ -517,17 +555,17 @@ func _player_capsule_center() -> Vector2:
 func _release_power() -> void:
 	_power_position = global_position+_power_start
 	_power_remaining = _power_distance()
-	_power_cooldown = 2.6 if raging() else 4.3
+	_power_cooldown = 2.3 if world_variant==ARQUERA else 2.6 if raging() else 4.3
 
 func _step_power(dt: float) -> void:
 	_power_impact_left = maxf(0.0,_power_impact_left-dt)
 	if _power_remaining <= 0.0:
 		return
 	var air := world_variant == GRYPHON
-	var distance := minf(_power_remaining,dt*(FEATHER_SPEED if air else BLADE_SPEED))
+	var distance := minf(_power_remaining,dt*(ARQUERA_SPEED if world_variant==ARQUERA else FEATHER_SPEED if air else BLADE_SPEED))
 	var from := _power_position
 	var next := from+_power_aim*distance
-	var radius := FEATHER_RADIUS if air else BLADE_RADIUS
+	var radius := 5.0 if world_variant==ARQUERA else FEATHER_RADIUS if air else BLADE_RADIUS
 	# Test the traversed segment against the actual standing/crouched capsule.
 	# A dodging player is handled by receive_hit; contact still consumes the shot.
 	var collider: CollisionShape2D = player.body_collider
@@ -540,7 +578,7 @@ func _step_power(dt: float) -> void:
 			_power_position = nearest[0]
 			_power_remaining = 0.0
 			_power_impact_left = 0.15
-			player.receive_hit(9 if air else 12 if elite else 10 if world_variant == ARMORED else 8,from)
+			player.receive_hit(ARQUERA_DAMAGE if world_variant==ARQUERA else 9 if air else 12 if elite else 10 if world_variant == ARMORED else 8,from)
 			return
 	_power_position = next
 	_power_remaining -= distance
@@ -634,6 +672,41 @@ func _move_wave_slot(dt: float, dx: float, slot: Vector2i, air: bool, pace: floa
 	moving = travelled>0.025
 	if not air:
 		stride = fposmod(stride+travelled/55.0,1.0)
+
+# Ranged fighter keeps distance and never changes aim after the warning.
+func _arquera_step(dt: float, dx: float) -> void:
+	match mode:
+		PURSUE:
+			facing = signf(dx) if absf(dx)>1.0 else facing
+			var gap := absf(dx)
+			var behind := position.x-ground_min if facing>0 else ground_max-position.x
+			var desired := 0.0
+			if gap<155.0 and behind>2.0:
+				desired=-facing*138.0
+			elif gap>290.0:
+				desired=facing*102.0
+			elif _power_cooldown<=0.0 and _power_remaining<=0.0 and _has_attack_slot() and global_position.distance_to(_player_capsule_center())<ARQUERA_RANGE:
+				approach_speed=0.0
+				attack_style=RUNE_BLADE
+				_prepare_power()
+				mode=SLAM_READY
+				return
+			approach_speed=move_toward(approach_speed,desired,dt*580.0)
+			var before := position.x
+			position.x=clampf(position.x+approach_speed*dt,ground_min,ground_max)
+			moving=absf(position.x-before)>0.01
+		SLAM_READY:
+			if clock>=ARQUERA_WARNING:
+				_release_power()
+				resolved_swings+=1
+				_wave_after_attack()
+				mode=SLAM_RECOVER
+				clock=0.0
+		SLAM_RECOVER:
+			if clock>=ARQUERA_RECOVERY:
+				mode=PURSUE
+				clock=0.0
+				attack_style=STAB
 
 func _lancer_step(dt: float, dx: float) -> void:
 	match mode:
@@ -838,6 +911,8 @@ func _gryphon_dive() -> void:
 		clock = 0.0
 
 func projectile_hitbox() -> Rect2:
+	if world_variant == ARQUERA:
+		return Rect2(global_position+Vector2(-25.0,-108.0-team_height()),Vector2(50,107))
 	if world_variant == PANTERA:
 		return Rect2(global_position+Vector2(-35.0,-108.0-flight_height-team_height()),Vector2(70.0,106.0))
 	if world_variant == CENTINELA:
@@ -965,6 +1040,15 @@ func _draw_power_forecast(on: CanvasItem,basis: Transform2D,t: float,foreground:
 func _draw_power() -> void:
 	var center := to_local(_power_position)
 	if _power_remaining > 0.0:
+		if world_variant == ARQUERA:
+			var side := _power_aim.orthogonal()
+			var back := center-_power_aim*27.0
+			var tip := center+_power_aim*10.0
+			draw_line(back,tip,ARQUERA_INK,2.5,true)
+			draw_colored_polygon(PackedVector2Array([tip,center+side*5.0,center-side*5.0]),Color("#f0f7ff"))
+			draw_line(back+side*5.0,back+_power_aim*9.0,ARQUERA_INK,2.0,true)
+			draw_line(back-side*5.0,back+_power_aim*9.0,ARQUERA_INK,2.0,true)
+			return
 		var side := _power_aim.orthogonal()
 		var tip := center+_power_aim*13.0
 		var back := center-_power_aim*(32.0 if world_variant == GRYPHON else 42.0)
@@ -1023,7 +1107,7 @@ func _update_hud() -> void:
 		color = AIR_INK if world_variant == GRYPHON else GOLD_ART
 	elif mode == SLAM_READY:
 		if attack_style == RUNE_BLADE:
-			cue = "FILO RÚNICO  ·  SALTA O ESQUIVA"
+			cue = "FLECHA DE BRUMA  ·  CAMBIA DE ALTURA" if world_variant==ARQUERA else "FILO RÚNICO  ·  SALTA O ESQUIVA"
 			color = _power_color()
 		elif world_variant == CENTINELA:
 			cue = "ESTOCADA DEL ALBA  ·  SALTA O RETROCEDE"
@@ -1047,6 +1131,9 @@ func _update_hud() -> void:
 
 func _update_visual(dt: float) -> void:
 	if not is_instance_valid(picture):
+		return
+	if world_variant == ARQUERA:
+		_update_arquera_visual()
 		return
 	if world_variant == PANTERA:
 		_update_pantera_visual()
@@ -1126,6 +1213,13 @@ func _update_centinela_visual() -> void:
 		Vector2(0.0,CENTINELA_SCALE),Vector2(0.0,-team_height()))
 	centinela_picture.modulate = Color(1.0,1.0,1.0,maxf(0.27,1.0-clock*0.58)) if hp<=0 else Color.WHITE
 
+func _update_arquera_visual() -> void:
+	if not is_instance_valid(arquera_picture): return
+	var pose := ARQUERA_ATTACK if hp>0 and mode==SLAM_RECOVER and clock<0.42 else ARQUERA_IDLE
+	if arquera_picture.texture!=pose: arquera_picture.texture=pose
+	arquera_picture.transform=Transform2D(Vector2(-facing*ARQUERA_SCALE,0),Vector2(0,ARQUERA_SCALE),Vector2(0,-team_height()))
+	arquera_picture.modulate=Color(1,1,1,maxf(0.27,1.0-clock*0.58)) if hp<=0 else Color.WHITE
+
 func _update_pantera_visual() -> void:
 	if not is_instance_valid(pantera_picture):
 		return
@@ -1186,6 +1280,7 @@ func flight_pose() -> Vector4:
 	return Vector4(flap*0.43,-opposite*0.49,0.14*flap,0.24*opposite)
 
 func _power_silhouettes() -> void:
+	if world_variant==ARQUERA: return
 	if hp <= 0:
 		return
 	if world_variant == PANTERA:
@@ -1236,7 +1331,7 @@ func _draw() -> void:
 		draw_forecast_on(self,Transform2D.IDENTITY)
 		_power_silhouettes()
 		_draw_power()
-		var y := (-168.0 if world_variant==GRYPHON else -144.0)*_body_art_scale()-flight_height-team_height()
+		var y := (-168.0 if world_variant==GRYPHON else -165.0 if world_variant==ARQUERA else -144.0)*_body_art_scale()-flight_height-team_height()
 		var tint := ELITE_INK if elite else AIR_INK if world_variant==GRYPHON else GOLD_ART
 		var half := 62.0 if is_boss else 24.0
 		draw_rect(Rect2(-half,y,half*2.0,7.0 if is_boss else 5.0),Color("#131426"))

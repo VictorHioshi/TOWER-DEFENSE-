@@ -90,7 +90,7 @@ func verify() -> void:
 	for stage in [2,3,4]:
 		world.play_map(stage)
 		await ticks(3)
-		check(world.roaming_patrol.all(func(row):return row.variant in [0,1,2]),"no new Centinela in stage %d"%stage)
+		check(world.roaming_patrol.all(func(row):return row.variant != 3),"no new Centinela in stage %d"%stage)
 	root.remove_child(world)
 	world.queue_free()
 	await ticks(2)

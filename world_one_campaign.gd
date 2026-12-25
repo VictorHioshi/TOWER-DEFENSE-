@@ -40,7 +40,7 @@ const REINFORCEMENTS := [
 # Traversal patrols use relative positions so a shorter map preserves cadence.
 # [position fraction, fighter variant, HP]; each fight is a regular esbirro.
 const TRAVERSAL_PATROLS := {
-	2:[[0.21,0,115],[0.49,1,130],[0.76,0,145]],
+	2:[[0.21,0,115],[0.49,1,130],[0.76,5,145]],
 	3:[[0.17,1,125],[0.38,0,140],[0.61,0,150],[0.83,2,180]],
 	4:[[0.17,0,140],[0.39,1,150],[0.62,2,175],[0.84,1,190]]
 }

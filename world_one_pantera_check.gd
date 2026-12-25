@@ -82,7 +82,7 @@ func verify()->void:
 	for stage in [2,3,4]:
 		world.play_map(stage)
 		await ticks(3)
-		ck(world.roaming_patrol.all(func(row):return row.variant in [0,1,2]),"Pantera limited to 1-1, stage %d"%stage)
+		ck(world.roaming_patrol.all(func(row):return row.variant != 4),"Pantera limited to 1-1, stage %d"%stage)
 	root.remove_child(world);world.queue_free();await ticks(2)
 	print("Pantera: ",checks-failures,"/",checks," passed; sprint, fixed leap, actual 10 damage, escape, two poses and scope.")
 	quit(1 if failures else 0)
