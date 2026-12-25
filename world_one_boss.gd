@@ -77,7 +77,24 @@ const VERDUGO_REACH := 104.0
 const VERDUGO_DAMAGE := 23
 const VERDUGO_RECOVERY := 1.64
 const VERDUGO_INK := Color("#ef84a4")
-const VITALITY := [350, 350, 500, 350, 350, 145, 150, 420]
+const SOBERANO := 8
+const SOBERANO_IDLE := preload("res://assets/world1/soberano/soberano_idle.png")
+const SOBERANO_ATTACK := preload("res://assets/world1/soberano/soberano_attack.png")
+const SOBERANO_FURY := preload("res://assets/world1/soberano/soberano_fury.png")
+const SOBERANO_ANCHOR := Vector2(450,680)
+const SOBERANO_SCALE := 0.27
+const SOBERANO_HP := 960
+const SOBERANO_AWAKEN := 0.78
+const SOBERANO_NORMAL_WARNING := 1.05
+const SOBERANO_FURY_WARNING := 0.79
+const SOBERANO_NORMAL_REACH := 118.0
+const SOBERANO_FURY_REACH := 145.0
+const SOBERANO_NORMAL_DAMAGE := 17
+const SOBERANO_FURY_DAMAGE := 24
+const SOBERANO_NORMAL_RECOVER := 1.32
+const SOBERANO_FURY_RECOVER := 1.03
+const SOBERANO_INK := Color("#ffd36a")
+const VITALITY := [350, 350, 500, 350, 350, 145, 150, 420, SOBERANO_HP]
 const ARMOR_INK := Color("#ffa267")
 const GUARD_WARNING := 0.83
 const GUARD_REACH := 129.0
@@ -138,6 +155,9 @@ var pantera_picture: Sprite2D
 var arquera_picture: Sprite2D
 var segadora_picture: Sprite2D
 var verdugo_picture: Sprite2D
+var soberano_picture: Sprite2D
+var soberano_awaken_left:=0.0
+var soberano_furious_attack:=false
 var key_material: ShaderMaterial
 var flight_height := 0.0
 var team_lift_left := 0.0
@@ -169,8 +189,10 @@ var _casting_feather := false
 var _power_impact_left := 0.0
 
 func configure_world_variant(variant: int, vitality := 0, special := false) -> void:
-	world_variant = clampi(variant,KNIGHT,VERDUGO)
+	world_variant = clampi(variant,KNIGHT,SOBERANO)
 	elite = world_variant==VERDUGO or (special and world_variant == ARMORED)
+	soberano_awaken_left=0.0
+	soberano_furious_attack=false
 	wave_participant = false
 	wave_order = -1
 	air_rank = 0
@@ -247,9 +269,11 @@ func max_health() -> int:
 	return wave_health
 
 func encounter_role() -> StringName:
+	if world_variant==SOBERANO: return &"jefe"
 	return &"especial" if elite else ROLE
 
 func variant_name() -> String:
+	if world_variant==SOBERANO: return "SOBERANO DEL ARCO SOLAR"
 	if is_boss: return "GRIFO ALFA" if world_variant == GRYPHON else "CAPITÁN DE MARFIL"
 	if world_variant == VERDUGO: return "VERDUGO DEL PUENTE"
 	if elite: return "CENTINELA DE MARFIL"
@@ -263,6 +287,7 @@ func variant_name() -> String:
 	return "LANCERO DE MARFIL"
 
 func _lance_windup() -> float:
+	if world_variant==SOBERANO: return SOBERANO_FURY_WARNING if soberano_furious_attack else SOBERANO_NORMAL_WARNING
 	return _style_windup()*_tempo()
 
 func _style_windup() -> float:
@@ -280,6 +305,7 @@ func _style_windup() -> float:
 	return ELITE_WARNING if elite else GUARD_WARNING if world_variant==ARMORED else LANCE_WARNING
 
 func _lance_reach() -> float:
+	if world_variant==SOBERANO: return SOBERANO_FURY_REACH if soberano_furious_attack else SOBERANO_NORMAL_REACH
 	return _style_reach()*(1.22 if is_boss else 1.0)
 
 func _style_reach() -> float:
@@ -328,6 +354,26 @@ func break_armor_from_opening() -> void:
 	if check_mastery_magnum_opening():
 		mastery_guard_break = 1.5
 		queue_redraw()
+
+# All damage paths (including burn) respect the phase threshold. A lethal
+# hit cannot skip the original fury pose and its brief transformation.
+func _deduct_health(damage:int)->bool:
+	if world_variant!=SOBERANO:
+		return super._deduct_health(damage)
+	if hp<=0 or damage<=0 or soberano_awaken_left>0.0: return false
+	var threshold:=ceili(max_health()*0.5)
+	if hp>threshold and hp-damage<=threshold:
+		hp=threshold
+		soberano_awaken_left=SOBERANO_AWAKEN
+		mode=PURSUE
+		clock=0.0
+		approach_speed=0.0
+		moving=false
+		_update_visual(0.0)
+		_update_hud()
+		queue_redraw()
+		return true
+	return super._deduct_health(damage)
 
 func _damage_from(damage: int, from_x: float) -> bool:
 	if armor_protecting() and damage>0 and (from_x-global_position.x)*facing >= 0.0:
@@ -409,6 +455,24 @@ func _request_visual_redraw() -> void:
 
 
 func _install_portrait() -> void:
+	if is_instance_valid(soberano_picture): soberano_picture.hide()
+	if world_variant==SOBERANO:
+		picture.hide()
+		if is_instance_valid(verdugo_picture): verdugo_picture.hide()
+		if is_instance_valid(segadora_picture): segadora_picture.hide()
+		if is_instance_valid(arquera_picture): arquera_picture.hide()
+		if is_instance_valid(pantera_picture): pantera_picture.hide()
+		if is_instance_valid(centinela_picture): centinela_picture.hide()
+		if not is_instance_valid(soberano_picture):
+			soberano_picture=Sprite2D.new()
+			soberano_picture.name="SoberanoDelArcoSolar"
+			soberano_picture.centered=false
+			soberano_picture.offset=-SOBERANO_ANCHOR
+			soberano_picture.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			add_child(soberano_picture)
+		soberano_picture.texture=SOBERANO_IDLE
+		soberano_picture.show()
+		return
 	if is_instance_valid(verdugo_picture): verdugo_picture.hide()
 	if world_variant==VERDUGO:
 		picture.hide()
@@ -568,7 +632,9 @@ func _physics_process(dt: float) -> void:
 		_request_visual_redraw()
 		return
 	var dx: float = player.global_position.x-global_position.x
-	if world_variant==VERDUGO:
+	if world_variant==SOBERANO:
+		_soberano_step(dt,dx)
+	elif world_variant==VERDUGO:
 		_verdugo_step(dt,dx)
 	elif world_variant == SEGADORA:
 		_segadora_step(dt,dx)
@@ -779,6 +845,40 @@ func _arquera_step(dt: float, dx: float) -> void:
 # shield, or tracking of the player after the direction is locked.
 # The elite telegraphs the sword above its head, then commits to one
 # heavy frontal strike. Direction is locked for the entire windup.
+# Cast a committed two-blade arc. Furia changes the next attack's stats;
+# the warning, marked reach and strike use the same locked phase.
+func _soberano_step(dt:float,dx:float)->void:
+	if soberano_awaken_left>0.0:
+		soberano_awaken_left=maxf(0.0,soberano_awaken_left-dt)
+		return
+	match mode:
+		PURSUE:
+			facing=signf(dx) if absf(dx)>1.0 else facing
+			var reach:=SOBERANO_FURY_REACH if raging() else SOBERANO_NORMAL_REACH
+			if absf(dx)<=reach*0.82 and _in_lance_height() and _has_attack_slot():
+				soberano_furious_attack=raging()
+				approach_speed=0.0
+				mode=SLAM_READY
+				clock=0.0
+			else:
+				var desired:=facing*(136.0 if raging() else 92.0) if absf(dx)>reach*0.75 else 0.0
+				approach_speed=move_toward(approach_speed,desired,dt*530.0)
+				var before:=position.x
+				position.x=clampf(position.x+approach_speed*dt,ground_min,ground_max)
+				moving=absf(position.x-before)>0.01
+		SLAM_READY:
+			if clock>=_lance_windup():
+				var along:=dx*facing
+				if along>=-14.0 and along<=_lance_reach() and _in_lance_height():
+					player.receive_hit(SOBERANO_FURY_DAMAGE if soberano_furious_attack else SOBERANO_NORMAL_DAMAGE,global_position+Vector2(facing*50,-48))
+				resolved_swings+=1
+				mode=SLAM_RECOVER
+				clock=0.0
+		SLAM_RECOVER:
+			if clock>=(SOBERANO_FURY_RECOVER if soberano_furious_attack else SOBERANO_NORMAL_RECOVER):
+				mode=PURSUE
+				clock=0.0
+
 func _verdugo_step(dt:float,dx:float)->void:
 	match mode:
 		PURSUE:
@@ -1039,6 +1139,8 @@ func _gryphon_dive() -> void:
 		clock = 0.0
 
 func projectile_hitbox() -> Rect2:
+	if world_variant==SOBERANO:
+		return Rect2(global_position+Vector2(-34,-141-team_height()),Vector2(68,140))
 	if world_variant==VERDUGO:
 		return Rect2(global_position+Vector2(-37,-140-team_height()),Vector2(74,139))
 	if world_variant == SEGADORA:
@@ -1232,6 +1334,7 @@ func _update_hud() -> void:
 	if not is_instance_valid(hud) or (not hud.visible and not boss_label.visible):
 		return
 	var line := "%s · %s\nALISE %d/%d" % ["JEFE" if is_boss else "ESPECIAL" if elite else "ESBIRRO",variant_name(),player.health,player.max_hp]
+	if world_variant==SOBERANO: line="SOBERANO DEL ARCO SOLAR %d/%d · FASE %d/2\nALISE %d/%d"%[hp,max_health(),2 if raging() else 1,player.health,player.max_hp]
 	if hud.text != line:
 		hud.text = line
 	if health_bar.value != hp:
@@ -1241,6 +1344,9 @@ func _update_hud() -> void:
 	if hp <= 0:
 		cue = "DERRIBADO"
 		color = OPEN_COLOR
+	elif world_variant==SOBERANO and soberano_awaken_left>0:
+		cue="FURIA SOLAR  ·  EL ARCO DESPIERTA"
+		color=SOBERANO_INK
 	elif world_variant==SEGADORA and arrival_left>0:
 		cue="CAMPANAS DE BRUMA  ·  PREPÁRATE"
 		color=SEGADORA_INK
@@ -1254,6 +1360,9 @@ func _update_hud() -> void:
 		if attack_style == RUNE_BLADE:
 			cue = "FLECHA DE BRUMA  ·  CAMBIA DE ALTURA" if world_variant==ARQUERA else "FILO RÚNICO  ·  SALTA O ESQUIVA"
 			color = _power_color()
+		elif world_variant == SOBERANO:
+			cue="ARCO SOLAR FURIOSO  ·  SALTA O RETROCEDE" if soberano_furious_attack else "DOBLE CORTE SOLAR  ·  SALTA O RETROCEDE"
+			color=SOBERANO_INK
 		elif world_variant == VERDUGO:
 			cue = "TAJO DEL VERDUGO  ·  SALTA O RETROCEDE"
 			color=VERDUGO_INK
@@ -1282,6 +1391,9 @@ func _update_hud() -> void:
 
 func _update_visual(dt: float) -> void:
 	if not is_instance_valid(picture):
+		return
+	if world_variant==SOBERANO:
+		_update_soberano_visual()
 		return
 	if world_variant==VERDUGO:
 		_update_verdugo_visual()
@@ -1370,6 +1482,14 @@ func _update_centinela_visual() -> void:
 		Vector2(0.0,CENTINELA_SCALE),Vector2(0.0,-team_height()))
 	centinela_picture.modulate = Color(1.0,1.0,1.0,maxf(0.27,1.0-clock*0.58)) if hp<=0 else Color.WHITE
 
+func _update_soberano_visual()->void:
+	if not is_instance_valid(soberano_picture): return
+	var pose:=SOBERANO_FURY if raging() else SOBERANO_IDLE
+	if hp>0 and mode==SLAM_RECOVER and clock<0.35: pose=SOBERANO_ATTACK
+	if soberano_picture.texture!=pose: soberano_picture.texture=pose
+	soberano_picture.transform=Transform2D(Vector2(-facing*SOBERANO_SCALE,0),Vector2(0,SOBERANO_SCALE),Vector2(0,-team_height()))
+	soberano_picture.modulate=Color(1,1,1,maxf(0.27,1.0-clock*0.58)) if hp<=0 else Color.WHITE
+
 func _update_verdugo_visual() -> void:
 	if not is_instance_valid(verdugo_picture): return
 	# Original raised blade is the windup; original lowered blade is the
@@ -1454,6 +1574,16 @@ func flight_pose() -> Vector4:
 	return Vector4(flap*0.43,-opposite*0.49,0.14*flap,0.24*opposite)
 
 func _power_silhouettes() -> void:
+	if world_variant==SOBERANO:
+		if soberano_awaken_left>0:
+			var t:=1.0-soberano_awaken_left/SOBERANO_AWAKEN
+			draw_arc(Vector2(0,-66),lerpf(20,100,t),0,TAU,40,Color(SOBERANO_INK,0.7*(1-t)),3.4,true)
+		elif mode==SLAM_RECOVER and clock<0.32:
+			var t:=clock/0.32
+			var a:=PI if facing<0 else 0.0
+			for i in range(2):
+				draw_arc(Vector2(0,-52+float(i)*22),_lance_reach()*(0.86+float(i)*0.09),a-0.83,a+0.83,28,Color(SOBERANO_INK,0.9*(1-t)),(7.0 if soberano_furious_attack else 4.5)*(1-t)+1.0,true)
+		return
 	if world_variant==VERDUGO:
 		if hp>0 and mode==SLAM_RECOVER and clock<0.38:
 			var t:=clock/0.38
@@ -1522,6 +1652,7 @@ func _draw() -> void:
 		_power_silhouettes()
 		_draw_power()
 		var y := (-168.0 if world_variant==GRYPHON else -185.0 if world_variant==VERDUGO else -171.0 if world_variant==SEGADORA else -165.0 if world_variant==ARQUERA else -144.0)*_body_art_scale()-flight_height-team_height()
+		if world_variant==SOBERANO: y=-185.0-team_height()
 		var tint := ELITE_INK if elite else AIR_INK if world_variant==GRYPHON else GOLD_ART
 		var half := 62.0 if is_boss else 24.0
 		draw_rect(Rect2(-half,y,half*2.0,7.0 if is_boss else 5.0),Color("#131426"))

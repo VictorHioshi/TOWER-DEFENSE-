@@ -120,6 +120,17 @@ func verify() -> void:
 				"first phase cannot clear the boss gate")
 			final_boss.accept_damage(10_000)
 			await ticks(3)
+			check(world.final_golem_defeated and not world.gate.unlocked,"Golem defeat does not skip Soberano")
+			await ticks(55)
+			var sovereign=world.soberano
+			check(is_instance_valid(sovereign) and world.boss==sovereign and not world.gate.unlocked,"second boss appears after Golem")
+			if not is_instance_valid(sovereign):quit(1);return
+			sovereign.accept_damage(10_000)
+			check(sovereign.raging() and sovereign.hp==sovereign.max_health()/2,"furia at half HP")
+			await ticks(50)
+			sovereign.accept_damage(10_000)
+			await ticks(3)
+			check(world.soberano_defeated and world.gate.unlocked,"both bosses defeated")
 		if world.STAGE_BOSSES.has(i):
 			check(not world.gate.unlocked,"stage boss still guards the exit")
 			world.alise.position.x = world.gate.position.x-325
@@ -140,5 +151,5 @@ func verify() -> void:
 	check(world.current_map == 0 and world.alise.is_on_floor() and world.boss.hud.visible
 		and world.boss.hud.text.begins_with("GÓLEM CATEDRAL") and get_nodes_in_group("training_boss").size() == 1, "original cathedral is intact and reachable from selector")
 	if not failed:
-		print("Mundo I: oleadas 5/6/9 con un solo especial en 1-1; 3/4/4 encuentros por aproximación en 1-2/3/4; sellos, guardas y salida; Catedral original.")
+		print("Mundo I: oleadas 5/6/9 con un solo especial en 1-1; 3/5/4 encuentros por aproximación en 1-2/3/4; sellos, guardas y salida; Catedral original.")
 	quit(1 if failed else 0)

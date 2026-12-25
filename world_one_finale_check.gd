@@ -72,7 +72,18 @@ func verify() -> void:
 	var xp: int = progression.total_xp
 	golem.accept_damage(golem.hp)
 	await ticks(4)
-	expect(golem.hp==0 and world.final_golem_defeated and world.gate.unlocked,"defeat unlocks actual exit")
+	expect(golem.hp==0 and world.final_golem_defeated and not world.gate.unlocked,"Golem defeat gates the Soberano encounter")
+	expect(not progression.finale_defeated and progression.total_xp==xp,"no completion or XP before Soberano")
+	await ticks(55)
+	var sovereign=world.soberano
+	expect(is_instance_valid(sovereign) and world.boss==sovereign and not world.gate.unlocked,"Soberano follows the Golem")
+	if not is_instance_valid(sovereign): quit(1);return
+	sovereign.accept_damage(10_000)
+	expect(sovereign.hp==sovereign.max_health()/2 and sovereign.raging() and not world.gate.unlocked,"furia cannot be skipped")
+	await ticks(50)
+	sovereign.accept_damage(10_000)
+	await ticks(4)
+	expect(sovereign.hp==0 and world.soberano_defeated and world.gate.unlocked,"both bosses unlock actual exit")
 	expect(progression.finale_defeated and progression.total_xp==xp+progression.dungeon_clear_xp(4),"one saved completion and XP")
 	motor.position.x = world.gate.position.x
 	await ticks(4)
@@ -89,7 +100,7 @@ func verify() -> void:
 	expect(progression.finale_reward==&"fuego" and progression.total_xp==after_xp,"reward and XP survive reload")
 	expect(progression.outgoing_damage(100,&"magic",true,false)==150 and progression.outgoing_damage(100,&"magic",false,false)==100,"fire prize applies to magical Burst only")
 	await ticks(190)
-	expect(golem.hp==0,"campaign final boss never respawns after victory")
+	expect(golem.hp==0 and sovereign.hp==0,"neither final boss respawns after victory")
 
 	world.play_map(0)
 	await ticks(29)
@@ -106,5 +117,5 @@ func verify() -> void:
 	world.alise.receive_hit(10,world.alise.global_position+Vector2(124,0))
 	expect(world.alise.health==health-10,"third hit passes after both charges")
 	progression.load_from("")
-	print("Finale: 1-4 approach/gate, two phases, warned double attack and punish opening, no respawn, one persistent reward.")
+	print("Finale: Golem then Soberano, both phase gates, warned double attack, no respawn, one persistent reward.")
 	quit(1 if failed else 0)

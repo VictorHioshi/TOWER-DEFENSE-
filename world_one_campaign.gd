@@ -104,6 +104,9 @@ var reward_button: Button
 var reward_panel: PanelContainer
 var final_golem: Node2D
 var final_golem_defeated := false
+var soberano: Node2D
+var soberano_defeated:=false
+var soberano_arrival_left:=0.0
 var stage_boss: Node2D
 var stage_boss_defeated := false
 var menu: PanelContainer
@@ -723,6 +726,9 @@ func play_map(index: int) -> void:
 	gate = null
 	final_golem = null
 	final_golem_defeated = false
+	soberano=null
+	soberano_defeated=false
+	soberano_arrival_left=0.0
 	stage_boss = null
 	stage_boss_defeated = false
 	reward_panel.hide()
@@ -952,15 +958,49 @@ func _spawn_final_golem() -> void:
 	boss = final_golem
 	refresh_goal()
 
-func _update_final_golem() -> void:
+func _update_final_golem(dt:float) -> void:
 	if not is_instance_valid(final_golem):
 		if alise.position.x >= gate.position.x-470.0:
 			_spawn_final_golem()
 		return
-	boss = final_golem
-	if final_golem.hp<=0 and not final_golem_defeated:
-		final_golem_defeated = true
-		final_golem.remove_from_group(&"training_boss")
+	if not final_golem_defeated:
+		boss = final_golem
+		if final_golem.hp<=0:
+			final_golem_defeated=true
+			final_golem.remove_from_group(&"training_boss")
+			final_golem.hud.hide()
+			final_golem.health_bar.hide()
+			final_golem.boss_label.hide()
+			final_golem.hud.get_parent().hide()
+			final_golem.set_physics_process(false)
+			soberano_arrival_left=0.85
+			refresh_goal()
+		return
+	if not is_instance_valid(soberano):
+		soberano_arrival_left=maxf(0.0,soberano_arrival_left-dt)
+		if soberano_arrival_left>0.0:return
+		final_golem.hide() # Only after its genuine defeat; keep the actor and script.
+		var limits:=STAGE_LAYOUT.playable_bounds(current_map)
+		soberano=Node2D.new()
+		soberano.name="SoberanoDelArcoSolar"
+		soberano.set_script(load("res://world_one_boss.gd"))
+		var spawn_x:=clampf(gate.position.x-105.0,limits.x+44.0,limits.y-55.0)
+		if absf(spawn_x-alise.position.x)<130.0:
+			spawn_x=clampf(alise.position.x-180.0,limits.x+44.0,limits.y-55.0)
+		soberano.position=Vector2(spawn_x,gate.position.y)
+		soberano.facing=-1.0 if alise.position.x<=spawn_x else 1.0
+		soberano.crown_as_boss()
+		soberano.configure_world_variant(8)
+		soberano.set_roam_window(limits.x+44.0,limits.y-55.0)
+		arena.add_child(soberano)
+		soberano.reset_physics_interpolation()
+		boss=soberano
+		refresh_goal()
+		return
+	boss=soberano
+	if soberano.hp<=0 and not soberano_defeated:
+		soberano_defeated=true
+		soberano.remove_from_group(&"training_boss")
 		progression.complete_finale(progression.dungeon_clear_xp(FINALE_MAP))
 		open_gate()
 		refresh_goal()
@@ -1032,21 +1072,23 @@ func _physics_process(dt: float) -> void:
 				refresh_goal()
 		if not gate.unlocked and picked==seals.size() and defeated==roaming_patrol.size():
 			if current_map==FINALE_MAP:
-				_update_final_golem()
+				_update_final_golem(dt)
 			elif STAGE_BOSSES.has(current_map) and not stage_boss_defeated:
 				_update_stage_boss()
 			else:
 				open_gate()
 				refresh_goal()
-		elif current_map==FINALE_MAP and is_instance_valid(final_golem):
-			boss = final_golem
+		elif current_map==FINALE_MAP and is_instance_valid(soberano):
+			boss = soberano
 	if current_map > 0 and gate.unlocked and alise.position.x >= gate.position.x - 42.0:
 		finish_map()
 
 func refresh_goal() -> void:
 	if current_map==FINALE_MAP and picked==seals.size() and defeated==roaming_patrol.size():
-		status_label.text = ("Gólem del Sol abatido · Salida abierta" if final_golem_defeated else
-			("Jefe final · Gólem del Sol" if is_instance_valid(final_golem) else "Acceso al jefe · Avanza hacia la plaza"))
+		if soberano_defeated: status_label.text="Soberano vencido · Salida abierta"
+		elif is_instance_valid(soberano): status_label.text="Jefe final · Soberano del Arco Solar"
+		elif final_golem_defeated: status_label.text="Gólem abatido · El Soberano se aproxima"
+		else: status_label.text="Gólem del Sol · Primer guardián" if is_instance_valid(final_golem) else "Acceso al jefe · Avanza hacia la plaza"
 		return
 	match current_map:
 		0: status_label.text = "Sin XP  ·  Cambia de arma con A  ·  P para ajustes"
@@ -1081,7 +1123,7 @@ func finish_map() -> void:
 			"stat_points":progression.level-mission_level_start,
 			"passive_points":progression.earned_passive_points()-mission_passives_start,
 			"elapsed":mission_elapsed,
-			"summary":"%d esbirros derrotados  ·  %d sellos  ·  Gólem del Sol vencido" % [defeated,picked] if current_map == FINALE_MAP else ("%d esbirros derrotados en %d oleadas" % [defeated,WAVE_COUNTS.size()] if current_map==1 else "%d esbirros derrotados  ·  %d sellos" % [defeated,picked]),
+			"summary":"%d esbirros derrotados  ·  %d sellos  ·  Gólem y Soberano vencidos" % [defeated,picked] if current_map == FINALE_MAP else ("%d esbirros derrotados en %d oleadas" % [defeated,WAVE_COUNTS.size()] if current_map==1 else "%d esbirros derrotados  ·  %d sellos" % [defeated,picked]),
 			"final_stage":current_map==FINALE_MAP,
 			"team_links":int(alise.team_companion.linked_count) if is_instance_valid(alise.team_companion) else 0,
 		})
