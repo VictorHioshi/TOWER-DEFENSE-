@@ -18,7 +18,18 @@ const BOSS_BODY := 1.42
 const KNIGHT := 0
 const GRYPHON := 1
 const ARMORED := 2
-const VITALITY := [350, 350, 500]
+# New independent 1-1 foe. Existing variants retain original IDs and art.
+const CENTINELA := 3
+const CENTINELA_IDLE := preload("res://assets/world1/centinela/centinela_idle.png")
+const CENTINELA_ATTACK := preload("res://assets/world1/centinela/centinela_attack.png")
+const CENTINELA_ANCHOR := Vector2(650.0,744.0)
+const CENTINELA_SCALE := 0.18
+const CENTINELA_WINDUP := 0.86
+const CENTINELA_REACH := 108.0
+const CENTINELA_RECOVERY := 0.94
+const CENTINELA_DAMAGE := 11
+const CENTINELA_STRIKE_POSE := 0.28
+const VITALITY := [350, 350, 500, 350]
 const ARMOR_INK := Color("#ffa267")
 const GUARD_WARNING := 0.83
 const GUARD_REACH := 129.0
@@ -74,6 +85,7 @@ var _visual_previous_mode := -1
 var _visual_previous_hp := -1
 @onready var render_profile: Node = get_node_or_null("/root/VFXManager")
 var picture: MeshInstance2D
+var centinela_picture: Sprite2D
 var key_material: ShaderMaterial
 var flight_height := 0.0
 var team_lift_left := 0.0
@@ -105,7 +117,7 @@ var _casting_feather := false
 var _power_impact_left := 0.0
 
 func configure_world_variant(variant: int, vitality := 0, special := false) -> void:
-	world_variant = clampi(variant,KNIGHT,ARMORED)
+	world_variant = clampi(variant,KNIGHT,CENTINELA)
 	elite = special and world_variant == ARMORED
 	wave_participant = false
 	wave_order = -1
@@ -188,6 +200,7 @@ func encounter_role() -> StringName:
 func variant_name() -> String:
 	if is_boss: return "GRIFO ALFA" if world_variant == GRYPHON else "CAPITÁN DE MARFIL"
 	if elite: return "CENTINELA DE MARFIL"
+	if world_variant == CENTINELA: return "CENTINELA DEL ALBA"
 	match world_variant:
 		GRYPHON: return "GRIFO DE ZAFIRO"
 		ARMORED: return "GUARDIA ACORAZADO"
@@ -197,6 +210,8 @@ func _lance_windup() -> float:
 	return _style_windup()*_tempo()
 
 func _style_windup() -> float:
+	if world_variant == CENTINELA:
+		return CENTINELA_WINDUP
 	if attack_style == RUNE_BLADE:
 		return POWER_WINDUP
 	if attack_style == SHIELD_BASH:
@@ -209,6 +224,8 @@ func _lance_reach() -> float:
 	return _style_reach()*(1.22 if is_boss else 1.0)
 
 func _style_reach() -> float:
+	if world_variant == CENTINELA:
+		return CENTINELA_REACH
 	if attack_style == SHIELD_BASH:
 		return 78.0
 	if attack_style == LOW_SWEEP:
@@ -216,7 +233,7 @@ func _style_reach() -> float:
 	return ELITE_REACH if elite else GUARD_REACH if world_variant==ARMORED else LANCE_RANGE
 
 func choose_ground_attack(distance: float,closing_speed: float,crouched: bool) -> int:
-	if elite:
+	if elite or world_variant == CENTINELA:
 		return STAB
 	if world_variant == ARMORED:
 		return SHIELD_BASH if distance < 63.0 else STAB
@@ -228,6 +245,8 @@ func _attack_damage() -> int:
 	return roundi(_style_damage()*(1.5 if is_boss else 1.0))
 
 func _style_damage() -> int:
+	if world_variant == CENTINELA:
+		return CENTINELA_DAMAGE
 	if attack_style == SHIELD_BASH:
 		return 10
 	if attack_style == LOW_SWEEP:
@@ -237,7 +256,7 @@ func _style_damage() -> int:
 func _can_gust() -> bool:
 	return not _casting_feather and (air_press or empowered_dive())
 func armor_protecting() -> bool:
-	return world_variant==ARMORED and hp>0 and mode!=SLAM_RECOVER and mastery_guard_break <= 0.0
+	return world_variant in [ARMORED,CENTINELA] and hp>0 and mode!=SLAM_RECOVER and mastery_guard_break <= 0.0
 
 func check_mastery_magnum_opening() -> bool:
 	return world_variant==ARMORED and hp>0 and mode==SLAM_RECOVER and mastery_guard_break <= 0.0
@@ -327,6 +346,21 @@ func _request_visual_redraw() -> void:
 
 
 func _install_portrait() -> void:
+	if world_variant == CENTINELA:
+		picture.hide()
+		if not is_instance_valid(centinela_picture):
+			centinela_picture = Sprite2D.new()
+			centinela_picture.name = "CentinelaDelAlba"
+			centinela_picture.centered = false
+			centinela_picture.offset = -CENTINELA_ANCHOR
+			centinela_picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			add_child(centinela_picture)
+		centinela_picture.texture = CENTINELA_IDLE
+		centinela_picture.show()
+		return
+	picture.show()
+	if is_instance_valid(centinela_picture):
+		centinela_picture.hide()
 	var art_index := GRYPHON if world_variant==GRYPHON else KNIGHT
 	picture.texture = PORTRAITS[art_index]
 	key_material.set_shader_parameter("is_gryphon",world_variant==GRYPHON)
@@ -563,7 +597,7 @@ func _lancer_step(dt: float, dx: float) -> void:
 	match mode:
 		PURSUE:
 			facing = signf(dx) if absf(dx)>1.0 else facing
-			if _power_cooldown <= 0.0 and _power_remaining <= 0.0 and absf(dx)>=164.0 and absf(dx)<=312.0 and _in_lance_height() and _has_attack_slot():
+			if world_variant != CENTINELA and _power_cooldown <= 0.0 and _power_remaining <= 0.0 and absf(dx)>=164.0 and absf(dx)<=312.0 and _in_lance_height() and _has_attack_slot():
 				approach_speed = 0.0
 				attack_style = RUNE_BLADE
 				_prepare_power()
@@ -580,9 +614,9 @@ func _lancer_step(dt: float, dx: float) -> void:
 					mode = SLAM_READY
 					clock = 0.0
 				else:
-					_move_wave_slot(dt,dx,slot,false,(95.0 if world_variant==ARMORED else 116.0)*_pace_scale())
+					_move_wave_slot(dt,dx,slot,false,(95.0 if world_variant in [ARMORED,CENTINELA] else 116.0)*_pace_scale())
 			elif absf(dx)>_lance_reach()*0.76:
-				var pace := (79.0 if world_variant==ARMORED else 108.0)*_pace_scale()
+				var pace := (79.0 if world_variant in [ARMORED,CENTINELA] else 108.0)*_pace_scale()
 				approach_speed = move_toward(approach_speed,facing*pace,dt*510.0)
 				var before := position.x
 				position.x = clampf(position.x+approach_speed*dt,ground_min,ground_max)
@@ -610,7 +644,7 @@ func _lancer_step(dt: float, dx: float) -> void:
 					player.receive_hit(_attack_damage(),global_position+Vector2(facing*17.0,-42.0))
 				resolved_swings += 1
 		SLAM_RECOVER:
-			if clock >= (POWER_RECOVERY if attack_style == RUNE_BLADE else ELITE_RECOVERY if elite else GUARD_RECOVERY if world_variant==ARMORED else LANCE_RECOVERY):
+			if clock >= (CENTINELA_RECOVERY if world_variant == CENTINELA else POWER_RECOVERY if attack_style == RUNE_BLADE else ELITE_RECOVERY if elite else GUARD_RECOVERY if world_variant==ARMORED else LANCE_RECOVERY):
 				mode = PURSUE
 				attack_style = STAB
 				clock = 0.0
@@ -699,6 +733,8 @@ func _gryphon_dive() -> void:
 		clock = 0.0
 
 func projectile_hitbox() -> Rect2:
+	if world_variant == CENTINELA:
+		return Rect2(global_position+Vector2(-32.0,-103.0-team_height()),Vector2(64.0,101.0))
 	var air := world_variant == GRYPHON
 	var fit := _body_art_scale()
 	# Hair/helmet and raised shoulders remain visible above the compact
@@ -859,6 +895,8 @@ func _update_hud() -> void:
 		if attack_style == RUNE_BLADE:
 			cue = "FILO RÚNICO  ·  SALTA O ESQUIVA"
 			color = _power_color()
+		elif world_variant == CENTINELA:
+			cue = "ESTOCADA DEL ALBA  ·  SALTA O RETROCEDE"
 		elif elite:
 			cue = "ESTOCADA DEL CENTINELA  ·  SALTA O RETROCEDE"
 			color = ELITE_INK
@@ -879,6 +917,9 @@ func _update_hud() -> void:
 
 func _update_visual(dt: float) -> void:
 	if not is_instance_valid(picture):
+		return
+	if world_variant == CENTINELA:
+		_update_centinela_visual()
 		return
 	var cells: int = render_profile.enemy_mesh_cells() if is_instance_valid(render_profile) else 24
 	if cells != visual_cells:
@@ -937,6 +978,21 @@ func _update_visual(dt: float) -> void:
 	key_material.set_shader_parameter("flight_pose",flight_pose())
 	key_material.set_shader_parameter("flash_amount",0.62*pow(clampf(flash/0.12,0.0,1.0),2.2))
 
+# The two untouched poses share a source-pixel scale and foot anchor.
+# No warping, recolour, generated walk frames or shader keying on the sprite.
+func _update_centinela_visual() -> void:
+	if not is_instance_valid(centinela_picture):
+		return
+	var strike := hp>0 and mode==SLAM_RECOVER and clock<CENTINELA_STRIKE_POSE
+	var pose := CENTINELA_ATTACK if strike else CENTINELA_IDLE
+	if centinela_picture.texture != pose:
+		centinela_picture.texture = pose
+	# Use the actual basis rather than decomposing negative Node2D scale;
+	# it keeps the foot pivot stable in both directions.
+	centinela_picture.transform = Transform2D(Vector2(-facing*CENTINELA_SCALE,0.0),
+		Vector2(0.0,CENTINELA_SCALE),Vector2(0.0,-team_height()))
+	centinela_picture.modulate = Color(1.0,1.0,1.0,maxf(0.27,1.0-clock*0.58)) if hp<=0 else Color.WHITE
+
 func grounded_pose() -> Vector4:
 	if world_variant == GRYPHON:
 		return Vector4.ZERO
@@ -988,6 +1044,13 @@ func flight_pose() -> Vector4:
 
 func _power_silhouettes() -> void:
 	if hp <= 0:
+		return
+	if world_variant == CENTINELA:
+		# A readable guard glint; the actual impact uses the drawn lance pose.
+		if armor_protecting() and guard_glint>0.0:
+			var hub := Vector2(facing*18.0,-60.0)
+			draw_arc(hub,21.0,-1.08+PI*(0.0 if facing>0.0 else 1.0),1.08+PI*(0.0 if facing>0.0 else 1.0),
+				20,Color("#fff0bc"),3.0,true)
 		return
 	if world_variant == GRYPHON and mode == CHARGE_READY and not _casting_feather:
 		var rise := forecast_progress()

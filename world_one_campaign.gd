@@ -31,8 +31,10 @@ const PATROL_HEALTH := [350,350,350,500,500]
 const WAVE_COUNTS := [5,6,9]
 const WAVE_GAP := 0.36
 # Variant, vitality. The final entry is the sole elite.
+# Centinela takes one duplicate lancer slot in wave 2; original first wave
+# stays intact for the combat/tutorial contract and all legacy weapon tests.
 const REINFORCEMENTS := [
-	[[0,350],[1,350],[2,430],[0,350],[1,410],[0,350]],
+	[[0,350],[1,350],[2,430],[3,350],[1,410],[0,350]],
 	[[1,390],[0,350],[2,440],[0,370],[1,450],[0,390],[1,500],[0,400],[2,500]],
 ]
 # Traversal patrols use relative positions so a shorter map preserves cadence.
