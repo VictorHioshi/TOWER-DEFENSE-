@@ -56,7 +56,18 @@ const ARQUERA_RANGE := 390.0
 const ARQUERA_SPEED := 430.0
 const ARQUERA_DAMAGE := 9
 const ARQUERA_INK := Color("#b8d9f6")
-const VITALITY := [350, 350, 500, 350, 350, 145]
+const SEGADORA := 6
+const SEGADORA_IDLE := preload("res://assets/world1/segadora/segadora_idle.png")
+const SEGADORA_ATTACK := preload("res://assets/world1/segadora/segadora_attack.png")
+const SEGADORA_ANCHOR := Vector2(450,752)
+const SEGADORA_SCALE := 0.18
+const SEGADORA_ARRIVAL := 0.72
+const SEGADORA_WARNING := 0.90
+const SEGADORA_REACH := 86.0
+const SEGADORA_DAMAGE := 12
+const SEGADORA_RECOVERY := 1.13
+const SEGADORA_INK := Color("#83e0cd")
+const VITALITY := [350, 350, 500, 350, 350, 145, 150]
 const ARMOR_INK := Color("#ffa267")
 const GUARD_WARNING := 0.83
 const GUARD_REACH := 129.0
@@ -115,6 +126,7 @@ var picture: MeshInstance2D
 var centinela_picture: Sprite2D
 var pantera_picture: Sprite2D
 var arquera_picture: Sprite2D
+var segadora_picture: Sprite2D
 var key_material: ShaderMaterial
 var flight_height := 0.0
 var team_lift_left := 0.0
@@ -146,13 +158,13 @@ var _casting_feather := false
 var _power_impact_left := 0.0
 
 func configure_world_variant(variant: int, vitality := 0, special := false) -> void:
-	world_variant = clampi(variant,KNIGHT,ARQUERA)
+	world_variant = clampi(variant,KNIGHT,SEGADORA)
 	elite = special and world_variant == ARMORED
 	wave_participant = false
 	wave_order = -1
 	air_rank = 0
 	last_wave_attack_left = 0.0
-	arrival_left = 0.0
+	arrival_left = SEGADORA_ARRIVAL if world_variant==SEGADORA else 0.0
 	wave_health = vitality if vitality>0 else VITALITY[world_variant]
 	hp = max_health()
 	mode = PURSUE
@@ -232,6 +244,7 @@ func variant_name() -> String:
 	if world_variant == CENTINELA: return "CENTINELA DEL ALBA"
 	if world_variant == PANTERA: return "PANTERA SOLAR"
 	if world_variant == ARQUERA: return "ARQUERA DE BRUMA"
+	if world_variant == SEGADORA: return "SEGADORA DE CAMPANAS"
 	match world_variant:
 		GRYPHON: return "GRIFO DE ZAFIRO"
 		ARMORED: return "GUARDIA ACORAZADO"
@@ -241,6 +254,7 @@ func _lance_windup() -> float:
 	return _style_windup()*_tempo()
 
 func _style_windup() -> float:
+	if world_variant == SEGADORA: return SEGADORA_WARNING
 	if world_variant == ARQUERA: return ARQUERA_WARNING
 	if world_variant == CENTINELA:
 		return CENTINELA_WINDUP
@@ -256,6 +270,7 @@ func _lance_reach() -> float:
 	return _style_reach()*(1.22 if is_boss else 1.0)
 
 func _style_reach() -> float:
+	if world_variant == SEGADORA: return SEGADORA_REACH
 	if world_variant == PANTERA:
 		return PANTERA_START_REACH
 	if world_variant == CENTINELA:
@@ -380,6 +395,22 @@ func _request_visual_redraw() -> void:
 
 
 func _install_portrait() -> void:
+	if is_instance_valid(segadora_picture): segadora_picture.hide()
+	if world_variant == SEGADORA:
+		picture.hide()
+		if is_instance_valid(arquera_picture): arquera_picture.hide()
+		if is_instance_valid(pantera_picture): pantera_picture.hide()
+		if is_instance_valid(centinela_picture): centinela_picture.hide()
+		if not is_instance_valid(segadora_picture):
+			segadora_picture = Sprite2D.new()
+			segadora_picture.name = "SegadoraDeCampanas"
+			segadora_picture.centered = false
+			segadora_picture.offset = -SEGADORA_ANCHOR
+			segadora_picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			add_child(segadora_picture)
+		segadora_picture.texture=SEGADORA_IDLE
+		segadora_picture.show()
+		return
 	if is_instance_valid(arquera_picture): arquera_picture.hide()
 	if world_variant == ARQUERA:
 		picture.hide()
@@ -501,11 +532,14 @@ func _physics_process(dt: float) -> void:
 		return
 	if arrival_left > 0.0:
 		arrival_left = maxf(0.0,arrival_left-dt)
+		if world_variant==SEGADORA: _update_hud()
 		_update_visual(dt)
 		_request_visual_redraw()
 		return
 	var dx: float = player.global_position.x-global_position.x
-	if world_variant == ARQUERA:
+	if world_variant == SEGADORA:
+		_segadora_step(dt,dx)
+	elif world_variant == ARQUERA:
 		_arquera_step(dt,dx)
 	elif world_variant == PANTERA:
 		_pantera_step(dt,dx)
@@ -707,6 +741,37 @@ func _arquera_step(dt: float, dx: float) -> void:
 				mode=PURSUE
 				clock=0.0
 				attack_style=STAB
+
+# A warned ambush followed by a committed low sweep. No inherited rune,
+# shield, or tracking of the player after the direction is locked.
+func _segadora_step(dt:float,dx:float)->void:
+	match mode:
+		PURSUE:
+			facing=signf(dx) if absf(dx)>1.0 else facing
+			if absf(dx)<=SEGADORA_REACH*0.86 and _in_lance_height() and _has_attack_slot():
+				approach_speed=0.0
+				attack_style=LOW_SWEEP
+				mode=SLAM_READY
+				clock=0.0
+			else:
+				var desired:=facing*132.0 if absf(dx)>SEGADORA_REACH*0.74 else 0.0
+				approach_speed=move_toward(approach_speed,desired,dt*630.0)
+				var before:=position.x
+				position.x=clampf(position.x+approach_speed*dt,ground_min,ground_max)
+				moving=absf(position.x-before)>0.01
+		SLAM_READY:
+			if clock>=SEGADORA_WARNING:
+				var along:=dx*facing
+				if along>=-14.0 and along<=SEGADORA_REACH and _in_lance_height():
+					player.receive_hit(SEGADORA_DAMAGE,global_position+Vector2(facing*30,-42))
+				resolved_swings+=1
+				_wave_after_attack()
+				mode=SLAM_RECOVER
+				clock=0.0
+		SLAM_RECOVER:
+			if clock>=SEGADORA_RECOVERY:
+				mode=PURSUE
+				clock=0.0
 
 func _lancer_step(dt: float, dx: float) -> void:
 	match mode:
@@ -911,6 +976,8 @@ func _gryphon_dive() -> void:
 		clock = 0.0
 
 func projectile_hitbox() -> Rect2:
+	if world_variant == SEGADORA:
+		return Rect2(global_position+Vector2(-27,-114-team_height()),Vector2(54,113))
 	if world_variant == ARQUERA:
 		return Rect2(global_position+Vector2(-25.0,-108.0-team_height()),Vector2(50,107))
 	if world_variant == PANTERA:
@@ -972,6 +1039,16 @@ func forecast_span() -> Vector2:
 func draw_forecast_on(on: CanvasItem,basis: Transform2D,foreground := false) -> void:
 	var t := forecast_progress()
 	if t < 0.0:
+		return
+	if world_variant == SEGADORA:
+		on.draw_set_transform_matrix(basis)
+		var end:=facing*SEGADORA_REACH
+		on.draw_colored_polygon(PackedVector2Array([Vector2(-14*facing,-23),Vector2(end,-23),Vector2(end,4),Vector2(-14*facing,4)]),Color(SEGADORA_INK,0.12+t*0.23))
+		if foreground: on.draw_line(Vector2(-14*facing,-9),Vector2(end,-9),Color("#131426"),7.0,true)
+		on.draw_line(Vector2(-14*facing,-9),Vector2(end,-9),SEGADORA_INK,2.7,true)
+		on.draw_line(Vector2(-14*facing,-9),Vector2(lerpf(-14*facing,end,t),-9),Color("#effff4"),3.4,true)
+		on.draw_arc(Vector2(end*0.5,-9),15,0,TAU,24,SEGADORA_INK,2,true)
+		on.draw_set_transform_matrix(Transform2D.IDENTITY)
 		return
 	if world_variant == PANTERA:
 		_pantera_forecast(on,basis,t,foreground)
@@ -1099,6 +1176,9 @@ func _update_hud() -> void:
 	if hp <= 0:
 		cue = "DERRIBADO"
 		color = OPEN_COLOR
+	elif world_variant==SEGADORA and arrival_left>0:
+		cue="CAMPANAS DE BRUMA  ·  PREPÁRATE"
+		color=SEGADORA_INK
 	elif mode == CHARGE_READY and world_variant == PANTERA:
 		cue = "SALTO DE GARRAS  ·  RETROCEDE O SALTA"
 		color = PANTERA_INK
@@ -1109,6 +1189,9 @@ func _update_hud() -> void:
 		if attack_style == RUNE_BLADE:
 			cue = "FLECHA DE BRUMA  ·  CAMBIA DE ALTURA" if world_variant==ARQUERA else "FILO RÚNICO  ·  SALTA O ESQUIVA"
 			color = _power_color()
+		elif world_variant == SEGADORA:
+			cue = "BARRIDO DE CAMPANAS  ·  SALTA O RETROCEDE"
+			color = SEGADORA_INK
 		elif world_variant == CENTINELA:
 			cue = "ESTOCADA DEL ALBA  ·  SALTA O RETROCEDE"
 		elif elite:
@@ -1131,6 +1214,9 @@ func _update_hud() -> void:
 
 func _update_visual(dt: float) -> void:
 	if not is_instance_valid(picture):
+		return
+	if world_variant == SEGADORA:
+		_update_segadora_visual()
 		return
 	if world_variant == ARQUERA:
 		_update_arquera_visual()
@@ -1213,6 +1299,14 @@ func _update_centinela_visual() -> void:
 		Vector2(0.0,CENTINELA_SCALE),Vector2(0.0,-team_height()))
 	centinela_picture.modulate = Color(1.0,1.0,1.0,maxf(0.27,1.0-clock*0.58)) if hp<=0 else Color.WHITE
 
+func _update_segadora_visual() -> void:
+	if not is_instance_valid(segadora_picture): return
+	var pose := SEGADORA_ATTACK if hp>0 and mode==SLAM_RECOVER and clock<0.46 else SEGADORA_IDLE
+	if segadora_picture.texture!=pose: segadora_picture.texture=pose
+	segadora_picture.transform=Transform2D(Vector2(-facing*SEGADORA_SCALE,0),Vector2(0,SEGADORA_SCALE),Vector2(0,-team_height()))
+	var opacity:=maxf(0.27,1.0-clock*0.58) if hp<=0 else lerpf(0.32,1.0,1.0-arrival_left/SEGADORA_ARRIVAL)
+	segadora_picture.modulate=Color(1,1,1,opacity)
+
 func _update_arquera_visual() -> void:
 	if not is_instance_valid(arquera_picture): return
 	var pose := ARQUERA_ATTACK if hp>0 and mode==SLAM_RECOVER and clock<0.42 else ARQUERA_IDLE
@@ -1280,6 +1374,15 @@ func flight_pose() -> Vector4:
 	return Vector4(flap*0.43,-opposite*0.49,0.14*flap,0.24*opposite)
 
 func _power_silhouettes() -> void:
+	if world_variant==SEGADORA:
+		if arrival_left>0:
+			var t:=1.0-arrival_left/SEGADORA_ARRIVAL
+			draw_arc(Vector2(0,-6),lerpf(17,41,t),0,TAU,32,Color(SEGADORA_INK,0.65*(1-t)),2.4,true)
+		elif mode==SLAM_RECOVER and clock<0.26:
+			var t:=clock/0.26
+			var angle:=PI if facing<0 else 0.0
+			draw_arc(Vector2(0,-40),SEGADORA_REACH*0.87,angle-0.75,angle+0.75,24,Color(SEGADORA_INK,0.85*(1-t)),5.0*(1-t)+1,true)
+		return
 	if world_variant==ARQUERA: return
 	if hp <= 0:
 		return
@@ -1331,7 +1434,7 @@ func _draw() -> void:
 		draw_forecast_on(self,Transform2D.IDENTITY)
 		_power_silhouettes()
 		_draw_power()
-		var y := (-168.0 if world_variant==GRYPHON else -165.0 if world_variant==ARQUERA else -144.0)*_body_art_scale()-flight_height-team_height()
+		var y := (-168.0 if world_variant==GRYPHON else -171.0 if world_variant==SEGADORA else -165.0 if world_variant==ARQUERA else -144.0)*_body_art_scale()-flight_height-team_height()
 		var tint := ELITE_INK if elite else AIR_INK if world_variant==GRYPHON else GOLD_ART
 		var half := 62.0 if is_boss else 24.0
 		draw_rect(Rect2(-half,y,half*2.0,7.0 if is_boss else 5.0),Color("#131426"))

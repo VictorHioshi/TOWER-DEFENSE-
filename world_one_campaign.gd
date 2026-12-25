@@ -41,7 +41,7 @@ const REINFORCEMENTS := [
 # [position fraction, fighter variant, HP]; each fight is a regular esbirro.
 const TRAVERSAL_PATROLS := {
 	2:[[0.21,0,115],[0.49,1,130],[0.76,5,145]],
-	3:[[0.17,1,125],[0.38,0,140],[0.61,0,150],[0.83,2,180]],
+	3:[[0.17,1,125],[0.38,0,140],[0.61,6,150],[0.83,2,180]],
 	4:[[0.17,0,140],[0.39,1,150],[0.62,2,175],[0.84,1,190]]
 }
 # One boss closes 1-2 and 1-3 once every seal and patrol is done.
@@ -866,6 +866,13 @@ func _spawn_foe(encounter: Dictionary, wave_slot := -1) -> void:
 		actor.set_wave_arrival(wave_slot)
 	var limits := STAGE_LAYOUT.playable_bounds(current_map)
 	var right_limit := limits.y-35.0 if wave_slot >= 0 else gate.position.x-36.0
+	# Segadora manifests within view, before a full warning and a committed sweep.
+	# The regular patrol trigger and count remain unchanged.
+	if encounter.variant==6:
+		var ahead:=1.0 if x>=alise.position.x else -1.0
+		x=clampf(alise.position.x+ahead*clampf(absf(x-alise.position.x),150.0,210.0),limits.x+35.0,right_limit)
+		actor.position.x=x
+		actor.facing=-1.0 if alise.position.x<=x else 1.0
 	if wave_slot >= 0:
 		# Flying units must leave their original spawn pocket to screen
 		# the whole arena. Ground travel already uses the continuous lane.
